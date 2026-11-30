@@ -1,0 +1,24 @@
+configuration:
+  entiteit_net:
+    name: Netmeter (optioneel)
+    description: Laat leeg om automatisch te zoeken. Anders bv. sensor.power_meter_active_power
+  net_omkeren:
+    name: Teken netmeter omkeren
+    description: Aan voor Huawei (positief = injectie). Uit als positief = afname.
+  entiteit_batterij:
+    name: Batterijvermogen (optioneel)
+    description: Laat leeg om automatisch te zoeken.
+  batterij_omkeren:
+    name: Teken batterij omkeren
+    description: Uit voor Huawei (positief = laden).
+  entiteit_batterij_soc:
+    name: Batterijniveau (optioneel)
+    description: Laat leeg om automatisch te zoeken.
+  entiteit_batterij_max_laden:
+    name: Max. laadvermogen batterij (optioneel)
+    description: Laat leeg om automatisch te zoeken. Vereist 'verhoogde rechten' in Huawei Solar.
+  entiteit_batterij_max_ontladen:
+    name: Max. ontlaadvermogen batterij (optioneel)
+    description: Laat leeg om automatisch te zoeken. Gebruikt om ontladen te blokkeren als de auto van het net laadt.
+network:
+  8095/tcp: Dashboard buiten Home Assistant (optioneel)

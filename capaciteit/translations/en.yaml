@@ -1,0 +1,24 @@
+configuration:
+  entiteit_net:
+    name: Grid meter (optional)
+    description: Leave empty to auto-detect, e.g. sensor.power_meter_active_power
+  net_omkeren:
+    name: Invert grid sign
+    description: On for Huawei (positive = export).
+  entiteit_batterij:
+    name: Battery power (optional)
+    description: Leave empty to auto-detect.
+  batterij_omkeren:
+    name: Invert battery sign
+    description: Off for Huawei (positive = charging).
+  entiteit_batterij_soc:
+    name: Battery state of charge (optional)
+    description: Leave empty to auto-detect.
+  entiteit_batterij_max_laden:
+    name: Battery max charging power (optional)
+    description: Leave empty to auto-detect. Requires elevated permissions in Huawei Solar.
+  entiteit_batterij_max_ontladen:
+    name: Battery max discharging power (optional)
+    description: Leave empty to auto-detect. Used to block discharging while the car charges from the grid.
+network:
+  8095/tcp: Dashboard outside Home Assistant (optional)

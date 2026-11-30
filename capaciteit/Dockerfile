@@ -1,0 +1,10 @@
+ARG BUILD_FROM=alpine:3.20
+FROM $BUILD_FROM
+
+RUN apk add --no-cache python3 tzdata
+
+WORKDIR /app
+COPY capaciteit.py zoeker.py /app/
+COPY web /app/web
+
+CMD ["python3", "-u", "/app/capaciteit.py"]

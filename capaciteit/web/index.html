@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kwartiermeester – Slim laden &amp; piekbeheer</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kwartiermeester">
+<meta name="theme-color" content="#1f6f8b">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #eef3f1; --card: #ffffff; --ink: #14211e; --muted: #5e6f69; --line: #dce6e2;
+    --ok: #1f8a5b; --warn: #c98200; --bad: #c8463a; --accent: #0f8f7a; --soft: #eaf1ee;
+    --pine: #0b5d52; --geel: #ffd166; --bar: #2f6b7c;
+    --sun: #e0a100; --cheap: #6aa827; --bat: #7b5cd6; --neg: #e4572e; --vb: #d0567c; --taak: #1d8fc0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e1715; --card: #15211e; --ink: #e6efeb; --muted: #93a59f; --line: #263430;
+            --soft: #1b2925; --accent: #2bb39a; --bar: #4f93a6; --pine: #0b5d52; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+           padding: 16px 22px; border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; }
+  header h1 span { color: var(--muted); font-weight: 500; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px;
+          font-size: 13px; font-weight: 600; background: var(--soft); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ok .dot { background: var(--ok); } .pill.bad .dot { background: var(--bad); }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+  .label { color: var(--muted); font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .big { font-size: 30px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+  @media (max-width: 860px) { .two, .hero { grid-template-columns: 1fr; } }
+  .meter { position: relative; height: 22px; border-radius: 8px; background: var(--soft); overflow: hidden; margin: 14px 0 6px; }
+  .meter .fill { position: absolute; inset: 0 auto 0 0; background: var(--ok); transition: width .6s, background .3s; }
+  .meter .goal { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+  .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+  .timebar { height: 6px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 12px; }
+  .timebar div { height: 100%; background: var(--accent); transition: width 1s linear; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row b { font-variant-numeric: tabular-nums; text-align: right; }
+  h2 { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h3 { font-size: 13px; margin: 14px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .chart { width: 100%; height: 210px; display: block; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--soft); padding: 4px; border-radius: 11px; margin: 10px 0; }
+  .seg button { border: 0; background: transparent; padding: 9px 4px; border-radius: 8px; font: 600 14px system-ui, sans-serif;
+                color: var(--muted); cursor: pointer; }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .f { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 10px; padding: 6px 0; }
+  .f.wide { grid-template-columns: 1fr; gap: 4px; }
+  .f label { font-size: 14px; }
+  .hint { display: block; color: var(--muted); font-size: 12px; }
+  input[type=number], input[type=time], input[type=password], input[type=text], select { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+     background: var(--bg); color: var(--ink); font: inherit; }
+  input[type=number], input[type=time] { text-align: right; }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; }
+  .toggle { position: relative; width: 44px; height: 24px; flex: none; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle span { position: absolute; inset: 0; background: var(--line); border-radius: 99px; cursor: pointer; transition: .2s; }
+  .toggle span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: .2s; }
+  .toggle input:checked + span { background: var(--ok); }
+  .toggle input:checked + span::after { transform: translateX(20px); }
+  .status { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 14px; }
+  .status b { font-variant-numeric: tabular-nums; }
+  .log { max-height: 260px; overflow: auto; font-size: 13px; }
+  .log div { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .log time { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .banner { padding: 10px 14px; border-radius: 10px; background: #fdecea; color: #8d2019; font-weight: 600; display: none; }
+  .banner.warn { background: #fff4dc; color: #7a4d00; }
+  .check { display: grid; grid-template-columns: 26px 1fr; gap: 2px 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .check .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; }
+  .check .info { grid-column: 2; color: var(--muted); font-size: 13px; word-break: break-all; }
+  details summary { cursor: pointer; font-weight: 700; font-size: 15px; }
+  .ok-t { color: var(--ok); } .warn-t { color: var(--warn); } .bad-t { color: var(--bad); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .saved { color: var(--ok); font-size: 12px; font-weight: 600; opacity: 0; transition: opacity .3s; }
+  .saved.on { opacity: 1; }
+  .planning { display: grid; gap: 6px; }
+  .plan-regel { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+  .plan-ic { width: 22px; text-align: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px 30px; }
+  .chip { padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .dagprijzen { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink); margin-bottom: 2px; }
+  .stroom-in { display: grid; grid-template-columns: minmax(260px, 1.1fr) 1fr; gap: 24px; align-items: center; }
+  #stroom-svg { width: 100%; max-width: 460px; height: auto; display: block; margin: 0 auto; }
+  .verdeel { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--soft); margin: 10px 0 8px; }
+  .verdeel span { display: block; height: 100%; transition: width .6s; }
+  .bol { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; }
+  .periode-kop { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .periode { margin: 0; width: 260px; grid-template-columns: repeat(3, 1fr); }
+  .verbruik-tegels { grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 6px; }
+  .tegel { background: var(--soft); border-radius: 12px; padding: 12px 14px; }
+  .tegel .big { font-size: 24px; }
+  @media (max-width: 800px) { .stroom-in { grid-template-columns: 1fr; } .verbruik-tegels { grid-template-columns: 1fr 1fr; } }
+  .chip.taak { background: rgba(15,143,158,.14); color: var(--taak); }
+  .rijen { display: none; }
+  #rijen { position: relative; margin-top: 2px; }
+  #rijen .rijen { display: block; position: absolute; left: 0; top: 0; pointer-events: none; }
+  .rij-naam { height: 26px; line-height: 26px; font-size: 11px; font-weight: 700; color: var(--ink); width: 0; white-space: nowrap; padding-left: 52px;
+              text-shadow: 0 0 3px var(--card), 0 0 3px var(--card); }
+  .bereik { display: none; }
+  @media (max-width: 640px) {
+    .bereik { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 8px; }
+    .rij-naam { padding-left: 40px; }
+    .card h2 .legend { display: none; }
+    .card { padding: 14px 12px; }
+    main { padding: 12px 10px; }
+    .big { font-size: 26px; }
+    .dagprijzen { font-size: 13px; flex-direction: column; }
+    .chip { font-size: 12px; }
+    .tabs button { padding: 11px 10px; font-size: 13.5px; }
+    header { padding: 12px 14px; } header h1 { font-size: 17px; }
+  }
+  .chip.groen { background: rgba(123,92,214,.14); color: var(--bat); }
+  .chip.geel { background: rgba(224,161,0,.16); color: #9a6c00; }
+  .chip.blauwgroen { background: rgba(46,157,106,.14); color: var(--cheap); }
+  .stappen { margin: 8px 0; padding-left: 20px; font-size: 14px; } .stappen li { margin: 4px 0; }
+  .lijstje { margin: 6px 0 0; padding-left: 18px; font-size: 13px; } .lijstje li { margin: 2px 0; word-break: break-all; }
+  button:disabled { opacity: .6; cursor: wait; }
+
+  .tabs { display: flex; gap: 2px; padding: 0 16px; background: var(--card); border-bottom: 1px solid var(--line); overflow-x: auto;
+          position: sticky; top: 0; z-index: 5; }
+  .tabs button { border: 0; background: none; padding: 12px 14px; font: 600 14px system-ui, sans-serif; color: var(--muted);
+                 border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .badge { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--bad);
+           color: #fff; font-size: 11px; margin-left: 4px; }
+  section.tab { display: grid; gap: 0; }
+  section.tab[hidden] { display: none; }
+  .klik { cursor: pointer; transition: border-color .2s; } .klik:hover { border-color: var(--accent); }
+  .eenh { display: flex; gap: 6px; align-items: center; } .eenh span { color: var(--muted); font-size: 13px; }
+  .btn { padding: 9px 18px; border: 0; border-radius: 9px; background: var(--accent); color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .btn2 { padding: 9px 14px; border-radius: 9px; background: var(--soft); color: var(--ink); border: 1px solid var(--line); font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .btn-weg { margin-top: 8px; border: 0; background: none; color: var(--bad); font: 600 13px system-ui, sans-serif; cursor: pointer; padding: 4px 0; }
+  .vb { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; }
+  .vb-kop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .vb-naam { font: 700 16px system-ui, sans-serif; border: 0; border-bottom: 1px dashed var(--line); background: none; color: var(--ink); padding: 4px 0; width: 100%; }
+  .kaartlijst, #vb-lijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 12px; }
+  .tabel { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .tabel th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .tabel td { padding: 7px 8px; border-bottom: 1px dashed var(--line); white-space: nowrap; }
+  .saved.on { opacity: 1; }
+
+  /* ---------- Kwartiermeester-huisstijl ---------- */
+  body { font-family: "Segoe UI Variable Text", "SF Pro Text", "Avenir Next", system-ui, -apple-system, Roboto, sans-serif; }
+  header { background: var(--pine); color: #fff; border-bottom: 0; padding: 14px 22px; }
+  header h1 { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: 0; }
+  header h1 .logo { width: 30px; height: 30px; flex: none; border-radius: 8px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.25); }
+  header h1 .naam { color: #fff; }
+  header h1 .ondertitel { color: rgba(255,255,255,.62); font-weight: 500; font-size: 14px; }
+  header .pill { background: rgba(255,255,255,.12); color: #fff; font-weight: 600; }
+  header .pill.ok .dot { background: #7fe0b6; } header .pill.bad .dot { background: #ff9a8f; }
+  .tabs { background: var(--card); }
+  .tabs button { color: var(--muted); font-weight: 600; }
+  .tabs button.on { color: var(--pine); border-bottom-color: var(--accent); }
+  @media (prefers-color-scheme: dark) { .tabs button.on { color: var(--ink); } }
+  .card { border-radius: 16px; border-color: var(--line); box-shadow: none; }
+  .label { text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+  h2 { font-size: 17px; font-weight: 700; letter-spacing: -.005em; }
+  h3 { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 700; color: var(--ink); margin: 18px 0 6px; }
+  .big { font-weight: 750; letter-spacing: -.025em; }
+  .btn { background: var(--accent); border-radius: 10px; }
+  .btn:focus-visible, .btn2:focus-visible, .tabs button:focus-visible, .seg button:focus-visible { outline: 3px solid var(--geel); outline-offset: 2px; }
+  .toggle input:checked + span { background: var(--accent); }
+  .seg button.on { color: var(--pine); }
+  @media (prefers-color-scheme: dark) { .seg button.on { color: var(--ink); } }
+  .status { background: var(--soft); border-radius: 12px; }
+  /* Hoofdkaart met kwartierklok */
+  .kwartier { display: grid; grid-template-columns: 150px 1fr; gap: 22px; align-items: center; }
+  .klok { width: 150px; height: 150px; }
+  .kwartier .timebar, .kwartier #kwartier-tijd { display: none; }
+  .hero > .card:first-child { border-top: 4px solid var(--accent); }
+  @media (max-width: 640px) {
+    .kwartier { grid-template-columns: 104px 1fr; gap: 14px; }
+    .klok { width: 104px; height: 104px; }
+    header h1 .ondertitel { display: none; }
+    header { padding: 10px 14px; gap: 8px; }
+    header .pill { font-size: 12px; padding: 3px 9px; }
+    header .pill.ok:not(#pill-prijs) { display: none; }
+    .tegels { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .tegels .card { padding: 12px; }
+    .tegels .big { font-size: 22px; }
+    .tegels .sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  }
+  .bespaar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .bespaar > div { background: var(--soft); border-radius: 12px; padding: 12px 14px; }
+  .bespaar .big { font-size: 26px; }
+  .bespaar .totaal { background: var(--pine); color: #fff; }
+  .bespaar .totaal .label, .bespaar .totaal .sub { color: rgba(255,255,255,.8); }
+  .bespaar .totaal .big { color: var(--geel); }
+  @media (max-width: 800px) { .bespaar { grid-template-columns: 1fr 1fr; } }
+  .schema { display: grid; grid-template-columns: 30px 44px minmax(0, 1fr) 92px; gap: 6px 10px; align-items: center; margin: 6px 0 10px; }
+  .schema .dag { font-weight: 650; }
+  .schema input[type=time] { width: 100%; box-sizing: border-box; }
+  .schema .eenh input { width: 58px; }
+  a.btn, a.btn2 { text-decoration: none; display: inline-block; }
+  .schema .uit { opacity: .45; }
+  .knoppen { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .banner.neg { background: #e8f4fb; color: #0d4b6e; }
+  code.yaml { display: block; white-space: pre; background: var(--soft); border-radius: 8px; padding: 10px 12px; font-size: 12px; overflow-x: auto; margin: 6px 0; }
+
+  /* ---------- tandwiel en instellingenpagina ---------- */
+  .tandwiel { position: relative; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255,255,255,.12);
+              color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .tandwiel svg { width: 22px; height: 22px; transition: transform .45s ease; }
+  .tandwiel:hover svg { transform: rotate(60deg); }
+  .tandwiel.on { background: var(--geel); color: var(--pine); }
+  .tandwiel .badge { position: absolute; top: -3px; right: -3px; }
+  .tandwiel:focus-visible { outline: 3px solid var(--geel); outline-offset: 2px; }
+  .inst-kop { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 4px 14px; }
+  .inst-kop h1 { font-size: 22px; margin: 0; }
+  .inst { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .inst-nav { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 2px; background: var(--card);
+              border: 1px solid var(--line); border-radius: 14px; padding: 8px; }
+  .inst-nav button { display: flex; gap: 10px; align-items: center; text-align: left; border: 0; background: none; padding: 9px 10px;
+                     border-radius: 9px; font: 550 14px system-ui, sans-serif; color: var(--ink); cursor: pointer; }
+  .inst-nav button span { width: 20px; text-align: center; }
+  .inst-nav button:hover { background: var(--soft); }
+  .inst-nav button.on { background: var(--soft); color: var(--pine); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+  .inst-nav button.fout::after { content: "!"; margin-left: auto; display: inline-grid; place-items: center; width: 17px; height: 17px;
+                                 border-radius: 50%; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }
+  @media (max-width: 800px) {
+    .inst { grid-template-columns: 1fr; gap: 10px; }
+    .inst-nav { position: static; flex-direction: row; overflow-x: auto; padding: 6px; scrollbar-width: none; }
+    .inst-nav button { white-space: nowrap; flex: none; }
+    .inst-nav button.on { box-shadow: inset 0 -3px 0 var(--accent); }
+  }
+  /* ---------- wagens ---------- */
+  .wv-kop { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .wv-kop select { width: auto; min-width: 180px; font-weight: 600; }
+  .wv-svg { width: 100%; height: auto; display: block; margin: 6px 0 4px; }
+  .wv-cijfers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 10px; }
+  .wv-cijfers .big { font-size: 34px; }
+  .vb-rij { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+  .vb-rij:last-child { border-bottom: 0; }
+  .vb-rij .ic { font-size: 22px; }
+  .vb-rij .st { font-weight: 700; text-align: right; }
+
+  details.uitklap { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; background: var(--card); }
+  details.uitklap > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+                              gap: 10px; padding: 12px 0; font-weight: 700; }
+  details.uitklap > summary::-webkit-details-marker { display: none; }
+  details.uitklap > summary::after { content: "▾"; color: var(--muted); transition: transform .2s; }
+  details.uitklap[open] > summary::after { transform: rotate(180deg); }
+  details.uitklap > summary .sub { margin-left: auto; font-weight: 500; }
+  details.uitklap[open] { padding-bottom: 12px; }
+
+  /* ---------- beweging ---------- */
+  @keyframes km-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes km-groei { from { transform: scaleY(0); } }
+  @keyframes km-kwart { from { stroke-dasharray: 0 478; } to { stroke-dasharray: 119.4 478; } }
+  @keyframes km-flits { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  @keyframes km-puls { 0% { opacity: .55; transform: scale(1); } 100% { opacity: 0; transform: scale(1.18); } }
+  section.tab.toon { animation: km-in .3s ease-out; }
+  svg.groei .st { transform-box: fill-box; transform-origin: 50% 100%; animation: km-groei .7s cubic-bezier(.2, .8, .2, 1) both;
+                  animation-delay: calc(min(var(--i, 0), 90) * 6ms); }
+  header h1 .logo .kwart { animation: km-kwart 1.1s cubic-bezier(.3, .7, .2, 1) .15s both; }
+  header h1 .logo .flits { animation: km-flits .35s ease-in-out 1.2s 2; }
+  .klok .alarm { transform-box: fill-box; transform-origin: center; animation: km-puls 1.6s ease-out infinite; }
+  .stroom-bol { filter: drop-shadow(0 0 2px rgba(255,255,255,.8)); }
+  .getal-flits { animation: km-in .4s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+    .stroom-bol { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0f8f7a"/><circle class="kwart" cx="256" cy="256" r="76" fill="none" stroke="#ffd166" stroke-width="152" stroke-dasharray="119.4 478" transform="rotate(-90 256 256)"/><circle cx="256" cy="256" r="152" fill="none" stroke="#fff" stroke-width="26"/><path class="flits" d="M262 178 L208 268 H250 L240 334 L300 240 H258 Z" fill="#fff" stroke="#0b5d52" stroke-width="10" stroke-linejoin="round"/></svg><span class="naam">Kwartiermeester</span><span class="ondertitel">slim laden en piekbeheer</span></h1>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <span id="pill-prijs" class="pill"><span class="dot"></span><span>–</span></span>
+    <span id="pill-actief" class="pill"><span class="dot"></span><span>…</span></span>
+    <span id="pill-ha" class="pill"><span class="dot"></span><span>Home Assistant</span></span>
+    <button type="button" id="tandwiel" class="tandwiel" aria-label="Instellingen" title="Instellingen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg><span id="tab-fout" class="badge" style="display:none">!</span></button>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="overzicht" class="on">Overzicht</button>
+  <button data-tab="laadpaal">Laadpaal</button>
+  <button data-tab="batterij">Batterij</button>
+  <button data-tab="verbruikers">Verbruikers</button>
+  <button data-tab="kosten">Verbruik</button>
+</nav>
+
+<main>
+  <div id="banner" class="banner"></div>
+
+  <!-- ===================== OVERZICHT ===================== -->
+  <section class="tab" data-tab="overzicht">
+    <div class="hero">
+      <div class="card kwartier">
+        <svg id="klok" class="klok" viewBox="0 0 200 200" role="img" aria-label="Voortgang van dit kwartier"></svg>
+        <div class="kwartier-tekst">
+        <div class="label">Verwacht gemiddelde dit kwartier</div>
+        <div class="big" id="prognose">–<small>W</small></div>
+        <div class="sub" id="prognose-sub">&nbsp;</div>
+        <div class="meter"><div class="fill" id="meter-fill"></div><div class="goal" id="meter-goal"></div></div>
+        <div class="scale"><span>0</span><span id="scale-doel">doel</span><span id="scale-max"></span></div>
+        <div class="timebar"><div id="timebar"></div></div>
+        <div class="sub" id="kwartier-tijd">&nbsp;</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="label">Hoogste kwartier deze maand</div>
+        <div class="big" id="maandpiek">–<small>kW</small></div>
+        <div class="sub" id="maandpiek-sub">&nbsp;</div>
+        <div class="sub" id="cap-kost"></div>
+        <div style="margin-top:12px">
+          <div class="row"><span>Gemiddelde maandpiek (12 mnd)</span><b id="gem12">–</b></div>
+          <div class="row"><span>Afname van net nu</span><b id="afname">–</b></div>
+          <div class="row"><span>Budget rest kwartier</span><b id="budget">–</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="card stroom" style="margin-top:14px">
+      <h2>Energie op dit moment</h2>
+      <div class="stroom-in">
+        <svg id="stroom-svg" viewBox="0 0 360 270" role="img" aria-label="Energiestroom tussen zon, net, batterij, huis en auto"></svg>
+        <div>
+          <div class="label">Je verbruik komt nu van</div>
+          <div class="verdeel" id="verdeel"></div>
+          <div id="verdeel-tekst" class="verdeel-tekst"></div>
+        </div>
+      </div>
+    </div>
+    <div class="grid tegels" style="margin-top:14px">
+      <div class="card klik" data-ga="laadpaal"><div class="label">🚗 Laadpaal · <span id="ov-modus">–</span></div><div class="big" id="ov-lp">–<small>W</small></div><div class="sub" id="ov-lp-sub">&nbsp;</div></div>
+      <div class="card klik" data-ga="batterij"><div class="label">🔋 Batterij</div><div class="big" id="ov-bat">–<small>%</small></div><div class="sub" id="ov-bat-sub">&nbsp;</div></div>
+      <div class="card klik" data-ga="verbruikers"><div class="label">🔌 Verbruikers</div><div class="big" id="ov-vb">–</div><div class="sub" id="ov-vb-sub">&nbsp;</div></div>
+      <div class="card klik" data-ga="kosten"><div class="label">💶 Vandaag</div><div class="big" id="ov-kost">–</div><div class="sub" id="ov-kost-sub">&nbsp;</div></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Stroomprijzen (all-in) <span class="legend"><span><i style="background:var(--bar)"></i>prijs</span><span><i style="background:var(--cheap)"></i>onder grens auto</span><span><i style="background:var(--sun)"></i>laadplan</span><span><i style="background:var(--bat)"></i>batterij laadt</span><span><i style="background:var(--neg)"></i>negatief</span><span><i style="background:var(--ink)"></i>nu</span></span></h2>
+      <div class="seg bereik" id="bereik"><button data-b="nu" class="on">Komende 24 uur</button><button data-b="morgen">Morgen</button></div>
+      <svg id="chart-p" class="chart" viewBox="0 0 1000 210"></svg>
+      <div id="rijen"></div>
+      <div class="sub" id="prijs-info">&nbsp;</div>
+      <h3>Planning</h3>
+      <div id="planning" class="planning">–</div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Kwartierwaarden van de laatste 24 uur <span class="legend">in kW, stippellijn is je doel</span></h2>
+      <svg id="chart-q" class="chart" viewBox="0 0 1000 210"></svg>
+    </div>
+  </section>
+
+  <!-- ===================== LAADPAAL ===================== -->
+  <section class="tab" data-tab="laadpaal" hidden>
+    <div class="two">
+      <div class="card">
+        <h2>🚗 Laadpaal <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="seg" id="modi">
+          <button data-m="uit">Uit</button><button data-m="zon">Zon</button><button data-m="slim">Slim</button><button data-m="snel">Snel</button>
+        </div>
+        <div class="sub" id="modus-uitleg">&nbsp;</div>
+        <div class="status" id="lp-status">–</div>
+        <div class="f wide" style="margin-top:10px"><label>Wagen aan de laadpaal <span class="hint" id="wagen-hint"></span></label><select data-k="actief_voertuig" id="wagen-keuze"></select></div>
+        <div id="auto-blok" class="grid" style="grid-template-columns:1fr;margin-top:6px">
+          <div style="display:none"><div class="label" id="auto-naam">Auto</div><div class="big" id="auto-soc">–<small>%</small></div></div>
+          <div><div class="label">Fasen</div><div class="big" id="lp-fasen">–</div></div>
+        </div>
+        <div id="slim-blok">
+          <h3>Slim laden</h3>
+          <div class="switch"><label>Laadplan <span class="hint">laadt de goedkoopste kwartieren voor je vertrek</span></label><label class="toggle"><input type="checkbox" data-k="lp_plan_actief"><span></span></label></div>
+          <div class="f" id="plan-kwh"><label>Te laden</label><div class="eenh"><input type="number" data-k="lp_plan_kwh" step="1"><span>kWh</span></div></div>
+          <div class="f" id="plan-soc"><label>Laden tot</label><div class="eenh"><input type="number" data-k="lp_plan_soc" step="5"><span>%</span></div></div>
+          <div class="f"><label>Klaar om</label><input type="time" data-k="lp_plan_vertrek"></div>
+          <div class="sub" id="plan-info">&nbsp;</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="wv-kop"><h2 style="margin:0">🚘 Mijn wagens</h2><select id="wv-keuze" aria-label="Kies een wagen"></select></div>
+        <div id="wv-blok"></div>
+        <details id="wv-vertrek" class="uitklap">
+          <summary><span>🕒 Vertrektijden</span><span class="sub" id="wv-vertrek-kort"></span></summary>
+          <div class="sub" style="margin:8px 0 2px">Hangt deze wagen aan de laadpaal, dan is hij op tijd geladen – in de goedkoopste kwartieren, ook in Zon-modus. Wijzigingen worden meteen bewaard.</div>
+          <div id="wv-schema"></div>
+          <div class="sub" id="wv-vertrek-res"></div>
+        </details>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>🔌 Laadsessies <span class="legend"><a href="api/export.csv?soort=sessies" download>CSV voor Excel</a></span></h2>
+      <div style="overflow-x:auto"><table class="tabel" id="sessies-maand"></table></div>
+      <h3>Laatste sessies</h3>
+      <div style="overflow-x:auto"><table class="tabel" id="sessies-lijst"></table></div>
+    </div>
+  </section>
+
+  <!-- ===================== BATTERIJ ===================== -->
+  <section class="tab" data-tab="batterij" hidden>
+    <div class="two">
+      <div class="card">
+        <h2>🔋 Batterij <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+          <div><div class="label">Niveau</div><div class="big" id="soc">–<small>%</small></div></div>
+          <div><div class="label" id="batt-richting">Vermogen</div><div class="big" id="batt">–<small>W</small></div></div>
+        </div>
+        <div class="status" id="bat-status">–</div>
+        <h3>Wanneer laadt de batterij van het net?</h3>
+        <div class="status" id="bat-plan">–</div>
+        <h3>Sparen voor de dure uren</h3>
+        <div class="status" id="spaar-status">–</div>
+        <button type="button" class="btn2" data-inst="batterij" style="margin-top:12px">⚙️ Batterij instellen</button>
+      </div>
+      <div class="card">
+        <h2>☀️ Zonnevoorspelling <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Verwacht je veel zon, dan laadt de batterij minder van het net. Werkt met Forecast.Solar of Solcast in Home Assistant.</div>
+        <div class="status" id="zon-status">–</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== VERBRUIKERS ===================== -->
+  <section class="tab" data-tab="verbruikers" hidden>
+    <div class="two">
+      <div class="card">
+        <h2>🔌 Grootverbruikers</h2>
+        <div id="vb-overzicht"></div>
+        <button type="button" class="btn2" data-inst="verbruikers" style="margin-top:12px">⚙️ Verbruikers instellen</button>
+      </div>
+      <div class="card">
+        <h2>🧺 Toestellen die je zelf start</h2>
+        <div id="tk-overzicht"></div>
+        <button type="button" class="btn2" data-inst="verbruikers" style="margin-top:12px">⚙️ Toestellen instellen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== KOSTEN ===================== -->
+  <section class="tab" data-tab="kosten" hidden>
+    <div class="card">
+      <div class="periode-kop">
+        <h2 style="margin:0">Verbruik</h2>
+        <div class="seg periode" id="periode"><button data-p="dag" class="on">Dag</button><button data-p="maand">Maand</button><button data-p="jaar">Jaar</button></div>
+      </div>
+      <div class="grid verbruik-tegels" id="v-tegels"></div>
+      <h3>Waar je stroom vandaan kwam <span class="legend" style="font-weight:500"><span><i style="background:#e0a100"></i>zon</span><span><i style="background:var(--bat)"></i>batterij</span><span><i style="background:var(--bar)"></i>net</span></span></h3>
+      <svg id="chart-v" class="chart" viewBox="0 0 1000 210"></svg>
+      <div id="gas-blok">
+        <h3>Gas</h3>
+        <svg id="chart-g" class="chart" viewBox="0 0 1000 160" style="height:160px"></svg>
+      </div>
+      <div class="sub" id="v-uitleg">Verbruik wordt bijgehouden vanaf de installatie van Kwartiermeester 3.9.</div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="periode-kop">
+        <h2 style="margin:0">💰 Wat Kwartiermeester je opleverde</h2>
+        <div class="seg periode" id="b-periode"><button data-b="maand" class="on">Deze maand</button><button data-b="jaar">Dit jaar</button></div>
+      </div>
+      <div class="bespaar" id="bespaar" style="margin-top:12px"></div>
+      <div class="sub" style="margin-top:10px">Telt vanaf versie 4.0. Zon en batterij: wat je anders aan de prijs van dat kwartier van het net had gekocht (min wat netladen kostte). Slim laden: verschil met laden aan de gemiddelde dagprijs. Het capaciteitstarief komt daar nog bij – zie je maandpiek.</div>
+    </div>
+    <h2 style="margin:22px 4px 10px">Kosten</h2>
+    <div class="grid">
+      <div class="card"><div class="label">Van het net vandaag</div><div class="big" id="k-net">–</div><div class="sub" id="k-net-sub">&nbsp;</div></div>
+      <div class="card"><div class="label">Auto vandaag</div><div class="big" id="k-auto">–</div><div class="sub" id="k-auto-sub">&nbsp;</div></div>
+      <div class="card"><div class="label">Batterij goedkoop geladen</div><div class="big" id="k-bat">–</div><div class="sub" id="k-bat-sub">&nbsp;</div></div>
+      <div class="card"><div class="label">Besparing auto deze maand</div><div class="big" id="k-bespaard">–</div><div class="sub">t.o.v. laden aan de gemiddelde dagprijs</div></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Kosten per dag – laatste 31 dagen <span class="legend"><span><i style="background:var(--bar)"></i>huis &amp; rest</span><span><i style="background:var(--sun)"></i>auto</span><span><i style="background:var(--cheap)"></i>batterij</span></span></h2>
+      <svg id="chart-k" class="chart" viewBox="0 0 1000 210"></svg>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>🕒 Wanneer ontstaan je pieken? <span class="legend">hoogste kwartier per uur van de dag, laatste 60 dagen</span></h2>
+      <svg id="chart-u" class="chart" viewBox="0 0 1000 200"></svg>
+      <div class="sub" id="piekuren-tekst"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>📈 Maandpieken <span class="legend">in kW, stippellijn is je doel</span></h2>
+      <svg id="chart-m" class="chart" viewBox="0 0 600 210"></svg>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Per maand</h2>
+      <div style="overflow-x:auto"><table class="tabel" id="k-tabel"></table></div>
+      <div class="sub">Kosten zijn berekend met de EPEX-prijs en je prijsformule. Vaste kosten en het capaciteitstarief zelf zitten er niet in.</div>
+    </div>
+  </section>
+
+  <!-- ===================== INSTELLINGEN ===================== -->
+  <section class="tab" data-tab="instellingen" hidden>
+    <div class="inst-kop"><h1>⚙️ Instellingen</h1><button type="button" class="btn2" id="inst-terug">← Terug naar het dashboard</button></div>
+    <div class="inst">
+    <nav class="inst-nav" id="inst-nav">
+      <button type="button" data-sec="controle"><span>🩺</span>Controle</button>
+      <button type="button" data-sec="piek"><span>⚡</span>Kwartierpiek</button>
+      <button type="button" data-sec="prijzen"><span>💶</span>Prijzen</button>
+      <button type="button" data-sec="meters"><span>📟</span>Meters</button>
+      <button type="button" data-sec="laadpaal"><span>🔌</span>Laadpaal</button>
+      <button type="button" data-sec="wagens"><span>🚘</span>Wagens</button>
+      <button type="button" data-sec="batterij"><span>🔋</span>Batterij</button>
+      <button type="button" data-sec="verbruikers"><span>🧺</span>Verbruikers</button>
+      <button type="button" data-sec="negatief"><span>➖</span>Negatieve prijzen</button>
+      <button type="button" data-sec="meldingen"><span>🔔</span>Meldingen</button>
+      <button type="button" data-sec="ha"><span>🏠</span>Home Assistant</button>
+      <button type="button" data-sec="app"><span>📱</span>App en pincode</button>
+      <button type="button" data-sec="backup"><span>💾</span>Back-up en export</button>
+    </nav>
+    <div class="inst-inhoud">
+      <div class="inst-sec" data-sec="controle" hidden>
+      <div class="card">
+      <h2 id="setup-titel">Installatiecontrole</h2>
+      <div id="checks"></div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn zoek-knop">🔍 Automatisch zoeken</button>
+        <button type="button" class="btn2" id="zoek-alles">Opnieuw zoeken en alles vervangen</button>
+      </div>
+      <div class="sub" style="margin-top:6px">Zoekt je laadpaal, wagens, prijssensor en zonnevoorspelling in Home Assistant en vult lege velden in. Wat je zelf koos, blijft staan.</div>
+      <div class="status zoek-rapport" style="display:none"></div>
+    </div>
+      <div class="card" style="margin-top:14px">
+        <h2>🛟 Veiligheid <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="switch"><label>🧪 Testmodus <span class="hint">Kwartiermeester stuurt niets meer, maar toont bij Gebeurtenissen wat hij zou doen. Handig om iets nieuws eerst veilig te bekijken.</span></label><label class="toggle"><input type="checkbox" data-k="testmodus"><span></span></label></div>
+        <h3>Noodrem in Home Assistant</h3>
+        <div class="sub">Valt Kwartiermeester weg terwijl de auto snel laadt, dan zet een automatisering in Home Assistant de laadpaal op de minimumstroom en krijg je een melding. Ze werkt ook als de add-on zelf crasht.</div>
+        <button type="button" class="btn2" id="noodrem" style="margin-top:8px">🛟 Noodrem-automatisering installeren</button>
+        <div class="status" id="noodrem-res" style="display:none"></div>
+      </div>
+      <div class="card" style="margin-top:14px">
+      <h2>Gebeurtenissen <span class="legend" id="versie"></span></h2>
+      <div class="log" id="log"></div>
+    </div>
+      </div>
+      <div class="inst-sec" data-sec="piek" hidden>
+      <div class="card">
+        <h2>Kwartierpiek <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="switch"><label>Beheer actief <span class="hint">uit = Kwartiermeester stuurt niets meer</span></label><label class="toggle"><input type="checkbox" data-k="actief"><span></span></label></div>
+        <div class="f"><label>Doel kwartierpiek <span class="hint">W</span></label><input type="number" data-k="doel_w" step="100"></div>
+        <div class="switch"><label>Slim maanddoel <span class="hint">staat er deze maand al een hogere piek, dan mag hij tot net daaronder – dat kost niets extra en de auto laadt sneller</span></label><label class="toggle"><input type="checkbox" data-k="maanddoel_slim"><span></span></label></div>
+        <div class="f"><label>Nooit hoger dan <span class="hint">W, ook niet met slim maanddoel</span></label><input type="number" data-k="maanddoel_max_w" step="250"></div>
+        <div class="status" id="doel-status">–</div>
+        <div class="f"><label>Veiligheidsmarge <span class="hint">W onder het doel sturen</span></label><input type="number" data-k="marge_w" step="50"></div>
+        <div class="f"><label>Extra einde kwartier <span class="hint">W boven doel als het kwartier rustig was</span></label><input type="number" data-k="max_boost_w" step="100"></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="prijzen" hidden>
+      <div class="card">
+        <h2>Prijzen <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="status" id="prijs-status">–</div>
+        <div class="f wide"><label>Bron <span class="hint">EPEX haalt de prijzen zelf op. Lukt dat niet, kies dan een prijssensor uit Home Assistant (bv. Nord Pool of EPEX Spot).</span></label><select data-k="prijs_bron"><option value="epex">EPEX rechtstreeks (energy-charts.info)</option><option value="ha">Prijssensor in Home Assistant</option></select></div>
+        <div class="f wide"><label>Prijssensor <span class="hint">ook gebruikt als reserve als EPEX niet lukt</span></label><select data-k="prijs_entiteit" data-dom="sensor-prijs"></select></div>
+        <h3>Prijsformule</h3>
+        <div class="sub">all-in = (EPEX × factor + opslag) × (1 + btw). Neem de waarden van je contract.</div>
+        <div class="f"><label>Factor</label><input type="number" data-k="prijs_vermenigvuldiger" step="0.01"></div>
+        <div class="f"><label>Opslag <span class="hint">€/kWh: leverancier + netkosten + heffingen</span></label><input type="number" data-k="prijs_opslag" step="0.005"></div>
+        <div class="f"><label>Btw <span class="hint">%</span></label><input type="number" data-k="prijs_btw" step="1"></div>
+        <h3>Teruglevering (injectie)</h3>
+        <div class="switch"><label>Dynamisch injectietarief <span class="hint">prijs = EPEX × factor − kost (zie je contract)</span></label><label class="toggle"><input type="checkbox" data-k="inj_actief"><span></span></label></div>
+        <div id="inj-dyn">
+          <div class="f"><label>Factor</label><input type="number" data-k="inj_factor" step="0.01"></div>
+          <div class="f"><label>Kost <span class="hint">€/kWh die de leverancier afhoudt</span></label><input type="number" data-k="inj_kost" step="0.001"></div>
+        </div>
+        <div class="f" id="inj-vast"><label>Vaste injectievergoeding <span class="hint">€/kWh – 0 als je niets krijgt</span></label><input type="number" data-k="inj_vast" step="0.005"></div>
+        <div class="status" id="inj-status">–</div>
+        <h3>Capaciteitstarief</h3>
+        <div class="f"><label>Tarief <span class="hint">€ per kW per jaar, incl. btw – staat op je factuur of bij je netbeheerder</span></label><input type="number" data-k="cap_tarief" step="1"></div>
+        <h3>Vergelijken met een vast contract</h3>
+        <div class="sub">Vul een vaste prijs in, dan toont Kwartiermeester bij Verbruik wat je met een vast contract betaald zou hebben.</div>
+        <div class="f"><label>Vaste prijs <span class="hint">€/kWh all-in – 0 = niet vergelijken</span></label><input type="number" data-k="vast_prijs" step="0.005"></div>
+        <div class="f"><label>Vaste injectievergoeding <span class="hint">€/kWh</span></label><input type="number" data-k="vast_injectie" step="0.005"></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="meters" hidden>
+      <div class="card">
+        <h2>Meters <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="f wide"><label>Afname van het net <span class="hint">sensor in W, bv. Niko Home Control “power from grid”</span></label><select data-k="entiteit_net_afname" data-dom="sensor-w"></select></div>
+        <div class="f wide"><label>Injectie naar het net <span class="hint">sensor in W, bv. Niko Home Control “power to grid”</span></label><select data-k="entiteit_net_injectie" data-dom="sensor-w"></select></div>
+        <div class="sub" id="net-bron" style="margin:-2px 0 10px">Laat je deze leeg, dan gebruikt Kwartiermeester de netmeter uit de add-on-configuratie.</div>
+        <div class="f wide"><label>Zonnepanelen nu <span class="hint">sensor in W, bv. het ingangsvermogen van je omvormer</span></label><select data-k="entiteit_pv" data-dom="sensor-w"></select></div>
+        <div class="f wide"><label>Gasmeter <span class="hint">totaalstand in m³, bv. van je HomeWizard P1-meter</span></label><select data-k="entiteit_gas" data-dom="sensor-gas"></select></div>
+        <div class="f"><label>Gasprijs <span class="hint">€ per m³, alles inbegrepen</span></label><input type="number" data-k="gas_prijs" step="0.01"></div>
+        <h3>Controle van de netmeting</h3>
+        <div class="switch"><label>Bevroren of afwijkende sensor herkennen <span class="hint">vergelijkt de afname/injectie-sensoren met de netmeter; klopt er iets niet, dan schakelt hij over</span></label><label class="toggle"><input type="checkbox" data-k="net_controle"><span></span></label></div>
+        <div class="f"><label>Overschakelen bij verschil van <span class="hint">W, langer dan 90 s</span></label><input type="number" data-k="net_max_afwijking_w" step="100"></div>
+        <h3>CO₂ van het net</h3>
+        <div class="f wide"><label>CO₂-sensor <span class="hint">g CO₂/kWh, bv. van de integratie Electricity Maps (gratis sleutel) – optioneel</span></label><select data-k="entiteit_co2" data-dom="sensor-co2"></select></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="laadpaal" hidden>
+      <div class="card">
+        <h2>Laadpaal <span class="saved">Opgeslagen ✓</span></h2>
+        <h3 style="margin-top:0">Slim laden</h3>
+        <div class="f"><label>Laden van net onder <span class="hint">€/kWh all-in</span></label><input type="number" data-k="lp_prijsgrens" step="0.01"></div>
+        <div class="f"><label>Thuisbatterij eerst vullen tot <span class="hint">daarboven mag de auto ook het batterijdeel van de zon nemen</span></label><div class="eenh"><input type="number" data-k="lp_zon_batterij_soc" step="5"><span>%</span></div></div>
+        <h3>Koppeling</h3>
+        <div class="sub">Kwartiermeester zoekt je laadpaal zelf. Klopt er iets niet, kies dan zelf de juiste entiteit.</div>
+        <button type="button" class="btn2 zoek-knop" style="margin:8px 0">🔍 Zoek mijn laadpaal en wagens</button>
+        <div class="status zoek-rapport" style="display:none"></div>
+        <div class="f wide"><label>Laadstroom instellen (A) <span class="hint">number – verplicht</span></label><select data-k="lp_entiteit_stroom" data-dom="number"></select></div>
+        <div class="f wide"><label>Laden aan/uit <span class="hint">switch – optioneel</span></label><select data-k="lp_entiteit_schakelaar" data-dom="switch"></select></div>
+        <div class="f wide"><label>Laadvermogen <span class="hint">sensor in W/kW – aanbevolen</span></label><select data-k="lp_entiteit_vermogen" data-dom="sensor-w"></select></div>
+        <div class="f wide"><label>Auto verbonden <span class="hint">optioneel</span></label><select data-k="lp_entiteit_verbonden" data-dom="verbonden"></select></div>
+        <div class="f wide"><label>Fasen wisselen (1/3) <span class="hint">select of switch – optioneel, alleen als je laadpaal dat kan</span></label><select data-k="lp_entiteit_fasen" data-dom="fasen"></select></div>
+        <div id="fasen-opties">
+          <div class="f"><label>Optie voor 1 fase</label><select data-k="lp_fasen_optie_1" class="fase-optie"></select></div>
+          <div class="f"><label>Optie voor 3 fasen</label><select data-k="lp_fasen_optie_3" class="fase-optie"></select></div>
+          <div class="switch" id="fasen-omgekeerd"><label>Schakelaar aan = 1 fase</label><label class="toggle"><input type="checkbox" data-k="lp_fasen_omgekeerd"><span></span></label></div>
+        </div>
+        <div class="f wide"><label>Soort net <span class="hint">bepaalt hoeveel vermogen 1 A op 3 fasen geeft. Twijfel je? Kijk op je hoofdschakelaar of vraag het je elektricien.</span></label><select data-k="netsoort"><option value="400">3×400 V + N (690 W per A, meeste nieuwere woningen)</option><option value="230">3×230 V zonder neutraal (± 400 W per A, veel oudere woningen)</option></select></div>
+        <div class="f" id="vaste-fasen"><label>Aantal fasen</label><select data-k="lp_fasen" data-num="1"><option value="1">1 fase</option><option value="3">3 fasen</option></select></div>
+        <div class="f"><label>Minimale stroom <span class="hint">A, meestal 6</span></label><input type="number" data-k="lp_min_a" step="1"></div>
+        <div class="f"><label>Maximale stroom <span class="hint">A</span></label><input type="number" data-k="lp_max_a" step="1"></div>
+        <div class="f"><label>Stroom opnieuw sturen elke <span class="hint">seconden – 0 = uit. Alfen via Modbus: 30</span></label><div class="eenh"><input type="number" data-k="lp_herhaal_s" step="5"><span>s</span></div></div>
+        <h3>Veilige stroom</h3>
+        <div class="sub">Krijgt de laadpaal een tijd geen opdracht meer (bv. Home Assistant ligt plat), dan valt hij terug op deze stroom. Bij Alfen heet dat "Safe current".</div>
+        <div class="f wide"><label>Instelling veilige stroom <span class="hint">number van je laadpaal – optioneel</span></label><select data-k="lp_entiteit_veilige_stroom" data-dom="number"></select></div>
+        <div class="f"><label>Veilige stroom</label><div class="eenh"><input type="number" data-k="lp_veilige_a" step="1"><span>A</span></div></div>
+        <h3>Zon in het laadplan</h3>
+        <div class="f"><label>Rekenen op zon tot het vertrek <span class="hint">% van de verwachte zon dat de auto krijgt – minder van het net</span></label><div class="eenh"><input type="number" data-k="zon_aandeel_auto" step="10"><span>%</span></div></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="wagens" hidden>
+      <div class="card">
+        <h2>Wagens <span class="saved" id="wg-saved">Opgeslagen ✓</span></h2>
+      <div class="sub">Voeg elke wagen toe die aan je laadpaal laadt. Met een sensor "kabel aangesloten" van de wagen herkent Kwartiermeester zelf welke wagen er hangt; anders kies je hem bovenaan.</div>
+      <div id="wg-lijst"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button type="button" class="btn2" id="wg-nieuw">+ Wagen toevoegen</button>
+        <button type="button" class="btn" id="wg-opslaan">Opslaan</button>
+      </div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="batterij" hidden>
+      <div class="card">
+        <h2>Batterij <span class="saved">Opgeslagen ✓</span></h2>
+        <h3 style="margin-top:0">Algemeen</h3>
+        <div class="switch"><label>Niet ontladen in de auto <span class="hint">blokkeert ontladen zolang de auto van het net laadt</span></label><label class="toggle"><input type="checkbox" data-k="bat_ontlaadblokkering"><span></span></label></div>
+        <div class="switch"><label>Laadvermogen bewaken <span class="hint">batterij laadt nooit boven je piekbudget</span></label><label class="toggle"><input type="checkbox" data-k="batterij_sturen"><span></span></label></div>
+        <h3>Sparen voor de dure uren</h3>
+        <div class="switch"><label>Aan <span class="hint">in goedkope uren komt je stroom van het net, zodat de batterij vol genoeg is voor de dure avond</span></label><label class="toggle"><input type="checkbox" data-k="bat_sparen"><span></span></label></div>
+        <div class="f"><label>Alleen als nu minstens <span class="hint">goedkoper is dan de dure uren</span></label><div class="eenh"><input type="number" data-k="bat_spaar_verschil" step="5"><span>%</span></div></div>
+        <div class="f"><label>Batterij levert tot <span class="hint">laagste niveau dat je omvormer toelaat</span></label><div class="eenh"><input type="number" data-k="bat_min_soc" step="5"><span>%</span></div></div>
+        <h3>Goedkoop laden van het net</h3>
+        <div class="switch"><label>Aan</label><label class="toggle"><input type="checkbox" data-k="bat_netladen"><span></span></label></div>
+        <div class="switch"><label>Slim: alleen als het loont <span class="hint">kiest de goedkoopste kwartieren, en alleen als die genoeg goedkoper zijn dan de dure uren erna</span></label><label class="toggle"><input type="checkbox" data-k="bat_slim"><span></span></label></div>
+        <div class="f" id="bat-verschil"><label>Minstens goedkoper dan later <span class="hint">dekt het laad- en ontlaadverlies; 25 % is een goede waarde</span></label><div class="eenh"><input type="number" data-k="bat_min_verschil" step="5"><span>%</span></div></div>
+        <div class="f"><label id="bat-grens-label">Maximumprijs <span class="hint">€/kWh all-in – nooit duurder laden dan dit</span></label><input type="number" data-k="bat_prijsgrens" step="0.01"></div>
+        <div class="f"><label>Laden tot</label><div class="eenh"><input type="number" data-k="bat_doel_soc" step="5"><span>%</span></div></div>
+        <div class="f"><label>Slijtage van de batterij <span class="hint">€ per kWh die door de batterij gaat – netladen en verkopen moeten dit minstens opbrengen</span></label><input type="number" data-k="bat_slijtage" step="0.005"></div>
+        <h3>Verkopen aan het net bij hoge prijs</h3>
+        <div class="sub">Alleen met een dynamisch injectietarief (Instellingen → Prijzen). De batterij levert dan bewust aan het net tot het ingestelde niveau.</div>
+        <div class="switch"><label>Aan</label><label class="toggle"><input type="checkbox" data-k="bat_verkopen"><span></span></label></div>
+        <div class="f"><label>Vanaf een injectieprijs van <span class="hint">€/kWh, na aftrek van de slijtage</span></label><input type="number" data-k="bat_verkoop_drempel" step="0.01"></div>
+        <div class="f"><label>Nooit lager dan</label><div class="eenh"><input type="number" data-k="bat_verkoop_min_soc" step="5"><span>%</span></div></div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>☀️ Zonnevoorspelling en vermogen <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="f wide"><label>Verwachte opbrengst rest van vandaag <span class="hint">sensor in kWh</span></label><select data-k="zon_entiteit_vandaag_rest" data-dom="sensor-kwh"></select></div>
+        <div class="f wide"><label>Verwachte opbrengst morgen <span class="hint">sensor in kWh</span></label><select data-k="zon_entiteit_morgen" data-dom="sensor-kwh"></select></div>
+        <div class="f"><label>Deel van de zon dat de batterij vult <span class="hint">rest gaat naar huis en net</span></label><div class="eenh"><input type="number" data-k="zon_aandeel_batterij" step="5"><span>%</span></div></div>
+        <div class="f"><label>Capaciteit thuisbatterij</label><div class="eenh"><input type="number" data-k="batterij_capaciteit_kwh" step="0.5"><span>kWh</span></div></div>
+        <h3>Vermogen</h3>
+        <div class="f"><label>Max. laadvermogen <span class="hint">W, uit omvormer</span></label><input type="number" data-k="batterij_max_w" step="100"></div>
+        <div class="f"><label>Voorrang laadpaal <span class="hint">W die de batterij vrijlaat</span></label><input type="number" data-k="batterij_reserve_w" step="50"></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="verbruikers" hidden>
+      <div class="card">
+        <h2>🔌 Grootverbruikers <span class="saved" id="vb-saved">Opgeslagen ✓</span></h2>
+      <div class="sub">Toestellen met een slimme stekker of schakelaar, bv. een boiler, warmtepomp(boiler) of airco. Kwartiermeester zet ze aan bij zonne-overschot of goedkope stroom, en zet ze even uit als je kwartierpiek dreigt.</div>
+      <div id="vb-lijst"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button type="button" class="btn2" id="vb-nieuw">+ Verbruiker toevoegen</button>
+        <button type="button" class="btn" id="vb-opslaan">Opslaan</button>
+      </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>🧺 Toestellen die je zelf start <span class="saved">Opgeslagen ✓</span></h2>
+      <div class="sub">Bv. wasmachine, droogkast of vaatwasser. Kwartiermeester zoekt het goedkoopste startmoment binnen je tijdvenster, toont het in de planning en stuurt je een melding als het zover is.</div>
+      <div id="tk-lijst" class="kaartlijst"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button type="button" class="btn2" id="tk-nieuw">+ Toestel toevoegen</button>
+        <button type="button" class="btn" id="tk-opslaan">Opslaan</button>
+      </div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="negatief" hidden>
+      <div class="card">
+        <h2>Negatieve prijzen <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Bij een negatieve EPEX-prijs kost terugleveren je geld. Kwartiermeester gebruikt de stroom dan liever zelf – altijd binnen je kwartierpiek.</div>
+        <div class="switch"><label>Aan</label><label class="toggle"><input type="checkbox" data-k="neg_actief"><span></span></label></div>
+        <div class="f"><label>Negatief vanaf <span class="hint">EPEX in €/kWh, zonder opslag; 0 = onder nul</span></label><input type="number" data-k="neg_drempel" step="0.005"></div>
+        <div class="switch"><label>🚗 Auto laden <span class="hint">ook in Zon-modus, zo snel als het piekbudget toelaat</span></label><label class="toggle"><input type="checkbox" data-k="neg_auto"><span></span></label></div>
+        <div class="switch"><label>🔌 Grootverbruikers aanzetten <span class="hint">bv. de boiler</span></label><label class="toggle"><input type="checkbox" data-k="neg_verbruikers"><span></span></label></div>
+        <div class="sub">🔋 De batterij ontlaadt niet tijdens negatieve prijzen en laadt met wat er over is.</div>
+        <div class="switch"><label>☀️ Omvormer niets laten terugleveren <span class="hint">pas als auto, batterij en verbruikers na 2 min het overschot niet opslorpen</span></label><label class="toggle"><input type="checkbox" data-k="neg_omvormer_beperken"><span></span></label></div>
+        <div class="f wide"><label>Hoe beperken <span class="hint">leeg = Huawei Solar (teruglevering op 0 W, verhoogde rechten nodig); of een number in W voor de max. teruglevering</span></label><select data-k="neg_entiteit_beperken" data-dom="number-alle"></select></div>
+        <div class="status" id="apc-status">–</div>
+        <div class="switch"><label>🔔 Melding bij negatieve prijs</label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="meldingen" hidden>
+      <div class="card">
+        <h2>Meldingen <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="f wide"><label>Naar welke gsm's? <span class="hint">elke telefoon met de Home Assistant-app; vink er gerust meerdere aan</span></label></div>
+        <div id="gsm-lijst" class="gsm-lijst"></div>
+        <div id="gsm-filters"></div>
+        <button type="button" class="btn2" id="testmelding" style="margin:4px 0 8px">Stuur testmelding</button> <span class="sub" id="test-res"></span>
+        <div class="sub" id="logo-status" style="margin-bottom:8px"></div>
+        <h3>Waarover?</h3>
+        <div class="switch"><label>⚡ Kwartierpiek dreigt</label><label class="toggle"><input type="checkbox" data-k="waarschuwing"><span></span></label></div>
+        <div class="switch"><label>📈 Nieuwe maandpiek <span class="hint">als die boven je doel komt</span></label><label class="toggle"><input type="checkbox" data-k="melding_nieuwe_piek"><span></span></label></div>
+        <div class="switch"><label>🚗 Laden gestart en gestopt</label><label class="toggle"><input type="checkbox" data-k="m_laadpaal"><span></span></label></div>
+        <div class="switch"><label>✅ Auto: aangesloten, vol, laadplan klaar</label><label class="toggle"><input type="checkbox" data-k="m_auto"><span></span></label></div>
+        <div class="switch"><label>☀️ Batterij laadt met zon, en batterij vol <span class="hint">hoogstens één keer per dag</span></label><label class="toggle"><input type="checkbox" data-k="m_batterij_zon"><span></span></label></div>
+        <div class="switch"><label>🔋 Batterij laadt goedkoop of spaart voor later</label><label class="toggle"><input type="checkbox" data-k="m_batterij"><span></span></label></div>
+        <div class="switch"><label>➖ Negatieve stroomprijs</label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
+        <div class="switch"><label>🧺 Goed moment voor wasmachine, droogkast…</label><label class="toggle"><input type="checkbox" data-k="m_taken"><span></span></label></div>
+        <div class="switch"><label>🔌 Grootverbruikers aan/uit</label><label class="toggle"><input type="checkbox" data-k="m_verbruikers"><span></span></label></div>
+        <div class="switch"><label>📅 Dagoverzicht <span class="hint">elke avond om 21.30 u</span></label><label class="toggle"><input type="checkbox" data-k="m_dagrapport"><span></span></label></div>
+        <div class="switch"><label>📊 Maandrapport <span class="hint">de 1e van de maand om 9 u</span></label><label class="toggle"><input type="checkbox" data-k="rapport_maand"><span></span></label></div>
+        <div class="switch"><label>⚠️ Problemen <span class="hint">geen metingen of geen prijzen</span></label><label class="toggle"><input type="checkbox" data-k="m_problemen"><span></span></label></div>
+        <h3>Stille uren</h3>
+        <div class="switch"><label>Stille uren <span class="hint">dringende meldingen (piek, problemen) komen altijd gewoon door</span></label><label class="toggle"><input type="checkbox" data-k="m_stil"><span></span></label></div>
+        <div class="f wide"><label>Gewone meldingen tijdens stille uren</label><select data-k="m_stil_modus"><option value="stil">Wel sturen, maar zonder geluid</option><option value="geen">Niet sturen</option></select></div>
+        <div class="f"><label>Van</label><input type="time" data-k="m_stil_van"></div>
+        <div class="f"><label>Tot</label><input type="time" data-k="m_stil_tot"></div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="ha" hidden>
+      <div class="card">
+        <h2>Home Assistant <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="status" id="mqtt-status">–</div>
+        <div class="sub" style="margin:6px 0 10px">💡 <b>Energie-dashboard:</b> kies bij Instellingen → Dashboards → Energie → je netverbruik → "Gebruik een entiteit met de huidige prijs" de sensor <b>Kwartiermeester Stroomprijs all-in</b>, en bij teruglevering <b>Kwartiermeester Injectieprijs</b>.</div>
+        <div id="zonder-mqtt">
+        <div class="switch"><label>Losse sensoren in Home Assistant <span class="hint">als er geen MQTT is: elke 30 s bijgewerkt</span></label><label class="toggle"><input type="checkbox" data-k="ha_sensoren"><span></span></label></div>
+        <h3>Laadmodus vanuit Home Assistant</h3>
+        <div class="sub">Maak in Home Assistant een keuzelijst (Instellingen → Apparaten → Helpers → Helper maken → Keuzelijst) met de opties <b>Zon</b>, <b>Slim</b>, <b>Snel</b> en <b>Uit</b>. Kwartiermeester volgt die in twee richtingen – handig voor een Niko-drukknop via een automatisering.</div>
+        <div class="f wide"><label>Keuzelijst <span class="hint">input_select</span></label><input type="text" data-k="ha_modus_helper" placeholder="input_select.kwartiermeester_laadmodus"></div>
+        <div class="status" id="helper-status">–</div>
+        </div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="app" hidden>
+      <div class="card">
+        <h2>App op je gsm <span class="saved">Opgeslagen ✓</span></h2>
+      <div class="two">
+        <div>
+          <h3 style="margin-top:0">Via de Home Assistant-app (aanbevolen)</h3>
+          <div class="sub" style="font-size:14px">Werkt ook buiten huis en is beveiligd met je Home Assistant-login. Open de Home Assistant-app en tik in de zijbalk op <b>Kwartiermeester</b>.</div>
+          <h3>Eigen app-icoon op je beginscherm</h3>
+          <div id="app-link" class="status">–</div>
+          <ol class="stappen">
+            <li><b>iPhone:</b> open de link in Safari → deelknop <b>⬆︎</b> → <b>Zet op beginscherm</b>.</li>
+            <li><b>Android:</b> open de link in Chrome → menu <b>⋮</b> → <b>Toevoegen aan startscherm</b>.</li>
+          </ol>
+          <div class="sub">Het eigen icoon werkt thuis, en onderweg als de Tailscale-app (of een andere VPN naar huis) aan staat.</div>
+        </div>
+        <div>
+          <h3 style="margin-top:0">Pincode</h3>
+          <div class="sub" style="font-size:14px">Beschermt het eigen app-icoon: zonder pincode kan iedereen op je wifi je instellingen wijzigen. Binnen Home Assistant is geen pincode nodig.</div>
+          <div class="f"><label>Pincode <span class="hint">4 tot 8 cijfers – leeg = geen pincode</span></label><input type="password" inputmode="numeric" id="pin-veld" placeholder="••••" autocomplete="new-password"></div>
+          <button type="button" class="btn2" id="pin-opslaan">Pincode opslaan</button> <span class="sub" id="pin-res"></span>
+        </div>
+      </div>
+      </div>
+      </div>
+      <div class="inst-sec" data-sec="backup" hidden>
+      <div class="card">
+        <h2>Back-up en export</h2>
+      <div class="sub">Een back-up bevat al je instellingen, wagens, verbruikers en toestellen (zonder pincode) én de hele geschiedenis: kwartierwaarden, verbruik, kosten en laadsessies. Zet hem terug na een herinstallatie.</div>
+      <div class="knoppen">
+        <a class="btn" href="api/backup" download>Back-up downloaden</a>
+        <label class="btn2" style="cursor:pointer">Back-up terugzetten<input type="file" id="herstel" accept=".json,application/json" hidden></label>
+        <span class="sub" id="herstel-res"></span>
+      </div>
+      <div class="sub">Export voor Excel (puntkomma en komma, zoals Excel in België verwacht):</div>
+      <div class="knoppen">
+        <a class="btn2" href="api/export.csv?soort=dagen" download>Verbruik en kosten per dag</a>
+        <a class="btn2" href="api/export.csv?soort=kwartieren" download>Alle kwartierwaarden</a>
+        <a class="btn2" href="api/export.csv?soort=sessies" download>Laadsessies per wagen</a>
+      </div>
+      </div>
+      </div>
+    </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const nl = (v, d = 0) => v == null ? "–" : Number(v).toLocaleString("nl-BE", {minimumFractionDigits: d, maximumFractionDigits: d});
+const fmtW = w => nl(w == null ? null : Math.round(w));
+const fmtKW = w => w == null ? "–" : nl(w / 1000, 2);
+const euro = (p, d = 3) => p == null ? "–" : "€ " + nl(p, d);
+const tijd = ts => new Date(ts * 1000).toLocaleTimeString("nl-BE", {hour: "2-digit", minute: "2-digit"});
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let S = null, E = null, bewerkt = new Set(), tab = "overzicht", vbBewerkt = false, vbLijst = [];
+
+const UITLEG = {
+  uit: "De laadpaal laadt niet (behalve tot je minimumpercentage).",
+  zon: "Laadt alleen met zonne-overschot. De thuisbatterij krijgt eerst de zon tot het ingestelde niveau.",
+  slim: "Laadt met zonne-overschot, en van het net in goedkope kwartieren of volgens je laadplan.",
+  snel: "Laadt zo snel als je piekbudget toelaat.",
+};
+const VB_MODI = {zon: "Zonne-overschot", goedkoop: "Goedkope stroom", zon_goedkoop: "Zon of goedkoop", uren: "Goedkoopste uren per dag (buffer)", piek: "Alleen afschakelen bij piek"};
+
+// ---------- beweging ----------
+let groeiTot = Date.now() + 4000;   // na openen of tab wisselen groeien de staven één keer op
+function groei(svg) {
+  if (Date.now() < groeiTot) { svg.classList.remove("groei"); void svg.getBoundingClientRect(); svg.classList.add("groei"); }
+  else svg.classList.remove("groei");
+}
+
+// ---------- tabbladen ----------
+function toonTab(t) {
+  if (tab && tab !== "instellingen" && t === "instellingen") vorigeTab = tab;
+  tab = t;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  $("tandwiel").classList.toggle("on", t === "instellingen");
+  document.querySelectorAll("section.tab").forEach(s => {
+    s.hidden = s.dataset.tab !== t;
+    s.classList.remove("toon"); if (!s.hidden) { void s.offsetWidth; s.classList.add("toon"); }
+  });
+  groeiTot = Date.now() + 2500;
+  try { localStorage.setItem("km-tab", t); } catch {}
+  if (t === "kosten") kosten();
+  if (t === "overzicht" || t === "instellingen") grafieken();
+  if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); toonSec(inSec); }
+  if (t === "verbruikers" && S) verbruikersOverzicht(S);
+  if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
+  if (t === "kosten") grafieken();
+  window.scrollTo({top: 0});
+}
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => toonTab(b.dataset.tab)));
+let inSec = "controle"; try { inSec = localStorage.getItem("km-sec") || inSec; } catch {}
+function toonSec(k) {
+  if (!document.querySelector(`.inst-sec[data-sec="${k}"]`)) k = "controle";
+  inSec = k; try { localStorage.setItem("km-sec", k); } catch {}
+  document.querySelectorAll(".inst-sec").forEach(x => x.hidden = x.dataset.sec !== k);
+  document.querySelectorAll("#inst-nav button").forEach(b => b.classList.toggle("on", b.dataset.sec === k));
+  if (k === "meldingen" && S) tekenGsms(S);
+}
+document.querySelectorAll("#inst-nav button").forEach(b => b.addEventListener("click", () => { toonSec(b.dataset.sec); window.scrollTo({top: 0}); }));
+$("tandwiel").addEventListener("click", () => toonTab(tab === "instellingen" ? (vorigeTab || "overzicht") : "instellingen"));
+$("inst-terug").addEventListener("click", () => toonTab(vorigeTab || "overzicht"));
+document.querySelectorAll("[data-inst]").forEach(b => b.addEventListener("click", () => { toonTab("instellingen"); toonSec(b.dataset.inst); }));
+let vorigeTab = "overzicht";
+document.querySelectorAll("[data-ga]").forEach(c => c.addEventListener("click", () => toonTab(c.dataset.ga)));
+
+function tekenStroom(s) {
+  const sv = s.stroom, svg = $("stroom-svg");
+  if (!sv) { svg.setAttribute("viewBox", "0 0 420 270"); svg.innerHTML = `<text x="210" y="135" text-anchor="middle" style="fill:var(--muted);font-size:13px">Nog geen metingen</text>`; return; }
+  const kw = w => (Math.abs(w) >= 1000 ? nl(Math.abs(w) / 1000, 1) + " kW" : fmtW(Math.abs(w)) + " W");
+  const ICOON = n => /was/i.test(n) ? "🧺" : /droog|dryer/i.test(n) ? "🌀" : /vaat|afwas/i.test(n) ? "🍽️" : /boiler|water/i.test(n) ? "🚿" :
+    /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
+  // Rechts: waar de stroom naartoe gaat
+  let toestellen = (sv.toestellen || []).slice().sort((a, b) => b.w - a.w);
+  if (toestellen.length > 3) {
+    const rest = toestellen.slice(2);
+    toestellen = [...toestellen.slice(0, 2), {naam: "Andere toestellen", w: rest.reduce((t, x) => t + x.w, 0), ic: "🔌"}];
+  }
+  const somToestellen = toestellen.reduce((t, x) => t + x.w, 0);
+  const verbruikers = [
+    {ic: "🚗", naam: "Auto", w: sv.auto, kleur: "var(--sun)", leeg: "laadt niet"},
+    ...toestellen.map(t => ({ic: t.ic || ICOON(t.naam), naam: t.naam, w: t.w, kleur: "var(--taak)", leeg: "uit"})),
+    {ic: "💡", naam: toestellen.length ? "Rest van huis" : "Huis", w: Math.max(sv.huis - somToestellen, 0), kleur: "var(--accent)", leeg: "–"},
+  ];
+  const bronnen = [
+    {ic: "☀️", naam: "Zon", w: sv.zon, tekst: sv.pv_bekend ? (sv.zon > 30 ? kw(sv.zon) : "geen zon") : "niet gekoppeld", in: sv.zon > 30, uit: false, kleur: "#e0a100"},
+    {ic: "🔌", naam: sv.net < -30 ? "Net (teruglevering)" : "Net", w: sv.net, tekst: Math.abs(sv.net) > 30 ? kw(sv.net) : "–", in: sv.net > 30, uit: sv.net < -30, kleur: "var(--bar)"},
+    {ic: "🔋", naam: sv.batterij > 30 ? "Batterij laadt" : sv.batterij < -30 ? "Batterij levert" : "Batterij", w: sv.batterij,
+     tekst: (Math.abs(sv.batterij) > 30 ? kw(sv.batterij) : "rust") + (s.batterij_soc != null ? " · " + Math.round(s.batterij_soc) + " %" : ""),
+     in: sv.batterij < -30, uit: sv.batterij > 30, kleur: "var(--bat)"},
+  ];
+  const rij = 64, H = Math.max(bronnen.length, verbruikers.length) * rij + 20;
+  svg.setAttribute("viewBox", `-16 0 436 ${H}`);
+  const yVan = (i, n) => H / 2 + (i - (n - 1) / 2) * rij;
+  const hub = {x: 210, y: H / 2}, XL = 112, XR = 308, R = 21;
+  bronnen.forEach((k, i) => { k.x = XL; k.y = yVan(i, bronnen.length); });
+  verbruikers.forEach((k, i) => { k.x = XR; k.y = yVan(i, verbruikers.length); k.uit = k.w > 30; k.in = false; k.tekst = k.uit ? kw(k.w) : k.leeg; });
+  const lijn = (k, kant) => {
+    const actief = k.in || k.uit, dikte = actief ? Math.min(2 + Math.abs(k.w) / 900, 8) : 1.5;
+    const x1 = k.x + (kant === "l" ? R : -R);
+    const cx = (x1 + hub.x) / 2;
+    let o = `<path d="M${x1} ${k.y} C${cx} ${k.y} ${cx} ${hub.y} ${hub.x} ${hub.y}" fill="none" stroke="${actief ? k.kleur : "var(--line)"}" stroke-width="${dikte}" stroke-linecap="round"/>`;
+    if (actief) {
+      const mx = (x1 + hub.x) / 2, my = (k.y + hub.y) / 2;
+      // richting: naar het huis (in) of van het huis weg (uit); links staat het huis rechts, rechts staat het huis links
+      const naarRechts = kant === "l" ? k.in : k.uit;
+      const hoek = Math.atan2((hub.y - k.y) * 2, Math.abs(hub.x - x1)) * 180 / Math.PI;
+      const h = kant === "l" ? (naarRechts ? hoek : 180 + hoek) : (naarRechts ? -hoek : 180 - hoek);
+      o += `<path d="M-6 -5 L5 0 L-6 5 Z" fill="${k.kleur}" transform="translate(${mx} ${my}) rotate(${h})"/>`;
+      // bolletjes: sneller naarmate er meer vermogen vloeit; van bron naar huis of van huis naar toestel/batterij/net
+      const w = Math.abs(k.w), dur = w > 3000 ? 1.1 : w > 1500 ? 1.6 : w > 500 ? 2.2 : 3;
+      const naarHuis = kant === "l" && k.in, pad = `M${x1} ${k.y} C${cx} ${k.y} ${cx} ${hub.y} ${hub.x} ${hub.y}`;
+      for (let j = 0; j < 3; j++)
+        o += `<circle class="stroom-bol" r="${Math.min(2 + w / 2500, 3.6).toFixed(1)}" fill="#fff" stroke="${k.kleur}" stroke-width="1.2">
+          <animateMotion dur="${dur}s" begin="${-(dur * j / 3).toFixed(2)}s" repeatCount="indefinite" path="${pad}" keyPoints="${naarHuis ? "0;1" : "1;0"}" keyTimes="0;1" calcMode="linear"/></circle>`;
+    }
+    return o;
+  };
+  const knoop = (k, kant) => {
+    const actief = k.in || k.uit, tx = kant === "l" ? k.x - R - 9 : k.x + R + 9, anker = kant === "l" ? "end" : "start";
+    return `<circle cx="${k.x}" cy="${k.y}" r="${R}" fill="var(--card)" stroke="${actief ? k.kleur : "var(--line)"}" stroke-width="2.5"/>
+      <text x="${k.x}" y="${k.y + 6}" text-anchor="middle" style="font-size:17px">${k.ic}</text>
+      <text x="${tx}" y="${k.y - 3}" text-anchor="${anker}" style="font-size:11px;fill:var(--muted)">${esc(k.naam)}</text>
+      <text x="${tx}" y="${k.y + 12}" text-anchor="${anker}" style="font-size:12.5px;font-weight:700;fill:${actief ? "var(--ink)" : "var(--muted)"}">${k.tekst}</text>`;
+  };
+  let out = bronnen.map(k => lijn(k, "l")).join("") + verbruikers.map(k => lijn(k, "r")).join("");
+  out += bronnen.map(k => knoop(k, "l")).join("") + verbruikers.map(k => knoop(k, "r")).join("");
+  out += `<circle cx="${hub.x}" cy="${hub.y}" r="32" fill="var(--soft)" stroke="var(--accent)" stroke-width="3"/>
+    <text x="${hub.x}" y="${hub.y - 3}" text-anchor="middle" style="font-size:20px">🏠</text>
+    <text x="${hub.x}" y="${hub.y + 17}" text-anchor="middle" style="font-size:11.5px;font-weight:700;fill:var(--ink)">${kw(sv.verbruik)}</text>`;
+  svg.innerHTML = out;
+  const van = sv.van, tot = Math.max(van.zon + van.batterij + van.net, 1);
+  const delen = [["zon", "Zon", "#e0a100"], ["batterij", "Batterij", "var(--bat)"], ["net", "Net", "var(--bar)"]];
+  $("verdeel").innerHTML = delen.map(([k, , kl]) => van[k] > 0 ? `<span style="width:${van[k] / tot * 100}%;background:${kl}"></span>` : "").join("");
+  $("verdeel-tekst").innerHTML = delen.map(([k, n, kl]) => `<div class="row"><span><i class="bol" style="background:${kl}"></i>${n}</span><b>${Math.round(van[k] / tot * 100)} % · ${kw(van[k])}</b></div>`).join("") +
+    `<div class="row"><span>Totaal verbruik (huis + auto)</span><b>${kw(sv.verbruik)}</b></div>` +
+    (sv.zon_naar.net > 30 ? `<div class="sub" style="margin-top:6px">Je levert nu ${kw(sv.zon_naar.net)} terug aan het net.</div>` : "") +
+    (!sv.pv_bekend ? `<div class="sub" style="margin-top:6px">Koppel je zonnepanelen bij <b>Instellingen → Meters</b> om de zon mee te tellen.</div>` : "");
+}
+
+const doelVan = s => s.doel_nu_w || s.instellingen.doel_w;
+function tekenKlok(s, kleur) {
+  const f = Math.min(Math.max(s.verstreken_s / 900, 0), 1), rest = Math.max(0, 900 - s.verstreken_s);
+  const hoek = f * 2 * Math.PI, x = 100 + 78 * Math.sin(hoek), y = 100 - 78 * Math.cos(hoek), groot = f > .5 ? 1 : 0;
+  const taart = f >= .999 ? `<circle cx="100" cy="100" r="78" fill="var(--geel)"/>` :
+    f > 0 ? `<path d="M100 100 L100 22 A78 78 0 ${groot} 1 ${x.toFixed(1)} ${y.toFixed(1)} Z" fill="var(--geel)"/>` : "";
+  const streepjes = [0, 90, 180, 270].map(a => `<line x1="100" y1="30" x2="100" y2="40" stroke="var(--muted)" stroke-width="4" stroke-linecap="round" transform="rotate(${a} 100 100)"/>`).join("");
+  $("klok").innerHTML = `<circle cx="100" cy="100" r="78" fill="var(--soft)"/>${taart}${streepjes}
+    ${s.prognose_w > doelVan(s) * 0.9 ? `<circle class="alarm" cx="100" cy="100" r="86" fill="none" stroke="${kleur}" stroke-width="6"/>` : ""}
+    <circle cx="100" cy="100" r="86" fill="none" stroke="${kleur}" stroke-width="10"/>
+    <circle cx="100" cy="100" r="44" fill="var(--card)"/>
+    <text x="100" y="98" text-anchor="middle" style="font-size:24px;font-weight:750;fill:var(--ink);font-variant-numeric:tabular-nums">${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}</text>
+    <text x="100" y="118" text-anchor="middle" style="font-size:12px;fill:var(--muted)">nog te gaan</text>`;
+}
+
+function pill(el, ok, tekst) { el.className = "pill " + (ok ? "ok" : "bad"); el.querySelector("span:last-child").textContent = tekst; }
+
+async function post(data, el) {
+  const r = await fetch("api/instellingen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
+  const tag = el && el.closest(".card") && el.closest(".card").querySelector(".saved");
+  if (r.ok && tag) { tag.classList.add("on"); setTimeout(() => tag.classList.remove("on"), 1500); }
+  await status();
+  return r.ok;
+}
+
+// ---------- automatisch bewaren ----------
+document.querySelectorAll("[data-k]").forEach(el => {
+  el.addEventListener("focus", () => bewerkt.add(el.dataset.k));
+  el.addEventListener("blur", () => bewerkt.delete(el.dataset.k));
+  el.addEventListener("change", () => {
+    const k = el.dataset.k;
+    const v = el.type === "checkbox" ? el.checked : (el.type === "number" || el.dataset.num) ? Number(el.value) : el.value;
+    bewerkt.delete(k);
+    post({[k]: v}, el).then(() => { if (el.tagName === "SELECT" && el.dataset.dom) vulEntiteiten(); });
+  });
+});
+document.querySelectorAll("#modi button").forEach(b => b.addEventListener("click", () => post({lp_modus: b.dataset.m}, b)));
+
+function vulVelden(ins) {
+  document.querySelectorAll("[data-k]").forEach(el => {
+    const k = el.dataset.k; if (bewerkt.has(k) || !(k in ins) || document.activeElement === el) return;
+    if (el.type === "checkbox") el.checked = !!ins[k]; else el.value = ins[k] ?? "";
+  });
+}
+
+// ---------- entiteiten-keuzelijsten ----------
+function filterDom(dom) {
+  if (!E) return [];
+  const sens = E.sensor || [];
+  switch (dom) {
+    case "number-alle": return [...(E.number || [])].sort((a, b) => /(feed|teruglever|injectie|export|active_power|vermogen)/i.test(b.id) - /(feed|teruglever|injectie|export|active_power|vermogen)/i.test(a.id));
+    case "number": return [...(E.number || [])].sort((a, b) => /(current|stroom|amp)/i.test(b.id) - /(current|stroom|amp)/i.test(a.id));
+    case "switch": return [...(E.switch || [])].sort((a, b) => /(charg|laad)/i.test(b.id) - /(charg|laad)/i.test(a.id));
+    case "sensor-w": return sens.filter(e => ["W", "kW"].includes(e.eenheid)).sort((a, b) => /(charg|laad|wallbox|lader)/i.test(b.id) - /(charg|laad|wallbox|lader)/i.test(a.id));
+    case "sensor-co2": return sens.filter(e => /co2|g\/kwh/i.test(String(e.eenheid)) || /co2|carbon|koolstof/i.test(e.id));
+    case "number-pct": return (E.number || []).filter(e => e.eenheid === "%" || /soc|limit|doel|target/i.test(e.id));
+    case "klimaat": return [...(E.climate || []), ...(E.switch || []), ...(E.button || [])].sort((a, b) => /(climat|klimaat|airco|hvac|precond|voorverwarm)/i.test(b.id) - /(climat|klimaat|airco|hvac|precond|voorverwarm)/i.test(a.id));
+    case "sensor-km": return sens.filter(e => ["km", "mi"].includes(String(e.eenheid).toLowerCase())).sort((a, b) => /(range|bereik|actieradius)/i.test(b.id) - /(range|bereik|actieradius)/i.test(a.id));
+    case "sensor-pct": return sens.filter(e => e.eenheid === "%").sort((a, b) => /(soc|battery|batterij|accu)/i.test(b.id) - /(soc|battery|batterij|accu)/i.test(a.id));
+    case "sensor-kwh": return sens.filter(e => ["kWh", "Wh"].includes(e.eenheid)).sort((a, b) => /(forecast|solcast|production|voorspel|remaining|tomorrow|morgen)/i.test(b.id) - /(forecast|solcast|production|voorspel|remaining|tomorrow|morgen)/i.test(a.id));
+    case "verbonden": return [...(E.binary_sensor || []), ...sens.filter(e => !["W", "kW", "%", "kWh", "Wh"].includes(e.eenheid))];
+    case "sensor-gas": return sens.filter(e => ["m³", "m3"].includes(e.eenheid) || /gas/i.test(e.id));
+    case "sensor-prijs": return sens.filter(e => /\/(k|m)wh/i.test(e.eenheid) || /(price|prijs|epex|nordpool|nord_pool|tarief|entsoe)/i.test(e.id));
+    case "fasen": return [...(E.select || []), ...(E.switch || [])].sort((a, b) => /(phase|fase)/i.test(b.id) - /(phase|fase)/i.test(a.id));
+  }
+  return [];
+}
+function opties(items, huidig) {
+  let h = `<option value="">— geen —</option>` + items.map(e => `<option value="${esc(e.id)}" ${e.id === huidig ? "selected" : ""}>${esc(e.naam)} (${esc(e.id)})</option>`).join("");
+  if (huidig && !items.some(e => e.id === huidig)) h += `<option value="${esc(huidig)}" selected>${esc(huidig)}</option>`;
+  return h;
+}
+async function laadEntiteiten() { try { E = await (await fetch("api/entiteiten")).json(); vulEntiteiten(); } catch {} }
+function vulEntiteiten() {
+  if (!S) return;
+  document.querySelectorAll("select[data-dom]").forEach(sel => {
+    if (bewerkt.has(sel.dataset.k)) return;
+    const huidig = S.instellingen[sel.dataset.k] || "";
+    sel.innerHTML = opties(filterDom(sel.dataset.dom), huidig); sel.value = huidig;
+  });
+  // Fasen: opties van de select tonen
+  const fe = S.instellingen.lp_entiteit_fasen || "";
+  $("fasen-opties").style.display = fe ? "" : "none";
+  $("vaste-fasen").style.display = fe ? "none" : "";
+  const isSelect = fe.startsWith("select.");
+  document.querySelectorAll(".fase-optie").forEach(sel => {
+    sel.closest(".f").style.display = isSelect ? "" : "none";
+    const item = (E && E.select || []).find(e => e.id === fe);
+    const huidig = S.instellingen[sel.dataset.k];
+    const lijst = item ? item.opties : [];
+    sel.innerHTML = [...new Set([...lijst, huidig])].map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+    sel.value = huidig;
+  });
+  $("fasen-omgekeerd").style.display = fe.startsWith("switch.") ? "" : "none";
+}
+
+// ---------- status ----------
+async function status() {
+  try { S = await (await fetch("api/status")).json(); render(S); }
+  catch (e) { pill($("pill-ha"), false, "Add-on onbereikbaar"); }
+}
+
+function render(s) {
+  const ins = s.instellingen, doel = s.doel_nu_w || ins.doel_w, lp = s.laadpaal;
+  pill($("pill-actief"), ins.actief, ins.actief ? "Beheer actief" : "Beheer uit");
+  pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
+  pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
+  $("versie").textContent = "versie " + s.versie;
+
+  const b = $("banner");
+  if (s.fout) { b.textContent = s.fout; b.className = "banner"; b.style.display = "block"; }
+  else if (s.prognose_w > doel) { b.textContent = "Kwartierpiek dreigt boven het doel te gaan – zet indien mogelijk een groot toestel even uit."; b.className = "banner warn"; b.style.display = "block"; }
+  else if (s.testmodus) { b.textContent = "🧪 Testmodus staat aan: Kwartiermeester stuurt niets, hij toont bij Gebeurtenissen wat hij zou doen."; b.className = "banner warn"; b.style.display = "block"; }
+  else if (s.negatief && s.negatief.nu) { b.textContent = `➖ Negatieve stroomprijs (${nl(s.negatief.epex * 1000, 0)} €/MWh): auto, batterij en grootverbruikers gebruiken nu zoveel mogelijk stroom` + (s.negatief.omvormer_beperkt ? " · omvormer levert niets terug" : "") + "."; b.className = "banner neg"; b.style.display = "block"; }
+  else b.style.display = "none";
+  $("doel-status").innerHTML = s.doel_nu_w > ins.doel_w
+    ? `Stuurt nu op <b>${fmtW(s.doel_nu_w)} W</b>: deze maand staat er al een piek van ${fmtW(s.maandpiek_vast_w)} W. Alles daaronder kost niets extra. Volgende maand weer ${fmtW(ins.doel_w)} W.`
+    : `Stuurt op <b>${fmtW(ins.doel_w)} W</b>.` + (ins.maanddoel_slim ? " Gaat het deze maand toch eens hoger, dan mag de rest van de maand tot net onder die piek." : "");
+
+  // Kwartier
+  const kleur = s.prognose_w > doel ? "var(--bad)" : s.prognose_w > s.doel_effectief_w ? "var(--warn)" : "var(--ok)";
+  $("prognose").innerHTML = fmtW(s.prognose_w) + "<small>W</small>"; $("prognose").style.color = kleur;
+  $("prognose-sub").textContent = `${fmtW(s.kwartier_wh)} Wh verbruikt dit kwartier · doel ${fmtW(doel)} W`;
+  const max = Math.max(doel * 1.6, s.prognose_w * 1.05);
+  $("meter-fill").style.width = Math.min(100, s.prognose_w / max * 100) + "%"; $("meter-fill").style.background = kleur;
+  $("meter-goal").style.left = (doel / max * 100) + "%";
+  $("scale-doel").textContent = fmtKW(doel) + " kW"; $("scale-max").textContent = fmtKW(max) + " kW";
+  $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
+  tekenKlok(s, kleur);
+  tekenStroom(s);
+  if ($("net-bron")) $("net-bron").innerHTML = s.net_bron === "hoofd" ? `Netvermogen = afname − injectie. Valt dat weg, dan neemt de netmeter het over.`
+    : s.net_bron === "reserve" ? `<span class="bad-t">Afname/injectie niet leesbaar – de netmeter wordt nu als reserve gebruikt (${esc(s.net_sensoren)}).</span>`
+    : `Leeg = de netmeter uit de add-on-configuratie${s.net_sensoren ? ` (${esc(s.net_sensoren)})` : ""}. Die blijft altijd de reserve.`;
+  $("afname").title = "Sensor: " + (s.net_sensoren || "–");
+  const rest = Math.max(0, 900 - s.verstreken_s);
+  $("kwartier-tijd").textContent = `Kwartier ${tijd(s.kwartier_start)}–${tijd(s.kwartier_start + 900)} · nog ${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}`;
+  const mp = s.maandpiek;
+  $("maandpiek").innerHTML = (mp ? fmtKW(mp.piek_w) : "–") + "<small>kW</small>";
+  $("maandpiek").style.color = mp && mp.piek_w > doel ? "var(--bad)" : "";
+  $("cap-kost").innerHTML = s.cap_kost_maand != null ? `Capaciteitstarief nu ± <b>${euro(s.cap_kost_maand, 2)}</b>/maand` +
+    (s.cap_kost_doel != null && s.cap_kost_doel < s.cap_kost_maand - 0.05 ? ` · bij je doel ${euro(s.cap_kost_doel, 2)}` : "") : "";
+  $("maandpiek-sub").textContent = mp ? (mp.lopend ? "lopend kwartier" : "op " + new Date(mp.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) : "nog geen metingen deze maand";
+  $("gem12").textContent = s.gemiddelde_12m_w ? fmtKW(s.gemiddelde_12m_w) + " kW" + (s.maanden_gemeten < 12 ? ` (${s.maanden_gemeten} mnd)` : "") : "–";
+  $("afname").textContent = s.net_w == null ? "–" : s.net_w < 0 ? `injectie ${fmtW(-s.net_w)} W` : fmtW(s.afname_w) + " W";
+  $("budget").textContent = fmtW(s.budget_w) + " W";
+
+  // Overzichtskaarten
+  const lpW = lp.vermogen_w != null ? lp.vermogen_w : (lp.aan ? lp.doel_w : 0);
+  $("ov-modus").textContent = {uit: "Uit", zon: "Zon", slim: "Slim", snel: "Snel"}[ins.lp_modus];
+  $("ov-lp").innerHTML = (lp.gekoppeld ? fmtW(lpW) : "–") + "<small>W</small>";
+  $("ov-lp-sub").textContent = lp.gekoppeld ? (s.auto_soc != null ? `auto ${Math.round(s.auto_soc)} % · ` : "") + lp.reden : "nog niet gekoppeld";
+  $("ov-bat").innerHTML = (s.batterij_soc == null ? "–" : Math.round(s.batterij_soc)) + "<small>%</small>";
+  const bw = s.batterij_w;
+  const vv = (s.bat_vensters || [])[0];
+  $("ov-bat-sub").textContent = s.netladen_actief ? "laadt goedkoop van het net" : (vv && ins.bat_netladen && !(s.batterij_soc >= s.zon.bat_doel_effectief)) ? `netladen ${tijd(vv.van)}–${tijd(vv.tot)}` : bw == null ? "–" : (s.netladen_actief ? "laadt goedkoop van het net" : bw > 20 ? `laadt ${fmtW(bw)} W` : bw < -20 ? `ontlaadt ${fmtW(-bw)} W` : "rust") + (s.ontlaad_geblokkeerd ? " · ontladen geblokkeerd" : "");
+  const vbs = s.verbruikers || [], vbAan = vbs.filter(v => v.aan);
+  $("ov-vb").textContent = vbs.length ? `${vbAan.length} / ${vbs.length} aan` : "–";
+  $("ov-vb-sub").textContent = vbs.length ? (vbAan.map(v => v.naam).join(", ") || "alles uit") : "nog geen verbruikers";
+  const kv = s.kosten_vandaag;
+  $("ov-kost").textContent = kv ? euro(kv.afname_eur, 2) : "–";
+  $("ov-kost-sub").textContent = kv ? `${nl(kv.afname_kwh, 1)} kWh van het net · auto ${nl(kv.auto_kwh, 1)} kWh` : "–";
+
+  // Laadpaal
+  document.querySelectorAll("#modi button").forEach(bt => bt.classList.toggle("on", bt.dataset.m === ins.lp_modus));
+  $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
+  $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
+  if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;
+  else {
+    const verb = lp.verbonden === false ? "geen auto verbonden" : lp.verbonden ? "auto verbonden" : "";
+    $("lp-status").innerHTML = `${lp.aan ? `Laadt met <b>${fmtW(lpW)} W</b>` + (lp.stroom_a ? ` (${lp.stroom_a} A)` : "") : "<b>Laadt niet</b>"}${verb ? " · " + verb : ""}<br><span class="sub">${esc(lp.reden)}${lp.netladen ? " · van het net" : ""}</span>`;
+  }
+  renderWagenKeuze(s);
+  $("auto-soc").innerHTML = (s.auto_soc == null ? "–" : Math.round(s.auto_soc)) + "<small>%</small>";
+  $("lp-fasen").textContent = (s.fasen.actief || "–") + (s.fasen.wissel ? " · auto" : "");
+  const opSoc = s.auto_soc != null;
+  $("plan-kwh").style.display = opSoc ? "none" : ""; $("plan-soc").style.display = opSoc ? "" : "none";
+  if (s.plan) {
+    const p = s.plan;
+    $("plan-info").innerHTML = (p.bron === "schema" ? `📅 <b>${esc(p.wagen || "Auto")}</b> vertrekt ${dagTijd(p.vertrek)} · ` : "") + (p.op_soc ? `Tot <b>${p.doel_soc} %</b> (nog ${nl(p.rest_kwh, 1)} kWh)` : `Nog <b>${nl(p.rest_kwh, 1)} kWh</b>`) +
+      ` tegen ${tijd(p.vertrek)} · ${p.nodig} kwartieren gepland` +
+      (p.gem_prijs != null && p.gem_prijs < 90 ? ` · gem. ${euro(p.gem_prijs)}/kWh` : "") +
+      (p.zon_kwh > 0.2 ? ` · rekent op ± ${nl(p.zon_kwh, 1)} kWh zon` : "") +
+      (p.haalbaar ? "" : ` · <span class="bad-t">niet haalbaar binnen de tijd</span>`);
+  } else $("plan-info").textContent = ins.lp_plan_actief ? "" : "Geen laadplan actief.";
+
+  // Batterij
+  $("soc").innerHTML = (s.batterij_soc == null ? "–" : Math.round(s.batterij_soc)) + "<small>%</small>";
+  $("batt").innerHTML = (bw == null ? "–" : fmtW(Math.abs(bw))) + "<small>W</small>";
+  $("batt-richting").textContent = bw == null ? "Vermogen" : bw > 20 ? "Laadt" : bw < -20 ? "Ontlaadt" : "Rust";
+  const regels = [];
+  if (s.netladen_actief) regels.push(`<b>Laadt goedkoop van het net</b> met max. ${fmtW(s.netladen_vermogen)} W`);
+  if (s.ontlaad_geblokkeerd) regels.push(`<b>Ontladen tegengehouden</b> – ${esc(s.ontlaad_reden || "auto laadt van het net")}`);
+  if (s.batterij_toegestaan_w != null) regels.push(`Mag laden met max. ${fmtW(s.batterij_toegestaan_w)} W binnen je piekbudget`);
+  if (s.verkopen_actief) regels.push(`💶 <b>Verkoopt aan het net</b> aan ${euro(s.injprijs_nu)}/kWh (tot ${ins.bat_verkoop_min_soc} %)`);
+  if (ins.bat_netladen && s.netladen_max_w) regels.push(`Van het net laden: max. ${fmtW(s.netladen_max_w)} W <span class="sub">(grens van je omvormer)</span>`);
+  if (ins.bat_netladen) regels.push(`Netladen tot <b>${s.zon.bat_doel_effectief} %</b>` + (s.zon.bat_doel_effectief < ins.bat_doel_soc ? ` (verlaagd door verwachte zon)` : ""));
+  $("bat-status").innerHTML = regels.join("<br>") || "–";
+  $("bat-verschil").style.display = ins.bat_slim ? "" : "none";
+  const sp = s.sparen || {};
+  $("spaar-status").innerHTML = (sp.blokkeren ? "🟣 " : "") + esc(sp.uitleg || "–") + (sp.dure && sp.dure.length && !sp.blokkeren && ins.bat_sparen
+    ? `<br><span class="sub">De batterij is voorzien voor ${sp.dure.length} dure kwartieren, vanaf ${dagTijd(sp.dure[0])}.</span>` : "");
+  const vensters = s.bat_vensters || [];
+  $("bat-plan").innerHTML = `<b>${esc(s.bat_uitleg || "")}</b>` + (vensters.length ? `<div style="margin-top:8px">` + vensters.map(v => {
+      const d = new Date(v.van * 1000), vandaag = new Date().getDate() === d.getDate();
+      return `<div class="row"><span>${vandaag ? "Vandaag" : d.toLocaleDateString("nl-BE", {weekday: "long"})} ${tijd(v.van)} – ${tijd(v.tot)}</span><b>${euro(v.gem_prijs)}/kWh</b></div>`;
+    }).join("") + `</div><div class="sub" style="margin-top:6px">Groene streepjes onder de prijsgrafiek (Overzicht) tonen dezelfde momenten.</div>` : "");
+  const z = s.zon;
+  $("zon-status").innerHTML = (z.vandaag_rest == null && z.morgen == null) ? "Nog geen voorspelling gekoppeld." :
+    `Rest van vandaag: <b>${nl(z.vandaag_rest, 1)} kWh</b> · morgen: <b>${nl(z.morgen, 1)} kWh</b><br>Netladen tot <b>${z.bat_doel_effectief} %</b> in plaats van ${ins.bat_doel_soc} %`;
+
+  // Instellingen / controle
+  const ps = $("prijs-status");
+  if (ps) ps.innerHTML = s.prijs_nu != null ? `Nu <b>${euro(s.prijs_nu)}/kWh</b> · bekend tot ${s.prijzen_tot ? new Date(s.prijzen_tot * 1000).toLocaleString("nl-BE", {weekday: "short", hour: "2-digit", minute: "2-digit"}) : "–"}<br><span class="sub">bron: ${esc(s.prijs_bron || "–")}</span>`
+    : `<span class="bad-t">Geen prijzen</span><br><span class="sub">${esc((s.controle || []).find(c => c.naam === "Prijzen")?.info || "")}</span>`;
+  if (s.zoek_rapport && !document.querySelector(".zoek-rapport").dataset.getoond) {
+    toonRapport(s.zoek_rapport); document.querySelector(".zoek-rapport").dataset.getoond = "1";
+  }
+  $("inj-dyn").style.display = ins.inj_actief ? "" : "none";
+  $("inj-vast").style.display = ins.inj_actief ? "none" : "";
+  $("inj-status").innerHTML = s.injprijs_nu != null ? `Teruglevering levert nu <b>${euro(s.injprijs_nu)}/kWh</b> op` + (s.prijs_nu != null ? ` · afname kost ${euro(s.prijs_nu)}/kWh` : "") : "–";
+  const lg = s.logo || {};
+  $("logo-status").innerHTML = lg.info === "ok" ? "Meldingen komen met het Kwartiermeester-logo, in een eigen groep."
+    : lg.info === "nieuw" ? "Het logo staat klaar. <b>Herstart Home Assistant één keer</b>, dan verschijnt het in je meldingen."
+    : lg.info ? `Meldingen zonder logo: ${esc(lg.info)}.` : "";
+  const mq = s.mqtt || {};
+  $("mqtt-status").innerHTML = mq.verbonden
+    ? `<b class="ok-t">✓ Verbonden via MQTT</b> – Kwartiermeester staat als apparaat bij <b>Instellingen → Apparaten en diensten → MQTT</b>, met sensoren en bedieningen: laadmodus, beheer actief, doel kwartierpiek, batterij sparen, netladen en meer.`
+    : mq.broker ? `<span class="bad-t">MQTT-broker gevonden maar niet verbonden</span><br><span class="sub">${esc(mq.fout || "")}</span>`
+    : `<b>Nog geen MQTT</b><br><span class="sub">Installeer de add-on <b>Mosquitto broker</b> en voeg de integratie <b>MQTT</b> toe, – binnen 10 minuten koppelt Kwartiermeester vanzelf (of herstart hem). Dan verschijnt Kwartiermeester als apparaat in Home Assistant, met bedieningen. Tot dan werken de losse sensoren hieronder.</span>`;
+  $("zonder-mqtt").style.display = mq.verbonden ? "none" : "";
+  const ng = s.negatief || {};
+  $("apc-status").innerHTML = ng.apc_sensor
+    ? `Omvormer staat nu op <b>${esc(ng.apc_stand || "–")}</b> <span class="sub">(${esc(ng.apc_sensor)})</span><br><span class="sub">Kwartiermeester kijkt na of de omvormer na een negatieve prijs echt terug op Unlimited staat, en stuurt anders een melding.</span>`
+    : `<span class="sub">Schakel de sensor 'Actief vermogen regelmodus' van je omvormer in (Huawei Solar) – dan controleert Kwartiermeester of de omvormer na een negatieve prijs echt terug op Unlimited staat.</span>`;
+  renderApp(s);
+  $("helper-status").innerHTML = !ins.ha_modus_helper ? "Geen keuzelijst gekozen." :
+    (s.controle || []).some(c => c.naam === "Laadmodus-keuzelijst" && c.ok) ? `Gekoppeld: ${esc(ins.ha_modus_helper)}` :
+    `<span class="sub">${esc(ins.ha_modus_helper)} bestaat (nog) niet – maak hem aan zoals hierboven, of laat het veld leeg.</span>`;
+  const checks = s.controle || [], fouten = checks.filter(c => !c.ok).length;
+  $("checks").innerHTML = checks.map(c => `<div class="check"><span class="ic" style="background:${c.ok ? "var(--ok)" : "var(--bad)"}">${c.ok ? "✓" : "✕"}</span><b>${esc(c.naam)}</b><span class="info">${esc(c.info)}</span></div>`).join("");
+  $("setup-titel").innerHTML = `<span>Installatiecontrole – ${fouten ? `<span class="bad-t">nog ${fouten} ${fouten === 1 ? "stap" : "stappen"}</span>` : `<span class="ok-t">alles in orde ✓</span>`}</span>`;
+  $("tab-fout").style.display = fouten ? "" : "none";
+  document.querySelector('#inst-nav [data-sec="controle"]').classList.toggle("fout", fouten > 0);
+  tekenGsms(s);
+  vulVelden(ins);
+  $("log").innerHTML = s.gebeurtenissen.map(g => `<div><time>${new Date(g.ts * 1000).toLocaleString("nl-BE", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"})}</time>${esc(g.tekst)}</div>`).join("") || '<div class="sub">Nog niets gebeurd.</div>';
+
+  if (tab === "instellingen" && !wgBewerkt && JSON.stringify(ins.voertuigen || []) !== JSON.stringify(wgLijst)) renderWg(true);
+  if (tab === "instellingen" && !tkBewerkt) renderTk(true);
+  if (tab === "laadpaal") { tekenWagens(s); laadSessies(false); }
+  if (tab === "verbruikers") verbruikersOverzicht(s);
+  if (tab === "instellingen") {
+    const opgeslagen = JSON.stringify(ins.verbruikers || []);
+    if (!vbBewerkt && opgeslagen !== JSON.stringify(vbLijst)) renderVb(true); else vbStatusBijwerken();
+  }
+  if (tab === "kosten" && kv) kostenVandaag(kv);
+}
+
+// ---------- meldingen & app ----------
+$("testmelding").addEventListener("click", async () => {
+  $("test-res").textContent = "Versturen…";
+  const r = await (await fetch("api/testmelding", {method: "POST"})).json();
+  $("test-res").innerHTML = r.ok ? `<span class="ok-t">Verstuurd naar ${esc((r.naar || []).map(n => n.replace(/_/g, " ")).join(" en ") || "je gsm")}</span>` : `<span class="bad-t">${esc(r.fout)}</span>`;
+});
+$("pin-opslaan").addEventListener("click", async () => {
+  const pin = $("pin-veld").value.trim();
+  if (pin && !/^\d{4,8}$/.test(pin)) { $("pin-res").innerHTML = '<span class="bad-t">Gebruik 4 tot 8 cijfers</span>'; return; }
+  await post({toegang_pin: pin}, $("pin-opslaan"));
+  $("pin-veld").value = ""; $("pin-res").innerHTML = pin ? '<span class="ok-t">Pincode ingesteld</span>' : "Pincode verwijderd";
+});
+function renderApp(s) {
+  const el = $("app-link");
+  if (!s.addon) { el.innerHTML = `Open <b>${esc(location.origin)}</b> op je gsm.`; return; }
+  if (!s.poort) { el.innerHTML = `<span class="bad-t">De poort staat nog dicht.</span> Ga in Home Assistant naar de add-on → <b>Configuratie → Netwerk</b>, vul een poort in (bv. <b>8096</b>), bewaar en herstart de add-on.`; return; }
+  const url = `http://${s.lan_ip || "IP-van-Home-Assistant"}:${s.poort}`;
+  const host = location.hostname;
+  const extern = /\.ts\.net$/.test(host) ? `http://${host}:${s.poort}` : null;
+  const ingress = `${location.origin}/hassio/ingress/${s.addon_slug || "local_capaciteit"}`;
+  el.innerHTML = `<b>Thuis:</b> <a href="${url}" target="_blank">${url}</a>` +
+    (extern ? `<br><b>Onderweg met Tailscale:</b> <a href="${extern}" target="_blank">${extern}</a>` : "") +
+    (location.protocol === "https:" ? `<br><b>Via Home Assistant (overal):</b> <a href="${ingress}" target="_blank">${ingress}</a>` : "") +
+    (s.pin_ingesteld ? `<br><span class="ok-t">Pincode ingesteld</span>` : `<br><span class="bad-t">Stel hiernaast eerst een pincode in.</span>`);
+}
+
+// ---------- automatisch zoeken ----------
+function toonRapport(r) {
+  document.querySelectorAll(".zoek-rapport").forEach(el => {
+    if (!r) { el.style.display = "none"; return; }
+    el.style.display = "";
+    if (r.fout) { el.innerHTML = `<span class="bad-t">${esc(r.fout)}</span>`; return; }
+    const wanneer = new Date(r.tijd * 1000).toLocaleTimeString("nl-BE", {hour: "2-digit", minute: "2-digit"});
+    el.innerHTML = `<b>Gezocht om ${wanneer}:</b> ${r.ingevuld.length ? `${r.ingevuld.length} instelling(en) ingevuld` : "niets nieuws ingevuld"}` +
+      (r.ingevuld.length ? `<ul class="lijstje">${r.ingevuld.map(x => `<li class="ok-t">${esc(x)}</li>`).join("")}</ul>` : "") +
+      (r.gevonden.length ? `<details><summary class="sub">Alles wat gevonden werd (${r.gevonden.length})</summary><ul class="lijstje">${r.gevonden.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : `<div class="sub">Niets gevonden. Kies de entiteiten dan zelf.</div>`);
+  });
+}
+async function zoek(alles) {
+  document.querySelectorAll(".zoek-knop").forEach(b => { b.disabled = true; b.dataset.t = b.textContent; b.textContent = "Bezig met zoeken…"; });
+  try {
+    const r = await (await fetch("api/zoeken", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({alles})})).json();
+    toonRapport(r); await status(); await laadEntiteiten(); wgBewerkt = false; renderWg(true);
+  } finally {
+    document.querySelectorAll(".zoek-knop").forEach(b => { b.disabled = false; b.textContent = b.dataset.t; });
+  }
+}
+document.querySelectorAll(".zoek-knop").forEach(b => b.addEventListener("click", () => zoek(false)));
+$("zoek-alles").addEventListener("click", () => { if (confirm("Alle gekoppelde entiteiten opnieuw laten zoeken en vervangen?")) zoek(true); });
+
+// ---------- wagens ----------
+let wgLijst = [], wgBewerkt = false, wgSel = 0;
+function renderWg(herlaad) {
+  if (!S) return;
+  if (herlaad && !wgBewerkt) wgLijst = JSON.parse(JSON.stringify(S.instellingen.voertuigen || []));
+  const pct = filterDom("sensor-pct"), verb = filterDom("verbonden"), km = filterDom("sensor-km");
+  if (wgSel >= wgLijst.length) wgSel = Math.max(wgLijst.length - 1, 0);
+  const keuze = wgLijst.length ? `<div class="wv-kop" style="margin-bottom:12px"><select id="wg-keuze" aria-label="Kies een wagen">${wgLijst.map((v, i) => `<option value="${i}" ${i === wgSel ? "selected" : ""}>${esc(v.naam)}</option>`).join("")}</select></div>` : "";
+  $("wg-lijst").innerHTML = keuze + (wgLijst.length ? wgLijst.map((v, i) => i !== wgSel ? "" : `
+    <div class="vb">
+      <div class="vb-kop"><input class="vb-naam" data-w="${i}" data-v="naam" value="${esc(v.naam)}" aria-label="Naam"></div>
+      <div class="f"><label>Bruikbare batterij</label><div class="eenh"><input type="number" step="1" data-w="${i}" data-v="capaciteit_kwh" value="${v.capaciteit_kwh}"><span>kWh</span></div></div>
+      <div class="f wide"><label>Batterijpercentage <span class="hint">sensor in %</span></label><select data-w="${i}" data-v="soc_entiteit">${opties(pct, v.soc_entiteit)}</select></div>
+      <div class="f wide"><label>Bereik <span class="hint">sensor in km van de wagen – leeg = schatten met het verbruik hieronder</span></label><select data-w="${i}" data-v="bereik_entiteit">${opties(km, v.bereik_entiteit || "")}</select></div>
+      <div class="f"><label>Gemiddeld verbruik <span class="hint">voor de schatting; Smart #1 ± 17${v.verbruik_gemeten ? ` – gemeten: <b>${nl(v.verbruik_gemeten, 1)}</b>` : ""}</span></label><div class="eenh"><input type="number" step="0.5" data-w="${i}" data-v="verbruik_kwh_100km" value="${v.verbruik_kwh_100km ?? 17}"><span>kWh/100 km</span></div></div>
+      <div class="f wide"><label>Kilometerstand <span class="hint">sensor in km – dan meet Kwartiermeester het echte verbruik</span></label><select data-w="${i}" data-v="km_entiteit">${opties(km, v.km_entiteit || "")}</select></div>
+      <h3 style="margin-bottom:2px">In de wagen zelf</h3>
+      <div class="f wide"><label>Laaddoel van de wagen <span class="hint">number in % – Kwartiermeester zet het gelijk met zijn eigen doel</span></label><select data-w="${i}" data-v="laaddoel_entiteit">${opties(filterDom("number-pct"), v.laaddoel_entiteit || "")}</select></div>
+      <div class="f wide"><label>Voorverwarmen <span class="hint">klimaat, schakelaar of knop van de wagen</span></label><select data-w="${i}" data-v="klimaat_entiteit">${opties(filterDom("klimaat"), v.klimaat_entiteit || "")}</select></div>
+      <div class="f"><label>Voor vertrek starten <span class="hint">minuten – 0 = niet voorverwarmen; alleen aan de laadpaal</span></label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="voorverwarmen_min" value="${v.voorverwarmen_min || 0}"><span>min</span></div></div>
+      <div class="f wide"><label>Kabel aangesloten <span class="hint">optioneel, om de wagen automatisch te herkennen</span></label><select data-w="${i}" data-v="verbonden_entiteit">${opties(verb, v.verbonden_entiteit)}</select></div>
+      <div class="f"><label>Altijd laden tot <span class="hint">laadt meteen, ook van het net</span></label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="min_soc" value="${v.min_soc}"><span>%</span></div></div>
+      <div class="f"><label>Nooit laden boven</label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="max_soc" value="${v.max_soc}"><span>%</span></div></div>
+      <div class="status" style="margin-top:10px">🕒 Vertrektijden stel je in bij <b>Laadpaal → Mijn wagens</b>.</div>
+      <div class="sub" id="wg-vertrek-${i}"></div>
+      <button type="button" class="btn-weg" data-wweg="${i}">Wagen verwijderen</button>
+    </div>`).join("") : `<div class="sub" style="padding:14px 0">Nog geen wagens. Zonder wagen laadt Kwartiermeester op kWh in plaats van op percentage.</div>`);
+  if ($("wg-keuze")) $("wg-keuze").addEventListener("change", e => { wgSel = +e.target.value; renderWg(false); });
+  $("wg-lijst").querySelectorAll("[data-w]").forEach(el => el.addEventListener("change", () => {
+    wgLijst[+el.dataset.w][el.dataset.v] = el.type === "number" ? Number(el.value) : el.value; wgBewerkt = true; }));
+  $("wg-lijst").querySelectorAll("[data-sw]").forEach(el => el.addEventListener("change", () => {
+    const w = wgLijst[+el.dataset.sw]; w.vertrek = w.vertrek || {};
+    const r = w.vertrek[el.dataset.dag] = w.vertrek[el.dataset.dag] || {aan: false, tijd: "07:30", soc: 80};
+    r[el.dataset.sv] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+    wgBewerkt = true; if (el.type === "checkbox") renderWg(false); }));
+  wgLijst.forEach((v, i) => { const el = $("wg-vertrek-" + i), vv = v.id && (S.volgende_vertrek || {})[v.id];
+    if (el) el.innerHTML = vv ? `Volgend vertrek: <b>${dagTijd(vv[0])}</b> op ${vv[1]} %` : ""; });
+  $("wg-lijst").querySelectorAll("[data-wweg]").forEach(b => b.addEventListener("click", () => {
+    if (!confirm(`${wgLijst[+b.dataset.wweg].naam} verwijderen?`)) return;
+    wgLijst.splice(+b.dataset.wweg, 1); wgSel = 0; wgBewerkt = true; renderWg(false); }));
+}
+$("noodrem").addEventListener("click", async () => {
+  const el = $("noodrem-res"); el.style.display = ""; el.textContent = "Installeren…";
+  const r = await (await fetch("api/noodrem", {method: "POST"})).json();
+  el.innerHTML = r.ok ? '<b class="ok-t">✓ Geïnstalleerd.</b> Je vindt hem bij Instellingen → Automatiseringen als "Kwartiermeester – noodrem laadpaal".'
+    : `<span class="bad-t">Automatisch installeren lukte niet (${esc(r.fout || "")}).</span><br>Maak in Home Assistant een nieuwe automatisering, kies "Bewerken in YAML" en plak dit:<code class="yaml">${esc(JSON.stringify(r.yaml || {}, null, 2))}</code>`;
+});
+$("herstel").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const res = $("herstel-res");
+  try {
+    const data = JSON.parse(await f.text());
+    if (!confirm(`Instellingen terugzetten uit de back-up van ${data.datum || "?"}? Je huidige instellingen worden overschreven.`)) return;
+    const r = await fetch("api/herstel", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
+    const j = await r.json();
+    res.innerHTML = r.ok ? '<span class="ok-t">Teruggezet ✓</span>' : `<span class="bad-t">${esc(j.fout || "Mislukt")}</span>`;
+    if (r.ok) { vbBewerkt = tkBewerkt = wgBewerkt = false; await status(); renderVb(true); renderTk(true); renderWg(true); }
+  } catch (err) { res.innerHTML = `<span class="bad-t">Geen geldig back-upbestand</span>`; }
+  e.target.value = "";
+});
+$("wg-nieuw").addEventListener("click", () => {
+  wgLijst.push({naam: "Smart #1", capaciteit_kwh: 62, soc_entiteit: "", verbonden_entiteit: "", bereik_entiteit: "",
+                verbruik_kwh_100km: 17, min_soc: 20, max_soc: 90});
+  wgSel = wgLijst.length - 1; wgBewerkt = true; renderWg(false);
+});
+$("wg-opslaan").addEventListener("click", async () => {
+  if (await post({voertuigen: wgLijst}, $("wg-opslaan"))) { wgBewerkt = false; renderWg(true); }
+});
+function renderWagenKeuze(s) {
+  const sel = $("wagen-keuze"), lijst = s.instellingen.voertuigen || [];
+  const sleutel = JSON.stringify(lijst.map(v => [v.id, v.naam]));
+  if (sel.dataset.sleutel !== sleutel) {
+    sel.innerHTML = lijst.length ? lijst.map(v => `<option value="${esc(v.id)}">${esc(v.naam)}</option>`).join("") : `<option value="">— nog geen wagens —</option>`;
+    sel.dataset.sleutel = sleutel;
+  }
+  if (!bewerkt.has("actief_voertuig")) sel.value = s.voertuig ? s.voertuig.id : (s.instellingen.actief_voertuig || "");
+  sel.disabled = !!s.voertuig_automatisch;
+  $("wagen-hint").textContent = s.voertuig_automatisch ? "automatisch herkend" : "";
+  $("auto-naam").textContent = s.voertuig ? s.voertuig.naam : "Auto";
+}
+
+// ---------- toestellen die je zelf start ----------
+let tkLijst = [], tkBewerkt = false;
+function renderTk(herlaad) {
+  if (!S) return;
+  if (herlaad && !tkBewerkt) tkLijst = JSON.parse(JSON.stringify(S.instellingen.taken || []));
+  const plan = Object.fromEntries((S.taken_planning || []).map(p => [p.id, p]));
+  const sensoren = filterDom("sensor-w"), nuW = Object.fromEntries(((S.stroom || {}).toestellen || []).map(t => [t.naam, t.w]));
+  $("tk-lijst").innerHTML = tkLijst.length ? tkLijst.map((t, i) => {
+    const p = plan[t.id];
+    return `<div class="vb">
+      <div class="vb-kop"><input class="vb-naam" data-t="${i}" data-v="naam" value="${esc(t.naam)}" aria-label="Naam">
+        <label class="toggle" title="Actief"><input type="checkbox" data-t="${i}" data-v="actief" ${t.actief ? "checked" : ""}><span></span></label></div>
+      <div class="status">${nuW[t.naam] > 30 ? `<b class="ok-t">Draait nu: ${fmtW(nuW[t.naam])} W</b><br>` : ""}${p ? `Best starten: <b>${dagTijd(p.start)}</b> (klaar ${tijd(p.einde)}) · gem. ${euro(p.gem_prijs)}/kWh` + (p.besparing > 0.005 ? `<br><span class="ok-t">± € ${nl(p.besparing, 2)} goedkoper dan nu starten</span>` : "") : t.id ? "Geen geschikt moment in de bekende prijzen" : "Nog niet opgeslagen"}</div>
+      <div class="f"><label>Duur van een programma</label><div class="eenh"><input type="number" step="15" data-t="${i}" data-v="duur_min" value="${t.duur_min}"><span>min</span></div></div>
+      <div class="f"><label>Gemiddeld vermogen <span class="hint">om de besparing te schatten</span></label><div class="eenh"><input type="number" step="100" data-t="${i}" data-v="vermogen_w" value="${t.vermogen_w}"><span>W</span></div></div>
+      <div class="f wide"><label>Vermogensensor <span class="hint">optioneel, bv. van een slimme stekker – dan zie je het verbruik live</span></label><select data-t="${i}" data-v="vermogen_sensor">${opties(sensoren, t.vermogen_sensor || "")}</select></div>
+      <div class="f"><label>Niet starten voor</label><input type="time" data-t="${i}" data-v="niet_voor" value="${t.niet_voor}"></div>
+      <div class="f"><label>Klaar tegen</label><input type="time" data-t="${i}" data-v="klaar_tegen" value="${t.klaar_tegen}"></div>
+      <div class="switch"><label>Melding op het goede moment</label><label class="toggle"><input type="checkbox" data-t="${i}" data-v="melden" ${t.melden ? "checked" : ""}><span></span></label></div>
+      <button type="button" class="btn-weg" data-tweg="${i}">Verwijderen</button>
+    </div>`; }).join("") : `<div class="sub" style="padding:14px 0">Nog geen toestellen. Voeg bv. je wasmachine en droogkast toe.</div>`;
+  $("tk-lijst").querySelectorAll("[data-t]").forEach(el => el.addEventListener("change", () => {
+    tkLijst[+el.dataset.t][el.dataset.v] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value; tkBewerkt = true; }));
+  $("tk-lijst").querySelectorAll("[data-tweg]").forEach(b => b.addEventListener("click", () => { tkLijst.splice(+b.dataset.tweg, 1); tkBewerkt = true; renderTk(false); }));
+}
+$("tk-nieuw").addEventListener("click", () => {
+  const namen = tkLijst.map(t => t.naam);
+  const voorstel = !namen.includes("Wasmachine") ? {naam: "Wasmachine", duur_min: 120, vermogen_w: 1000}
+    : !namen.includes("Droogkast") ? {naam: "Droogkast", duur_min: 120, vermogen_w: 900} : {naam: "Vaatwasser", duur_min: 150, vermogen_w: 800};
+  tkLijst.push({...voorstel, actief: true, melden: true, niet_voor: "07:00", klaar_tegen: "23:00"}); tkBewerkt = true; renderTk(false);
+});
+$("tk-opslaan").addEventListener("click", async () => {
+  if (await post({taken: tkLijst}, $("tk-opslaan"))) { tkBewerkt = false; renderTk(true); }
+});
+
+// ---------- verbruikers ----------
+function renderVb(herlaad) {
+  if (!S) return;
+  if (herlaad && !vbBewerkt) vbLijst = JSON.parse(JSON.stringify(S.instellingen.verbruikers || []));
+  tekenVb();
+}
+function vbStatusBijwerken() {
+  const toestand = Object.fromEntries((S.verbruikers || []).map(v => [v.id, v]));
+  vbLijst.forEach((v, i) => { const el = $("vb-st-" + i); if (!el) return;
+    el.innerHTML = !v.schakelaar ? '<span class="bad-t">Kies een schakelaar</span>' : !v.actief ? "Uitgeschakeld" :
+      toestand[v.id] && toestand[v.id].reden !== undefined && toestand[v.id].aan !== undefined ? vbStatus(toestand[v.id]) : "Nog niet opgeslagen"; });
+}
+function tekenVb() {
+  const schakelaars = filterDom("switch"), sensoren = filterDom("sensor-w");
+  $("vb-lijst").innerHTML = vbLijst.length ? vbLijst.map((v, i) => `
+    <div class="vb">
+      <div class="vb-kop">
+        <input class="vb-naam" data-i="${i}" data-v="naam" value="${esc(v.naam)}" aria-label="Naam">
+        <label class="toggle" title="Actief"><input type="checkbox" data-i="${i}" data-v="actief" ${v.actief ? "checked" : ""}><span></span></label>
+      </div>
+      <div class="status" id="vb-st-${i}">Nog niet opgeslagen</div>
+      <div class="f wide"><label>Schakelaar</label><select data-i="${i}" data-v="schakelaar">${opties(schakelaars, v.schakelaar)}</select></div>
+      <div class="f wide"><label>Werking</label><select data-i="${i}" data-v="modus">${Object.entries(VB_MODI).map(([k, t]) => `<option value="${k}" ${v.modus === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div class="f"><label>Vermogen <span class="hint">W als het aan staat</span></label><input type="number" step="100" data-i="${i}" data-v="vermogen_w" value="${v.vermogen_w}"></div>
+      <div class="f wide"><label>Vermogensensor <span class="hint">optioneel, voor het echte verbruik</span></label><select data-i="${i}" data-v="vermogen_sensor">${opties(sensoren, v.vermogen_sensor)}</select></div>
+      <div class="f" ${v.modus === "uren" ? "" : 'style="display:none"'}><label>Aantal uur per dag <span class="hint">in de goedkoopste kwartieren van de dag, plus bij zonne-overschot – bv. boiler 3 u</span></label><div class="eenh"><input type="number" step="0.5" data-i="${i}" data-v="uren_per_dag" value="${v.uren_per_dag ?? 3}"><span>u</span></div></div>
+      <div class="f" ${v.modus === "goedkoop" || v.modus === "zon_goedkoop" ? "" : 'style="display:none"'}><label>Aan onder <span class="hint">€/kWh all-in</span></label><input type="number" step="0.01" data-i="${i}" data-v="prijsgrens" value="${v.prijsgrens}"></div>
+      <div class="switch"><label>Uitzetten als de kwartierpiek dreigt</label><label class="toggle"><input type="checkbox" data-i="${i}" data-v="afschakelen" ${v.afschakelen ? "checked" : ""}><span></span></label></div>
+      <div class="f"><label>Minstens aan <span class="hint">minuten</span></label><input type="number" step="1" data-i="${i}" data-v="min_aan_min" value="${v.min_aan_min}"></div>
+      <div class="f"><label>Minstens uit <span class="hint">minuten</span></label><input type="number" step="1" data-i="${i}" data-v="min_uit_min" value="${v.min_uit_min}"></div>
+      <button type="button" class="btn-weg" data-weg="${i}">Verwijderen</button>
+    </div>`).join("") : `<div class="sub" style="padding:14px 0">Nog geen verbruikers. Klik op "+ Verbruiker toevoegen".</div>`;
+  $("vb-lijst").querySelectorAll("[data-v]").forEach(el => el.addEventListener("change", () => {
+    const v = vbLijst[+el.dataset.i], k = el.dataset.v;
+    v[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+    vbBewerkt = true;
+    if (k === "modus") tekenVb();
+  }));
+  $("vb-lijst").querySelectorAll("[data-weg]").forEach(b => b.addEventListener("click", () => {
+    vbLijst.splice(+b.dataset.weg, 1); vbBewerkt = true; tekenVb();
+  }));
+  vbStatusBijwerken();
+}
+function vbStatus(t) {
+  return `${t.aan ? '<b class="ok-t">Aan</b>' : t.aan === false ? "<b>Uit</b>" : '<b class="bad-t">Onbekend</b>'}` +
+    (t.w != null ? ` · ${fmtW(t.w)} W` : "") + (t.reden ? `<br><span class="sub">${esc(t.reden)}</span>` : "");
+}
+$("vb-nieuw").addEventListener("click", () => {
+  vbLijst.push({naam: "Boiler", schakelaar: "", vermogen_w: 2000, vermogen_sensor: "", modus: "zon", prijsgrens: 0.15,
+                afschakelen: true, min_aan_min: 10, min_uit_min: 5, actief: true});
+  vbBewerkt = true; tekenVb();
+});
+$("vb-opslaan").addEventListener("click", async () => {
+  const ok = await post({verbruikers: vbLijst}, $("vb-opslaan"));
+  if (ok) { vbBewerkt = false; renderVb(true); }
+});
+
+// ---------- grafieken ----------
+function maatSvg(svg, H) {
+  const W = Math.max(Math.round(svg.getBoundingClientRect().width || svg.parentElement.clientWidth || 1000), 280);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  return W;
+}
+const smal = () => window.innerWidth < 640;
+function assen(svg, maxV, minV, stap, fmt) {
+  const W = maatSvg(svg, 210), H = 210;
+  const g = {W, H, pl: smal() ? 36 : 46, pr: 8, pt: 10, pb: 24}; g.iw = W - g.pl - g.pr; g.ih = H - g.pt - g.pb;
+  g.y = v => g.pt + g.ih - (v - minV) / (maxV - minV) * g.ih;
+  let out = "";
+  for (let v = Math.ceil(minV / stap) * stap; v <= maxV + 1e-9; v += stap)
+    out += `<line x1="${g.pl}" x2="${W - g.pr}" y1="${g.y(v)}" y2="${g.y(v)}" stroke="var(--line)"/><text x="${g.pl - 6}" y="${g.y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  return [g, out];
+}
+function svgBars(svg, items, doel) {
+  const maxV = Math.max(doel * 1.3, ...items.map(i => i.v), 1000);
+  const [g, as] = assen(svg, maxV, 0, maxV > 8000 ? 2000 : 1000, v => v / 1000);
+  let out = as; const bw = g.iw / Math.max(items.length, 1);
+  items.forEach((it, i) => {
+    const kleur = it.v > doel ? "var(--bad)" : it.v > doel * 0.9 ? "var(--warn)" : "var(--bar)";
+    out += `<rect class="st" style="--i:${i}" x="${g.pl + i * bw + bw * .12}" y="${g.y(it.v)}" width="${bw * .76}" height="${Math.max(g.y(0) - g.y(it.v), 0)}" rx="${Math.min(3, bw * .2)}" fill="${kleur}"><title>${it.titel}: ${fmtKW(it.v)} kW</title></rect>`;
+    if (it.label) out += `<text x="${g.pl + i * bw + bw / 2}" y="${g.H - 6}" text-anchor="middle">${it.label}</text>`;
+  });
+  out += `<line x1="${g.pl}" x2="${g.W - g.pr}" y1="${g.y(doel)}" y2="${g.y(doel)}" stroke="var(--bad)" stroke-dasharray="5 4"/>`;
+  if (!items.length) out += `<text x="${g.W / 2}" y="${g.H / 2}" text-anchor="middle">Nog geen gegevens – ze verschijnen vanzelf.</text>`;
+  svg.innerHTML = out; groei(svg);
+}
+function prijsGrafiek(svg, reeks) {
+  const ins = S.instellingen, nu = Date.now() / 1000, alleReeks = reeks;
+  if (smal()) {
+    if (prijsBereik === "morgen") {
+      const m = new Date(); m.setHours(24, 0, 0, 0); const van = m.getTime() / 1000;
+      reeks = reeks.filter(r => r.ts >= van && r.ts < van + 86400);
+      if (!reeks.length) {
+        maatSvg(svg, 210);
+        svg.innerHTML = `<text x="50%" y="105" text-anchor="middle" style="font-size:13px">De prijzen van morgen zijn er nog niet (meestal na ± 13 u).</text>`;
+        $("rijen").innerHTML = ""; return;
+      }
+    } else reeks = reeks.filter(r => r.ts >= nu - 3600 && r.ts < nu + 24 * 3600);
+  }
+  if (!reeks.length) { svg.innerHTML = `<text x="500" y="105" text-anchor="middle">Nog geen prijzen – ze worden elk uur opgehaald.</text>`; return; }
+  const pr = reeks.map(r => r.prijs);
+  // Inzoomen op het bereik van de prijzen, zodat kleine verschillen zichtbaar worden
+  const lo = Math.min(...pr), hi = Math.max(...pr), marge = Math.max((hi - lo) * 0.25, 0.02);
+  const bereik = hi - lo + 2 * marge;
+  const stap = bereik > 0.6 ? 0.1 : bereik > 0.25 ? 0.05 : bereik > 0.1 ? 0.02 : 0.01;
+  const minV = lo < 0 ? Math.floor((lo - marge) / stap) * stap : Math.max(0, Math.floor((lo - marge) / stap) * stap);
+  const maxV = Math.ceil((hi + marge) / stap) * stap;
+  const [g, as] = assen(svg, maxV, minV, stap, v => nl(v, 2));
+  const basis = minV > 0 ? minV : 0;
+  let out = as; const bw = g.iw / reeks.length;
+  const vensters = groepeer(reeks, r => r.bat);
+  vensters.forEach(v => {
+    out += `<rect x="${g.pl + v.i0 * bw}" y="${g.pt}" width="${(v.i1 - v.i0 + 1) * bw}" height="${g.ih}" fill="var(--bat)" opacity=".08"/>`;
+  });
+  reeks.forEach((r, i) => {
+    const kleur = r.neg ? "var(--neg)" : r.plan ? "var(--sun)" : r.bat ? "var(--bat)" : r.prijs <= ins.lp_prijsgrens ? "var(--cheap)" : "var(--bar)";
+    const y0 = g.y(basis), y1 = g.y(r.prijs);
+    out += `<rect class="st" style="--i:${Math.round(i / Math.max(reeks.length / 90, 1))}" x="${g.pl + i * bw}" y="${Math.min(y0, y1)}" width="${Math.max(bw - .6, .6)}" height="${Math.max(Math.abs(y0 - y1), 1)}" fill="${kleur}" opacity="${r.ts + 900 < nu ? .35 : 1}"><title>${tijd(r.ts)}: ${euro(r.prijs)}/kWh${r.plan ? " · laadplan" : ""}</title></rect>`;
+    const d = new Date(r.ts * 1000);
+    if (d.getMinutes() === 0 && d.getHours() % (g.W < 640 ? 6 : 3) === 0) out += `<text x="${g.pl + i * bw}" y="${g.H - 6}" text-anchor="middle">${d.getHours() === 0 ? d.toLocaleDateString("nl-BE", {weekday: "short"}) : tijd(r.ts)}</text>`;
+    if (r.ts <= nu && nu < r.ts + 900) out += `<line x1="${g.pl + i * bw}" x2="${g.pl + i * bw}" y1="${g.pt}" y2="${g.y(minV)}" stroke="var(--ink)" stroke-width="2"/>`;
+  });
+  const lijn = (v, k, t, links) => `<line x1="${g.pl}" x2="${g.W - g.pr}" y1="${g.y(v)}" y2="${g.y(v)}" stroke="${k}" stroke-dasharray="5 4"/><text x="${links ? g.pl + 4 : g.W - g.pr}" y="${g.y(v) - 4}" text-anchor="${links ? "start" : "end"}" style="fill:${k}">${t}</text>`;
+  // Vensters die dicht bij elkaar liggen (< 1 u) samen labelen, zodat de teksten niet overlappen
+  const groepen = [];
+  vensters.forEach(v => {
+    const laatste = groepen.at(-1);
+    if (laatste && v.van - laatste.tot <= 3600) { laatste.tot = v.tot; laatste.i1 = v.i1; } else groepen.push({...v});
+  });
+  let vrijVanaf = -1;
+  vensters.forEach(v => {
+    const x = g.pl + v.i0 * bw, breed = (v.i1 - v.i0 + 1) * bw;
+    out += `<line x1="${x}" x2="${x + breed}" y1="${g.pt + 1}" y2="${g.pt + 1}" stroke="var(--bat)" stroke-width="5"/>`;
+  });
+  groepen.forEach(v => {
+    const tx = Math.min(g.pl + v.i0 * bw + 4, g.W - g.pr - 110);
+    if (tx < vrijVanaf) return;
+    out += `<text x="${tx}" y="${g.pt + 18}" style="fill:var(--bat);font-weight:700;font-size:12px">🔋 ${tijd(v.van)}–${tijd(v.tot)}</text>`;
+    vrijVanaf = tx + 115;
+  });
+  const zichtbaar = v => v >= minV && v <= maxV;
+  if (ins.lp_modus === "slim" && zichtbaar(ins.lp_prijsgrens)) out += lijn(ins.lp_prijsgrens, "var(--cheap)", "grens auto");
+  if (ins.bat_netladen && !ins.bat_slim && zichtbaar(ins.bat_prijsgrens)) out += lijn(ins.bat_prijsgrens, "var(--ok)", "grens batterij", true);
+  // Laagste en hoogste prijs per dag (vandaag: vanaf nu)
+  const label = (r, t, kl) => { const x = Math.min(Math.max(g.pl + r.i * bw + bw / 2, g.pl + 40), g.W - g.pr - 40);
+    return `<text x="${x}" y="${Math.max(g.y(r.prijs) - 6, g.pt + 28)}" text-anchor="middle" style="fill:${kl};font-weight:700;font-size:11px;paint-order:stroke;stroke:var(--card);stroke-width:3px">${t} ${nl(r.prijs, 3)}</text>`; };
+  const gelabeld = [], afstand = Math.max(6, Math.round(60 / bw));
+  const vrij = i => gelabeld.every(j => Math.abs(i - j) >= afstand);
+  dagMinMax(reeks).forEach(d => {
+    if (vrij(d.min.i)) { out += label(d.min, "▼", "var(--ok)"); gelabeld.push(d.min.i); }
+    if (vrij(d.max.i)) { out += label(d.max, "▲", "var(--bad)"); gelabeld.push(d.max.i); }
+  });
+  svg.innerHTML = out; groei(svg);
+  planning(reeks);
+  rijen(reeks, g, bw);
+  const dm = dagMinMax(alleReeks);
+  if (dm.length) {
+    $("prijs-info").innerHTML = `<div class="dagprijzen">` + dm.map(d => `<span><b>${d.vandaag ? "Vandaag (vanaf nu)" : new Date(d.min.ts * 1000).toLocaleDateString("nl-BE", {weekday: "long"}).replace(/^./, c => c.toUpperCase())}:</b> ` +
+      `<span class="ok-t">▼ ${euro(d.min.prijs)} om ${tijd(d.min.ts)}</span> · <span class="bad-t">▲ ${euro(d.max.prijs)} om ${tijd(d.max.ts)}</span></span>`).join("") + `</div>` +
+      `<span class="sub">${S.prijzen_morgen ? "" : (new Date().getHours() >= 13 ? "Prijzen van morgen nog niet beschikbaar – wordt elk kwartier opnieuw geprobeerd. " : "Prijzen van morgen verschijnen na ± 13 u. ")}Prijzen bekend tot ${new Date((alleReeks.at(-1).ts + 900) * 1000).toLocaleString("nl-BE", {weekday: "short", hour: "2-digit", minute: "2-digit"})}.</span>`;
+  }
+}
+function dagMinMax(reeks) {
+  const nu = Date.now() / 1000, dagen = {};
+  reeks.forEach((r, i) => {
+    if (r.ts + 900 <= nu) return;
+    const d = new Date(r.ts * 1000).toDateString();
+    (dagen[d] = dagen[d] || []).push({...r, i});
+  });
+  return Object.entries(dagen).filter(([, l]) => l.length >= 4).map(([d, l]) => ({
+    dag: d, vandaag: d === new Date().toDateString(),
+    min: l.reduce((a, b) => a.prijs <= b.prijs ? a : b), max: l.reduce((a, b) => a.prijs >= b.prijs ? a : b)}));
+}
+
+function rijen(reeks, g, bw) {
+  const ins = S.instellingen, nu = Date.now() / 1000, lijst = [];
+  if (ins.bat_netladen) lijst.push({ic: "🔋", naam: "Batterij", kleur: "var(--bat)", test: r => r.bat});
+  if (ins.bat_sparen && reeks.some(r => r.dure)) lijst.push({ic: "🔋", naam: "Batterij levert", kleur: "#b9a6ee", test: r => r.dure});
+  if (ins.lp_modus === "slim") lijst.push({ic: "🚗", naam: "Auto", kleur: "var(--sun)", test: r => r.plan, kleur2: "var(--cheap)", test2: r => !r.plan && r.prijs <= ins.lp_prijsgrens});
+  else if (ins.lp_modus === "snel") lijst.push({ic: "🚗", naam: "Auto (snel, nu)", kleur: "rgba(224,161,0,.35)", test: r => r.ts + 900 > nu && r.ts < nu + 3600});
+  (ins.verbruikers || []).filter(v => v.actief && v.schakelaar && (v.modus === "goedkoop" || v.modus === "zon_goedkoop"))
+    .forEach(v => lijst.push({ic: "🔌", naam: v.naam, kleur: "var(--vb)", test: r => r.prijs <= v.prijsgrens}));
+  (S.taken_planning || []).forEach(p => lijst.push({ic: "🧺", naam: p.naam, kleur: "var(--taak)", test: r => r.ts >= p.start && r.ts < p.einde}));
+  if (!lijst.length) { $("rijen").innerHTML = ""; return; }
+  const H = 26, W = g.W;
+  let out = "";
+  lijst.forEach((rij, k) => {
+    const y = k * H;
+    out += `<rect x="${g.pl}" y="${y + 4}" width="${g.iw}" height="${H - 8}" rx="4" fill="var(--soft)"/>`;
+    reeks.forEach((r, i) => {
+      if (r.ts + 900 <= nu) return;
+      const kl = rij.test(r) ? rij.kleur : (rij.test2 && rij.test2(r)) ? rij.kleur2 : null;
+      if (kl) out += `<rect x="${g.pl + i * bw}" y="${y + 4}" width="${bw + .4}" height="${H - 8}" fill="${kl}"><title>${rij.naam}: ${tijd(r.ts)}</title></rect>`;
+    });
+  });
+  const nuI = reeks.findIndex(r => r.ts <= nu && nu < r.ts + 900);
+  if (nuI >= 0) out += `<line x1="${g.pl + nuI * bw}" x2="${g.pl + nuI * bw}" y1="0" y2="${lijst.length * H}" stroke="var(--ink)" stroke-width="2"/>`;
+  $("rijen").innerHTML = `<div class="rijen">${lijst.map(r => `<div class="rij-naam">${r.ic} ${esc(r.naam)}</div>`).join("")}</div>` +
+    `<svg viewBox="0 0 ${W} ${lijst.length * H}" style="width:100%;height:${lijst.length * H}px;display:block">${out}</svg>`;
+}
+
+function groepeer(reeks, test) {
+  const uit = []; let cur = null;
+  reeks.forEach((r, i) => {
+    if (test(r) && r.ts + 900 > Date.now() / 1000) {
+      if (cur && cur.i1 === i - 1) { cur.i1 = i; cur.tot = r.ts + 900; cur.som += r.prijs; cur.n++; }
+      else { cur = {i0: i, i1: i, van: r.ts, tot: r.ts + 900, som: r.prijs, n: 1}; uit.push(cur); }
+    }
+  });
+  return uit;
+}
+function dagTijd(ts) {
+  const d = new Date(ts * 1000), nu = new Date(), morgen = new Date(Date.now() + 86400000);
+  const dag = d.toDateString() === nu.toDateString() ? "vandaag" : d.toDateString() === morgen.toDateString() ? "morgen" : d.toLocaleDateString("nl-BE", {weekday: "long"});
+  return dag + " " + tijd(ts);
+}
+function planning(reeks) {
+  const ins = S.instellingen, regels = [];
+  const bat = groepeer(reeks, r => r.bat);
+  if (!ins.bat_netladen) regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij</b> · goedkoop laden van het net staat uit</span></div>`);
+  else if (S.batterij_soc != null && S.batterij_soc >= S.zon.bat_doel_effectief) regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij</b> · laadt niet van het net: staat al op ${Math.round(S.batterij_soc)} % (doel ${S.zon.bat_doel_effectief} %)</span></div>`);
+  else if (!bat.length) regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij</b> · laadt niet van het net: ${ins.bat_slim ? `de prijzen verschillen te weinig (minder dan ${ins.bat_min_verschil} %), netladen zou geld kosten` : `geen kwartieren onder ${euro(ins.bat_prijsgrens)}`}</span></div>`);
+  else regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij laadt van het net</b> tot ${S.zon.bat_doel_effectief} %:</span></div>` +
+    `<div class="chips">${bat.map(v => `<span class="chip groen">${dagTijd(v.van)} – ${tijd(v.tot)} · ${euro(v.som / v.n)}</span>`).join("")}</div>`);
+  const plan = groepeer(reeks, r => r.plan);
+  const goedkoop = ins.lp_modus === "slim" ? groepeer(reeks, r => r.prijs <= ins.lp_prijsgrens && !r.plan) : [];
+  if (ins.lp_modus === "uit") regels.push(`<div class="plan-regel"><span class="plan-ic">🚗</span><span><b>Auto</b> · laadpaal staat op Uit</span></div>`);
+  else if (ins.lp_modus === "snel") regels.push(`<div class="plan-regel"><span class="plan-ic">🚗</span><span><b>Auto</b> · laadt meteen (Snel), binnen je piek</span></div>`);
+  else if (ins.lp_modus === "zon") regels.push(`<div class="plan-regel"><span class="plan-ic">🚗</span><span><b>Auto</b> · laadt alleen met zonne-overschot</span></div>`);
+  else {
+    if (plan.length) regels.push(`<div class="plan-regel"><span class="plan-ic">🚗</span><span><b>Auto – laadplan</b>:</span></div><div class="chips">${plan.map(v => `<span class="chip geel">${dagTijd(v.van)} – ${tijd(v.tot)}</span>`).join("")}</div>`);
+    if (goedkoop.length) regels.push(`<div class="plan-regel"><span class="plan-ic">🚗</span><span><b>Auto – goedkoop</b> (onder ${euro(ins.lp_prijsgrens)}):</span></div><div class="chips">${goedkoop.slice(0, 4).map(v => `<span class="chip blauwgroen">${dagTijd(v.van)} – ${tijd(v.tot)}</span>`).join("")}</div>`);
+    if (!plan.length && !goedkoop.length) regels.push(`<div class="plan-regel"><span class="plan-ic">🚗</span><span><b>Auto</b> · zonne-overschot; geen goedkope kwartieren onder ${euro(ins.lp_prijsgrens)}</span></div>`);
+  }
+  (S.taken_planning || []).forEach(p => regels.push(`<div class="plan-regel"><span class="plan-ic">🧺</span><span><b>${esc(p.naam)}</b> · best starten:</span></div><div class="chips"><span class="chip taak">${dagTijd(p.start)} (klaar ${tijd(p.einde)}) · ${euro(p.gem_prijs)}${p.besparing > 0.005 ? ` · € ${nl(p.besparing, 2)} goedkoper dan nu` : ""}</span></div>`));
+  $("planning").innerHTML = regels.join("");
+}
+
+let prijsBereik = "nu", laatstePrijzen = null;
+document.querySelectorAll("#bereik button").forEach(b => b.addEventListener("click", () => {
+  prijsBereik = b.dataset.b;
+  document.querySelectorAll("#bereik button").forEach(x => x.classList.toggle("on", x === b));
+  if (laatstePrijzen) prijsGrafiek($("chart-p"), laatstePrijzen);
+}));
+
+async function grafieken() {
+  if (!S) return;
+  const doel = S.doel_nu_w || S.instellingen.doel_w;
+  if (tab === "overzicht") {
+    try { laatstePrijzen = await (await fetch("api/prijzen")).json(); prijsGrafiek($("chart-p"), laatstePrijzen); } catch {}
+    const q = await (await fetch("api/kwartieren?uren=24")).json();
+    svgBars($("chart-q"), q.map(k => { const d = new Date(k.ts * 1000); return {v: k.gem_w, titel: tijd(k.ts), label: d.getMinutes() === 0 && d.getHours() % (smal() ? 6 : 3) === 0 ? tijd(k.ts) : ""}; }), doel);
+  }
+  if (tab === "kosten") {
+    try {
+      const pu = await (await fetch("api/piekuren")).json();
+      svgBars($("chart-u"), pu.uren.map(u => ({v: u.max_w, titel: `${u.uur}–${u.uur + 1} u: hoogste ${fmtKW(u.max_w)} kW, gemiddeld ${fmtKW(u.gem_w)} kW, ${u.boven_90}× boven 90 % van je doel`, label: u.uur % (smal() ? 6 : 3) === 0 ? u.uur + " u" : ""})), pu.doel_w);
+      const erg = [...pu.uren].sort((a, b) => b.boven_90 - a.boven_90).filter(u => u.boven_90 > 0).slice(0, 3);
+      $("piekuren-tekst").innerHTML = erg.length ? "Kwartieren dicht bij je doel vallen vooral tussen " + erg.map(u => `<b>${u.uur}–${u.uur + 1} u</b> (${u.boven_90}×)`).join(", ") + "." : "Nog geen kwartieren dicht bij je doel – mooi zo.";
+    } catch {}
+    const m = await (await fetch("api/maandpieken")).json();
+    svgBars($("chart-m"), m.map(p => { const [j, mm] = p.maand.split("-"); const n = new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "short"}); return {v: p.piek_w, titel: n + " " + j, label: n}; }), doel);
+  }
+}
+
+// ---------- verbruik ----------
+let periode = "dag", laatsteKosten = null;
+document.querySelectorAll("#periode button").forEach(b => b.addEventListener("click", () => {
+  periode = b.dataset.p; document.querySelectorAll("#periode button").forEach(x => x.classList.toggle("on", x === b));
+  if (laatsteKosten) toonVerbruik(laatsteKosten);
+}));
+function stapelGrafiek(svg, items, sleutels, H, eenheid) {
+  maatSvg(svg, H);
+  const W = +svg.viewBox.baseVal.width, pl = smal() ? 36 : 46, pr = 8, pt = 10, pb = 24, iw = W - pl - pr, ih = H - pt - pb;
+  const tot = items.map(it => sleutels.reduce((a, [k]) => a + (it[k] || 0), 0));
+  const maxV = Math.max(...tot, 0.5) * 1.12, stap = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find(x => maxV / x <= 5) || 10000;
+  const y = v => pt + ih - v / maxV * ih;
+  let out = "";
+  for (let v = 0; v <= maxV; v += stap) out += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${nl(v, stap < 1 ? 1 : 0)}</text>`;
+  const bw = iw / Math.max(items.length, 1), elk = Math.ceil(items.length / (W < 640 ? 6 : 12));
+  items.forEach((it, i) => {
+    let yy = y(0); const x = pl + i * bw + bw * .14, b = bw * .72;
+    out += `<g class="st" style="--i:${i}">`;
+    sleutels.forEach(([k, kl]) => { const h = y(0) - y(it[k] || 0); if (h > 0) { out += `<rect x="${x}" y="${yy - h}" width="${b}" height="${h}" fill="${kl}" rx="${Math.min(2, b / 4)}"><title>${it.label}: ${nl(it[k], 1)} ${eenheid}</title></rect>`; yy -= h; } });
+    out += `</g>`;
+    if (i % elk === 0) out += `<text x="${x + b / 2}" y="${H - 6}" text-anchor="middle">${it.kort}</text>`;
+  });
+  if (!items.length) out += `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">Nog geen gegevens – ze worden vanaf nu bijgehouden.</text>`;
+  svg.innerHTML = out; groei(svg);
+}
+function toonVerbruik(k) {
+  const maandNaam = m => { const [j, mm] = m.split("-"); return new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "short"}); };
+  let items, titel;
+  if (periode === "dag") { items = k.dagen.map(d => ({...d, label: d.dag, kort: `${+d.dag.slice(8)}/${+d.dag.slice(5, 7)}`})); titel = "Vandaag"; }
+  else if (periode === "maand") { items = k.maanden.map(m => ({...m, label: m.maand, kort: maandNaam(m.maand)})); titel = "Deze maand"; }
+  else { items = (k.jaren || []).map(j => ({...j, label: j.jaar, kort: j.jaar})); titel = "Dit jaar"; }
+  const nu = items.at(-1) || {};
+  const eigen = nu.zon_kwh > 0 ? Math.round((nu.zon_eigen_kwh || 0) / nu.zon_kwh * 100) : null;
+  const autarkie = nu.verbruik_kwh > 0 ? Math.round(((nu.zon_huis_kwh || 0) + (nu.batt_huis_kwh || 0)) / nu.verbruik_kwh * 100) : null;
+  const tegel = (t, v, sub) => `<div class="tegel"><div class="label">${t}</div><div class="big">${v}</div><div class="sub">${sub}</div></div>`;
+  $("v-tegels").innerHTML =
+    tegel(`${titel}: verbruik`, `${nl(nu.verbruik_kwh, 1)}<small>kWh</small>`, autarkie != null ? `${autarkie} % uit eigen zon en batterij` : "huis en auto samen") +
+    tegel("Zon opgewekt", `${nl(nu.zon_kwh, 1)}<small>kWh</small>`, eigen != null ? `${eigen} % zelf gebruikt` : "koppel je zonnepanelen") +
+    tegel("Van het net", `${nl(nu.afname_kwh, 1)}<small>kWh</small>`, `${euro(nu.afname_eur, 2)} · ${nl(nu.injectie_kwh, 1)} kWh teruggeleverd`) +
+    tegel("Gas", `${nl(nu.gas_m3, 1)}<small>m³</small>`, nu.gas_m3 ? euro(nu.gas_eur, 2) : "koppel je gasmeter") +
+    tegel("Netto stroomkost", `${euro(nu.netto_eur ?? nu.afname_eur, 2)}`, `afname ${euro(nu.afname_eur, 2)} − teruglevering ${euro(nu.injectie_eur || 0, 2)}`) +
+    (nu.vast_eur != null ? tegel("Met een vast contract", `${euro(nu.vast_eur, 2)}`, nu.dynamisch_winst_eur >= 0 ? `<span class="ok-t">dynamisch ${euro(nu.dynamisch_winst_eur, 2)} goedkoper</span>` : `<span class="bad-t">dynamisch ${euro(-nu.dynamisch_winst_eur, 2)} duurder</span>`) : "") +
+    (nu.co2_kg ? tegel("CO₂ van je netstroom", `${nl(nu.co2_kg, 1)}<small>kg</small>`, S && S.co2_g != null ? `net nu ${Math.round(S.co2_g)} g/kWh` : "") : "");
+  stapelGrafiek($("chart-v"), items, [["zon_huis_kwh", "#e0a100"], ["batt_huis_kwh", "var(--bat)"], ["net_huis_kwh", "var(--bar)"]], 210, "kWh");
+  $("gas-blok").style.display = items.some(i => i.gas_m3 > 0) || S.instellingen.entiteit_gas ? "" : "none";
+  stapelGrafiek($("chart-g"), items, [["gas_m3", "#d0567c"]], 160, "m³");
+}
+
+// ---------- kosten ----------
+function kostenVandaag(kv) {
+  $("k-net").textContent = euro(kv.afname_eur, 2); $("k-net-sub").textContent = `${nl(kv.afname_kwh, 1)} kWh · ${nl(kv.injectie_kwh, 1)} kWh teruggeleverd`;
+  $("k-auto").textContent = euro(kv.auto_net_eur, 2); $("k-auto-sub").textContent = `${nl(kv.auto_kwh, 1)} kWh, waarvan ${nl(kv.auto_zon_kwh, 1)} kWh eigen stroom`;
+  $("k-bat").textContent = euro(kv.batterij_net_eur, 2); $("k-bat-sub").textContent = `${nl(kv.batterij_net_kwh, 1)} kWh van het net`;
+}
+async function kosten() {
+  let k; try { k = await (await fetch("api/kosten")).json(); } catch { return; }
+  laatsteKosten = k; toonVerbruik(k);
+  if (S && S.kosten_vandaag) kostenVandaag(S.kosten_vandaag);
+  const dezeMaand = k.maanden.at(-1);
+  $("k-bespaard").textContent = dezeMaand ? euro(dezeMaand.auto_besparing_eur, 2) : "–";
+  toonBesparing(k);
+  // Grafiek per dag (gestapeld)
+  const svg = $("chart-k"), d = k.dagen;
+  const tot = d.map(x => x.afname_eur);
+  const maxV = Math.max(1, ...tot) * 1.15;
+  const [g, as] = assen(svg, maxV, 0, maxV > 10 ? 2 : maxV > 4 ? 1 : 0.5, v => "€" + nl(v, 0));
+  let out = as; const bw = g.iw / Math.max(d.length, 1);
+  d.forEach((x, i) => {
+    const auto = Math.min(x.auto_net_eur, x.afname_eur), bat = Math.min(x.batterij_net_eur, x.afname_eur - auto), rest = Math.max(x.afname_eur - auto - bat, 0);
+    let y = g.y(0); const X = g.pl + i * bw + bw * .12, B = bw * .76;
+    out += `<g class="st" style="--i:${i}">`;
+    for (const [v, kl] of [[rest, "var(--bar)"], [auto, "var(--sun)"], [bat, "var(--cheap)"]]) {
+      const h = g.y(0) - g.y(v); out += `<rect x="${X}" y="${y - h}" width="${B}" height="${Math.max(h, 0)}" fill="${kl}"><title>${x.dag}: € ${nl(x.afname_eur, 2)}</title></rect>`; y -= h;
+    }
+    out += `</g>`;
+    if (i % (smal() ? 10 : 5) === 0) out += `<text x="${X + B / 2}" y="${g.H - 6}" text-anchor="middle">${x.dag.slice(8)}/${x.dag.slice(5, 7)}</text>`;
+  });
+  if (!d.length) out += `<text x="500" y="105" text-anchor="middle">Nog geen kosten – ze worden vanaf nu bijgehouden.</text>`;
+  svg.innerHTML = out; groei(svg);
+  // Tabel per maand
+  const rijen = [...k.maanden].reverse().map(m => { const [j, mm] = m.maand.split("-");
+    return `<tr><td>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}</td><td>${m.piek_w ? fmtKW(m.piek_w) + " kW" : "–"}</td><td>${nl(m.afname_kwh, 0)} kWh</td><td><b>${euro(m.afname_eur, 2)}</b></td><td>${nl(m.injectie_kwh, 0)} kWh</td><td>${nl(m.auto_kwh, 0)} kWh · ${euro(m.auto_net_eur, 2)}</td><td class="ok-t">${euro(m.besparing_eur, 2)}</td><td>${m.cap_eur != null ? euro(m.cap_eur, 2) : "–"}</td><td>${m.vast_eur != null ? `${euro(m.vast_eur, 2)}` : "–"}</td><td>${nl(m.batterij_net_kwh, 0)} kWh · ${euro(m.batterij_net_eur, 2)}</td></tr>`; }).join("");
+  $("k-tabel").innerHTML = `<thead><tr><th>Maand</th><th>Piek</th><th>Van net</th><th>Kosten</th><th>Teruggeleverd</th><th>Auto</th><th>Opgeleverd</th><th>Capaciteit</th><th>Vast contract</th><th>Batterij van net</th></tr></thead><tbody>${rijen || '<tr><td colspan="10" class="sub">Nog geen gegevens.</td></tr>'}</tbody>`;
+}
+
+let bPeriode = "maand";
+function toonBesparing(k) {
+  const x = bPeriode === "maand" ? k.maanden.at(-1) : k.jaren.at(-1);
+  if (!x) { $("bespaar").innerHTML = `<div class="sub">Nog geen gegevens.</div>`; return; }
+  const tegel = (titel, v, sub, kl = "") => `<div class="${kl}"><div class="label">${titel}</div><div class="big">${euro(v, 2)}</div><div class="sub">${sub}</div></div>`;
+  $("bespaar").innerHTML =
+    tegel("☀️ Eigen zonnestroom", x.zon_eur, `${nl(x.zon_huis_kwh, 0)} kWh rechtstreeks in huis`) +
+    tegel("🔋 Batterij", x.batt_besparing_eur, `${nl(x.batt_ontlaad_kwh, 0)} kWh geleverd · netladen ${euro(x.batterij_net_eur, 2)}`) +
+    tegel("🚗 Slim laden", Math.max(x.auto_besparing_eur, 0), `${nl(x.auto_kwh, 0)} kWh geladen, ${nl(x.auto_zon_kwh, 0)} kWh met zon`) +
+    tegel("Samen", x.besparing_eur, bPeriode === "maand" ? "deze maand" : "dit jaar", "totaal");
+}
+document.querySelectorAll("#b-periode button").forEach(b => b.addEventListener("click", () => {
+  bPeriode = b.dataset.b; document.querySelectorAll("#b-periode button").forEach(x => x.classList.toggle("on", x === b));
+  if (laatsteKosten) toonBesparing(laatsteKosten);
+}));
+
+// ---------- wagens: batterij in % en km ----------
+let wvSel = null; try { wvSel = localStorage.getItem("km-wagen"); } catch {}
+$("wv-keuze").addEventListener("change", e => { wvSel = e.target.value; try { localStorage.setItem("km-wagen", wvSel); } catch {} if (S) tekenWagens(S); });
+function tekenWagens(s) {
+  const lijst = s.instellingen.voertuigen || [], info = s.wagens_info || {}, sel = $("wv-keuze"), blok = $("wv-blok");
+  if (!lijst.length) {
+    sel.style.display = "none";
+    tekenVertrek(s, null);
+    blok.innerHTML = `<div class="sub" style="padding:10px 0">Nog geen wagens.</div><button type="button" class="btn2" onclick="toonTab('instellingen');toonSec('wagens')">⚙️ Wagen toevoegen</button>`;
+    return;
+  }
+  sel.style.display = "";
+  const aanPaal = s.voertuig ? s.voertuig.id : null;
+  if (!lijst.some(v => v.id === wvSel)) wvSel = aanPaal || lijst[0].id;
+  const optTekst = v => { const x = info[v.id] || {}; return `${v.naam}${x.soc != null ? ` · ${Math.round(x.soc)} %` : ""}${x.km != null ? ` · ${x.km} km` : ""}${v.id === aanPaal ? " · 🔌" : ""}`; };
+  const sleutel = JSON.stringify(lijst.map(optTekst));
+  if (sel.dataset.sleutel !== sleutel) { sel.innerHTML = lijst.map(v => `<option value="${esc(v.id)}">${esc(optTekst(v))}</option>`).join(""); sel.dataset.sleutel = sleutel; }
+  sel.value = wvSel;
+  const w = lijst.find(v => v.id === wvSel), x = info[w.id] || {};
+  const soc = x.soc, kmPct = x.km_per_pct || (w.capaciteit_kwh / (w.verbruik_kwh_100km || 17));
+  const plan = s.plan && w.id === aanPaal && s.plan.op_soc ? s.plan : null;
+  // --- batterij als tekening
+  const W = 600, x0 = 12, x1 = 560, y0 = 34, h = 64, iw = x1 - x0 - 10, X = p => x0 + 5 + iw * Math.min(Math.max(p, 0), 100) / 100;
+  const kleur = soc == null ? "var(--line)" : soc < w.min_soc ? "var(--bad)" : soc < 30 ? "var(--warn)" : "var(--cheap)";
+  let svg = `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${h}" rx="14" fill="var(--soft)" stroke="var(--ink)" stroke-width="3"/>
+    <rect x="${x1 + 2}" y="${y0 + h / 2 - 13}" width="10" height="26" rx="3" fill="var(--ink)"/>`;
+  if (soc != null) svg += `<rect class="wv-vul" x="${x0 + 5}" y="${y0 + 5}" width="${Math.max(X(soc) - x0 - 5, 0)}" height="${h - 10}" rx="9" fill="${kleur}"/>`;
+  const merk = (p, kl, tekst, boven, streep) => `<line x1="${X(p)}" x2="${X(p)}" y1="${y0 - 4}" y2="${y0 + h + 4}" stroke="${kl}" stroke-width="2.5" ${streep ? 'stroke-dasharray="5 4"' : ""}/>` +
+    `<text x="${X(p)}" y="${boven ? y0 - 10 : y0 + h + 18}" text-anchor="${p > 85 ? "end" : p < 15 ? "start" : "middle"}" style="font-size:12px;font-weight:650;fill:${kl}">${tekst}</text>`;
+  svg += merk(w.min_soc, "var(--bad)", `min ${w.min_soc} %`, true);
+  svg += merk(w.max_soc, "var(--accent)", `tot ${w.max_soc} % · ${x.km_vol ?? Math.round(w.max_soc * kmPct)} km`, true, true);
+  if (plan && plan.doel_soc && plan.doel_soc !== w.max_soc) svg += merk(plan.doel_soc, "#c48a00", `plan ${Math.round(plan.doel_soc)} %`, false, true);
+  if (soc != null) svg += `<text x="${(x0 + x1) / 2}" y="${y0 + h / 2 + 9}" text-anchor="middle" style="font-size:26px;font-weight:800;fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:5px">${Math.round(soc)} %${x.km != null ? ` · ${x.km} km` : ""}</text>`;
+  // km-schaal onder de batterij
+  const vol = 100 * kmPct, stap = vol > 500 ? 100 : 50;
+  for (let k = 0; k <= vol; k += stap) svg += `<line x1="${X(k / kmPct)}" x2="${X(k / kmPct)}" y1="${y0 + h + 26}" y2="${y0 + h + 32}" stroke="var(--muted)"/><text x="${X(k / kmPct)}" y="${y0 + h + 46}" text-anchor="middle" style="font-size:11px;fill:var(--muted)">${k}</text>`;
+  svg += `<text x="${x1 + 12}" y="${y0 + h + 46}" text-anchor="end" style="font-size:11px;fill:var(--muted)">km</text>`;
+  // --- cijfers en status
+  const lp = s.laadpaal, laadt = w.id === aanPaal && lp.aan && (lp.vermogen_w || 0) > 100;
+  const doelLaden = plan ? plan.doel_soc : w.max_soc;
+  let klaar = "";
+  if (laadt && soc != null && soc < doelLaden) {
+    const uren = (doelLaden - soc) / 100 * w.capaciteit_kwh * 1000 / lp.vermogen_w;
+    klaar = ` · ${Math.round(doelLaden)} % rond <b>${tijd(Date.now() / 1000 + uren * 3600)}</b>`;
+  }
+  const status = w.id === aanPaal
+    ? (laadt ? `🔌 <b>Laadt</b> met ${nl(lp.vermogen_w / 1000, 1)} kW (+${Math.round(lp.vermogen_w / 1000 / (w.verbruik_kwh_100km || 17) * 100)} km per uur)${klaar}` : `🔌 Aan de laadpaal – ${esc(lp.reden || "laadt niet")}`)
+    : x.kabel ? "Kabel aangesloten" : x.kabel === false ? "Niet aan de laadpaal" : "";
+  const vv = (s.volgende_vertrek || {})[w.id];
+  tekenVertrek(s, w);
+  blok.innerHTML = `<svg class="wv-svg" viewBox="0 0 ${W} 156" role="img" aria-label="Batterij ${esc(w.naam)}">${svg}</svg>
+    <div class="wv-cijfers">
+      <div><div class="label">Batterij</div><div class="big">${soc == null ? "–" : Math.round(soc)}<small>%</small></div><div class="sub">${nl(soc == null ? 0 : soc / 100 * w.capaciteit_kwh, 1)} van ${nl(w.capaciteit_kwh, 0)} kWh</div></div>
+      <div><div class="label">Je kan nog rijden</div><div class="big">${x.km == null ? "–" : "± " + x.km}<small>km</small></div><div class="sub">${x.km_bron === "wagen" ? "volgens de wagen" : `geschat met ${nl(x.verbruik || w.verbruik_kwh_100km || 17, 1)} kWh/100 km${x.verbruik_bron === "gemeten" ? " (gemeten)" : ""}`}</div></div>
+    </div>
+    ${status ? `<div class="status">${status}</div>` : ""}
+    <div class="row"><span>Bij ${w.max_soc} % (laadgrens)</span><b>± ${x.km_vol ?? Math.round(w.max_soc * kmPct)} km</b></div>
+    <div class="row"><span>Laadt altijd tot ${w.min_soc} %</span><b>± ${x.km_min ?? Math.round(w.min_soc * kmPct)} km</b></div>
+    ${vv ? `<div class="row"><span>Volgend vertrek</span><b>${dagTijd(vv[0])} · ${vv[1]} %</b></div>` : ""}
+    <button type="button" class="btn2" style="margin-top:10px" onclick="toonTab('instellingen');toonSec('wagens')">⚙️ Wagens instellen</button>`;
+}
+
+const DAGNAMEN = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+function tekenVertrek(s, w) {
+  const vak = $("wv-vertrek"), el = $("wv-schema");
+  if (!w) { vak.style.display = "none"; return; }
+  vak.style.display = "";
+  const schema = w.vertrek || {};
+  const aan = DAGNAMEN.map((d, j) => schema[j] && schema[j].aan ? `${d} ${schema[j].tijd}` : null).filter(Boolean);
+  $("wv-vertrek-kort").textContent = aan.length ? aan.join(" · ") : "geen";
+  const sleutel = w.id + JSON.stringify(schema);
+  if (el.dataset.sleutel === sleutel || el.contains(document.activeElement)) return;
+  el.dataset.sleutel = sleutel;
+  el.innerHTML = `<div class="schema">${DAGNAMEN.map((d, j) => { const r = schema[j] || {aan: false, tijd: "07:30", soc: 80};
+    return `<span class="dag ${r.aan ? "" : "uit"}">${d}</span>
+      <label class="toggle"><input type="checkbox" data-dag="${j}" data-sv="aan" ${r.aan ? "checked" : ""}><span></span></label>
+      <input type="time" data-dag="${j}" data-sv="tijd" value="${r.tijd}" class="${r.aan ? "" : "uit"}" aria-label="Vertrek ${d}">
+      <div class="eenh ${r.aan ? "" : "uit"}"><input type="number" step="5" min="10" max="100" data-dag="${j}" data-sv="soc" value="${r.soc}" aria-label="Laden tot op ${d}"><span>%</span></div>`; }).join("")}</div>`;
+  el.querySelectorAll("[data-dag]").forEach(inp => inp.addEventListener("change", async () => {
+    const lijst = JSON.parse(JSON.stringify(S.instellingen.voertuigen || []));
+    const wagen = lijst.find(v => v.id === w.id); if (!wagen) return;
+    wagen.vertrek = wagen.vertrek || {};
+    const r = wagen.vertrek[inp.dataset.dag] = wagen.vertrek[inp.dataset.dag] || {aan: false, tijd: "07:30", soc: 80};
+    r[inp.dataset.sv] = inp.type === "checkbox" ? inp.checked : inp.type === "number" ? Number(inp.value) : inp.value;
+    $("wv-vertrek-res").textContent = "Bewaren…";
+    const ok = await post({voertuigen: lijst});
+    $("wv-vertrek-res").innerHTML = ok ? '<span class="ok-t">Bewaard ✓</span>' : '<span class="bad-t">Bewaren mislukt</span>';
+    setTimeout(() => { $("wv-vertrek-res").textContent = ""; }, 2500);
+    if (!wgBewerkt) wgLijst = JSON.parse(JSON.stringify(S.instellingen.voertuigen || []));
+    el.dataset.sleutel = ""; tekenWagens(S);
+  }));
+}
+
+let sessiesT = 0;
+async function laadSessies(forceer) {
+  if (!forceer && Date.now() - sessiesT < 60000) return;
+  sessiesT = Date.now();
+  let d; try { d = await (await fetch("api/sessies")).json(); } catch { return; }
+  const maandNaam = m => { const [j, mm] = m.split("-"); return new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"}); };
+  $("sessies-maand").innerHTML = d.maanden.length ? `<thead><tr><th>Maand</th><th>Wagen</th><th>Sessies</th><th>Geladen</th><th>Waarvan zon</th><th>Kost net</th><th>Per kWh</th></tr></thead><tbody>` +
+    d.maanden.map(m => `<tr><td>${maandNaam(m.maand)}</td><td><b>${esc(m.wagen)}</b></td><td>${m.sessies}</td><td>${nl(m.kwh, 1)} kWh</td><td>${nl(m.kwh_zon, 1)} kWh</td><td><b>${euro(m.kost, 2)}</b></td><td>${m.kwh > 0 ? euro(m.kost / m.kwh) : "–"}</td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="sub">Nog geen laadsessies – ze worden vanaf nu bijgehouden.</td></tr></tbody>`;
+  $("sessies-lijst").innerHTML = d.sessies.length ? `<thead><tr><th>Wagen</th><th>Begin</th><th>Duur</th><th>Geladen</th><th>Zon</th><th>Kost</th><th>Batterij</th></tr></thead><tbody>` +
+    d.sessies.slice(0, 15).map(x => { const duur = Math.round((x.einde - x.start) / 60);
+      return `<tr><td>${esc(x.wagen)}${x.bezig ? ' <span class="ok-t">● bezig</span>' : ""}</td><td>${dagTijd(x.start)}</td><td>${duur >= 60 ? Math.floor(duur / 60) + " u " + (duur % 60) + " min" : duur + " min"}</td><td>${nl(x.kwh, 1)} kWh</td><td>${nl(x.kwh_zon, 1)} kWh</td><td>${euro(x.kost, 2)}</td><td>${x.soc_start != null ? Math.round(x.soc_start) + " → " + Math.round(x.soc_einde) + " %" : "–"}</td></tr>`; }).join("") + "</tbody>" : "";
+}
+
+// ---------- verbruikers: overzicht (instellen gebeurt bij Instellingen) ----------
+function verbruikersOverzicht(s) {
+  const vb = s.verbruikers || [];
+  $("vb-overzicht").innerHTML = vb.length ? vb.map(v => `<div class="vb-rij">
+      <span class="ic">${/boiler|water/i.test(v.naam) ? "🚿" : /warmte|pomp/i.test(v.naam) ? "🌡️" : /airco/i.test(v.naam) ? "❄️" : "🔌"}</span>
+      <div><b>${esc(v.naam)}</b><div class="sub">${esc(VB_MODI[v.modus] || v.modus)}${v.reden ? " · " + esc(v.reden) : ""}</div></div>
+      <span class="st ${v.aan ? "ok-t" : ""}">${!v.actief ? '<span class="sub">uitgeschakeld</span>' : v.aan ? "Aan" + (v.w != null ? `<div class="sub">${fmtW(v.w)} W</div>` : "") : v.aan === false ? "Uit" : '<span class="bad-t">?</span>'}</span>
+    </div>`).join("") : `<div class="sub">Nog geen grootverbruikers, bv. een boiler met een slimme stekker.</div>`;
+  const taken = s.instellingen.taken || [], plan = Object.fromEntries((s.taken_planning || []).map(p => [p.id, p]));
+  const nuW = Object.fromEntries(((s.stroom || {}).toestellen || []).map(t => [t.naam, t.w]));
+  $("tk-overzicht").innerHTML = taken.length ? taken.map(t => { const p = plan[t.id], draait = nuW[t.naam] > 30;
+    return `<div class="vb-rij">
+      <span class="ic">${/was/i.test(t.naam) ? "🧺" : /droog/i.test(t.naam) ? "🌀" : /vaat|afwas/i.test(t.naam) ? "🍽️" : "🔌"}</span>
+      <div><b>${esc(t.naam)}</b><div class="sub">${!t.actief ? "uitgeschakeld" : p ? `Best starten: <b>${dagTijd(p.start)}</b> · klaar ${tijd(p.einde)}` + (p.besparing > 0.005 ? ` · ± € ${nl(p.besparing, 2)} goedkoper` : "") : "Geen goed moment in de bekende prijzen"}</div></div>
+      <span class="st ${draait ? "ok-t" : ""}">${draait ? `Draait<div class="sub">${fmtW(nuW[t.naam])} W</div>` : nuW[t.naam] != null ? "Uit" : ""}</span>
+    </div>`; }).join("") : `<div class="sub">Nog geen toestellen, bv. je wasmachine en droogkast.</div>`;
+}
+
+// ---------- gsm's voor meldingen ----------
+function gsmNaam(d) {
+  return d.replace("notify.", "").replace(/^mobile_app_/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+}
+const ONDERWERPEN = [["waarschuwing", "⚡ Piek dreigt"], ["laadpaal", "🚗 Laden"], ["auto", "✅ Auto"], ["batterij", "🔋 Batterij"],
+  ["batterij_zon", "☀️ Zon in batterij"], ["neg", "➖ Negatieve prijs"], ["taken", "🧺 Toestellen"], ["verbruikers", "🔌 Verbruikers"],
+  ["problemen", "⚠️ Problemen"], ["rapport", "📊 Rapporten"]];
+function tekenGsmFilters(s) {
+  const ins = s.instellingen, gekozen = (ins.notify_services || []).filter(d => !["notify.send_message", "notify.notify", "notify.persistent_notification"].includes(d));
+  const filters = ins.gsm_filters || {}, wagens = ins.voertuigen || [], el = $("gsm-filters");
+  const sleutel = JSON.stringify([gekozen, filters, wagens.map(w => [w.id, w.naam])]);
+  if (el.dataset.sleutel === sleutel || el.contains(document.activeElement)) return;
+  el.dataset.sleutel = sleutel;
+  el.innerHTML = gekozen.length > 1 || (gekozen.length && wagens.length > 1) ? `<h3>Per persoon</h3>` + gekozen.map(d => { const f = filters[d] || {uit: [], wagens: []};
+    return `<details class="uitklap"><summary><span>📱 ${esc(gsmNaam(d))}</span><span class="sub">${(f.uit || []).length ? `${ONDERWERPEN.length - f.uit.length} van ${ONDERWERPEN.length} onderwerpen` : "alles"}${(f.wagens || []).length ? " · " + f.wagens.map(id => (wagens.find(w => w.id === id) || {}).naam).filter(Boolean).join(", ") : ""}</span></summary>
+      <div class="sub" style="margin:6px 0">Welke meldingen krijgt deze gsm?</div>
+      ${ONDERWERPEN.map(([k, t]) => `<div class="switch"><label>${t}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-ond="${k}" ${(f.uit || []).includes(k) ? "" : "checked"}><span></span></label></div>`).join("")}
+      ${wagens.length > 1 ? `<div class="sub" style="margin:10px 0 4px">Meldingen over laden en de auto alleen voor:</div>` + wagens.map(w => `<div class="switch"><label>🚘 ${esc(w.naam)}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-wg="${esc(w.id)}" ${!(f.wagens || []).length || f.wagens.includes(w.id) ? "checked" : ""}><span></span></label></div>`).join("") : ""}
+    </details>`; }).join("") : "";
+  el.querySelectorAll("[data-gf]").forEach(cb => cb.addEventListener("change", () => {
+    const nieuw = JSON.parse(JSON.stringify(S.instellingen.gsm_filters || {}));
+    gekozen.forEach(d => {
+      const uit = ONDERWERPEN.map(([k]) => k).filter(k => { const x = el.querySelector(`[data-gf="${d}"][data-ond="${k}"]`); return x && !x.checked; });
+      const wg = [...el.querySelectorAll(`[data-gf="${d}"][data-wg]`)];
+      const aan = wg.filter(x => x.checked).map(x => x.dataset.wg);
+      nieuw[d] = {uit, wagens: aan.length === wg.length ? [] : aan};
+    });
+    post({gsm_filters: nieuw}, cb);
+  }));
+}
+function tekenGsms(s) {
+  tekenGsmFilters(s);
+  const ins = s.instellingen, gekozen = ins.notify_services && ins.notify_services.length ? ins.notify_services : (ins.notify_service ? [ins.notify_service] : []);
+  const geenGsm = ["notify.send_message", "notify.notify", "notify.persistent_notification"];
+  const opties = [...new Set([...(s.meld_opties || []).filter(d => /mobile_app_/.test(d)), ...gekozen.filter(d => !geenGsm.includes(d)),
+    ...(s.meld_opties || []).filter(d => !/mobile_app_/.test(d) && !geenGsm.includes(d))])];
+  const sleutel = JSON.stringify([opties, gekozen]), el = $("gsm-lijst");
+  if (el.dataset.sleutel === sleutel) return;
+  el.dataset.sleutel = sleutel;
+  el.innerHTML = opties.length ? opties.map(d => `<div class="switch"><label>${/mobile_app_/.test(d) ? "📱" : "🔔"} ${esc(gsmNaam(d))} <span class="hint">${esc(d)}</span></label><label class="toggle"><input type="checkbox" data-gsm="${esc(d)}" ${gekozen.includes(d) ? "checked" : ""}><span></span></label></div>`).join("")
+    : `<div class="sub">Nog geen telefoons gevonden. Installeer de Home Assistant-app op je gsm en meld je aan.</div>`;
+  el.querySelectorAll("[data-gsm]").forEach(cb => cb.addEventListener("change", () => {
+    const lijst = [...el.querySelectorAll("[data-gsm]:checked")].map(x => x.dataset.gsm);
+    post({notify_services: lijst, notify_service: lijst[0] || ""}, cb);
+  }));
+}
+
+// ---------- start ----------
+let start = "overzicht"; try { start = localStorage.getItem("km-tab") || start; } catch {}
+status().then(() => { laadEntiteiten(); toonTab(start); });
+let hertekenTimer; window.addEventListener("resize", () => { clearTimeout(hertekenTimer); hertekenTimer = setTimeout(grafieken, 250); });
+setInterval(status, 3000);
+setInterval(grafieken, 60000);
+setInterval(() => { if (tab === "kosten") kosten(); }, 60000);
+setInterval(laadEntiteiten, 120000);
+
+</script>
+</body>
+</html>

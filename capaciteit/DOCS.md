@@ -1,0 +1,103 @@
+# Kwartiermeester – Slim laden & piekbeheer
+
+Stuurt je laadpaal, je Huawei-batterij en andere grootverbruikers slim op basis van zonne-overschot en EPEX-prijzen, zonder dat je kwartierpiek (capaciteitstarief) boven je doel gaat. Open het dashboard via **Kwartiermeester** in de zijbalk.
+
+## Eerste keer
+
+Bij de eerste start zoekt Kwartiermeester zelf je laadpaal, wagens, prijssensor en zonnevoorspelling in Home Assistant en vult hij lege velden in. Klopt er iets niet, kies dan zelf de juiste entiteit of klik op **Instellingen → Automatisch zoeken**.
+
+1. **Instellingen**: kijk de installatiecontrole na en vul de prijsformule van je contract in.
+2. **Laadpaal → Koppeling**: kies minstens de laadstroom. Optioneel: aan/uit, laadvermogen, auto verbonden, batterijpercentage van de auto en fasenwissel.
+3. **Batterij**: zet goedkoop netladen aan en koppel eventueel je zonnevoorspelling (Forecast.Solar of Solcast).
+4. **Verbruikers**: voeg toestellen met een slimme schakelaar toe (boiler, warmtepomp, airco…).
+
+Gebruik je evcc nog? Zet evcc dan uit, anders sturen twee systemen dezelfde laadpaal en batterij.
+
+## Laadmodi
+
+- **Uit**: niet laden (behalve tot je minimumpercentage).
+- **Zon**: alleen zonne-overschot; de thuisbatterij krijgt eerst de zon.
+- **Slim**: zon + laden van het net onder je prijsgrens of volgens je laadplan.
+- **Snel**: zo snel als je piekbudget toelaat.
+
+## Wagens en net
+
+Onder **Laadpaal → Wagens** voeg je elke wagen toe met zijn bruikbare batterij, een batterijsensor en eventueel een sensor "kabel aangesloten". Met die laatste herkent Kwartiermeester zelf welke wagen er aan de laadpaal hangt.
+
+Kies onder **Koppeling** ook de soort net: 3×400 V + N (690 W per A op 3 fasen) of 3×230 V zonder neutraal (± 400 W per A), zoals in veel oudere Belgische woningen.
+
+Met een batterijsensor van de auto laad je tot een percentage, met een minimum dat altijd geladen wordt en een maximum dat nooit overschreden wordt. Kan je laadpaal wisselen tussen 1 en 3 fasen, dan kiest Kwartiermeester automatisch: 1 fase bij weinig zon of ruimte (vanaf ± 1,4 kW), 3 fasen als er genoeg is.
+
+## Kosten en meldingen
+
+Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de auto en de batterij kosten en hoeveel je met slim laden bespaart. Elke 1e van de maand om 9 u krijg je een maandrapport.
+
+## Meldingen
+
+Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
+
+## App op je gsm
+
+- **Home Assistant-app** (aanbevolen): tik in de zijbalk op Kwartiermeester. Werkt ook buiten huis.
+- **Eigen app-icoon**: zet in de add-on bij Configuratie → Netwerk een poort (bv. 8096), stel in het dashboard een pincode in en open `http://IP-van-Home-Assistant:poort` op je gsm → "Zet op beginscherm". Werkt alleen thuis of via VPN.
+
+## Wasmachine, droogkast en andere toestellen
+
+Onder **Verbruikers → Toestellen die je zelf start** voeg je toestellen toe die je zelf aanzet. Kwartiermeester toont het goedkoopste startmoment binnen je tijdvenster in de planning en stuurt een melding als het zover is.
+
+## Verbruik en gas
+
+Op **Overzicht** zie je live waar je stroom vandaan komt (zon, batterij, net) en waar ze naartoe gaat. Het tabblad **Verbruik** toont per dag, maand en jaar je verbruik, zonne-opbrengst, afname, teruglevering en gas. Koppel je zonnepanelen en gasmeter (bv. HomeWizard P1) bij **Instellingen → Meters**.
+
+## Toestellen in "Energie op dit moment"
+
+Geef je wasmachine, droogkast of vaatwasser een **vermogensensor** (bv. van een slimme stekker) bij
+*Verbruikers → Toestellen die je zelf start*, dan verschijnen ze live in het stroomschema op het
+Overzicht. Grootverbruikers met een vermogensensor (bv. een boiler) komen er ook bij. Wat overblijft
+heet *Rest van huis*. **Automatisch zoeken** vindt die sensoren meestal zelf.
+
+## Nieuw in 4.0
+
+### Batterij sparen voor de dure uren
+Kwartiermeester rekent uit hoeveel kwartieren je batterij nog kan leveren (niveau, verwachte zon en je
+gemiddelde huisverbruik) tot de volgende keer dat ze bijlaadt. Die energie houdt hij voor de duurste
+kwartieren. In goedkopere kwartieren zet hij het ontladen op 0 W, zodat je huis dan van het net draait.
+Dreigt de kwartierpiek, dan mag de batterij altijd helpen. *Batterij → Sparen voor de dure uren.*
+
+### Negatieve prijzen
+Bij een negatieve EPEX-prijs: auto laden (ook in Zon-modus), grootverbruikers aan, batterij ontlaadt niet.
+Optioneel laat hij de omvormer niets meer terugleveren (Huawei Solar: `set_zero_power_grid_connection`,
+verhoogde rechten nodig; of een eigen number-entiteit). *Instellingen → Negatieve prijzen.*
+
+### Slim maanddoel
+Staat er deze maand al een hogere piek, dan stuurt hij tot net onder die piek (tot het maximum dat je
+instelt): dat kost niets extra. Volgende maand begint hij weer bij je gewone doel.
+
+### Vertrekschema per wagen
+Per wagen en per weekdag een vertrektijd en laaddoel. Staat die wagen aan de laadpaal, dan plant hij de
+goedkoopste kwartieren tot dan – ook in Zon-modus. *Laadpaal → Wagens.*
+
+### Home Assistant
+Sensoren `sensor.kwartiermeester_*` en `binary_sensor.kwartiermeester_negatieve_prijs` (elke 30 s).
+Maak een keuzelijst-helper `input_select.kwartiermeester_laadmodus` met de opties Zon, Slim, Snel en Uit:
+Kwartiermeester volgt die in twee richtingen (bv. een Niko-knop via een automatisering).
+
+### Wat Kwartiermeester je opleverde, export en back-up
+Tabblad Verbruik toont de besparing per maand en per jaar. *Instellingen → Back-up en export* voor een
+back-up van je instellingen en CSV-bestanden voor Excel.
+
+## Kwartiermeester als apparaat in Home Assistant (MQTT)
+Installeer de add-on **Mosquitto broker** en voeg de integratie **MQTT** toe. Kwartiermeester vindt de broker
+zelf (binnen 10 minuten, of meteen na een herstart) en verschijnt als apparaat **Kwartiermeester** onder MQTT,
+met sensoren (prognose, budget, doel, maandpiek, net, prijs, laadpaal, batterij, opgeleverd per maand/jaar,
+negatieve prijs, piek dreigt) en bedieningen (laadmodus, beheer actief, doel kwartierpiek, batterij sparen,
+goedkoop netladen, slim maanddoel, bescherming negatieve prijzen). Zonder MQTT blijven de losse sensoren werken.
+
+## Indeling (4.6)
+Alle instellingen staan nu achter het tandwiel rechtsboven, per onderwerp. De tabbladen tonen alleen wat er
+gebeurt. Bij **Laadpaal → Mijn wagens** kies je een wagen en zie je zijn batterij in % én km (bereiksensor van
+de wagen, of een schatting met het verbruik in kWh/100 km dat je per wagen instelt).
+
+## 5.0
+Zie het tabblad **Wijzigingen** (CHANGELOG) voor alles wat nieuw is: testmodus, noodrem, veilige stroom,
+injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, meldingen per persoon en meer.

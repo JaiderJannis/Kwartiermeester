@@ -1,0 +1,37 @@
+# Wijzigingen
+
+## 5.0.0
+**Veiligheid**
+- Testmodus: Kwartiermeester stuurt niets, maar toont wat hij zou doen.
+- Veilige stroom van de laadpaal (Alfen "Safe current") wordt zelf ingesteld.
+- Noodrem-automatisering in Home Assistant: valt Kwartiermeester weg, dan gaat de laadpaal naar de minimumstroom.
+- Bij het stoppen van de add-on gaat de laadpaal naar de minimumstroom.
+- Bevroren of afwijkende netsensor wordt herkend; dan neemt de netmeter het over.
+
+**Geld**
+- Injectietarief (dynamisch of vast), netto stroomkost.
+- Kost van het capaciteitstarief per maand.
+- Vergelijking met een vast contract.
+- Slijtage van de batterij wordt meegerekend.
+- Batterij verkoopt aan het net bij een hoge injectieprijs (optioneel).
+
+**Auto's**
+- Laadsessies per wagen, met kost en zon – ook als CSV voor Excel.
+- Laaddoel in de Smart gelijkzetten en voorverwarmen voor vertrek.
+- Laadplan rekent op de verwachte zon tot het vertrek.
+- Echt verbruik (kWh/100 km) gemeten uit kilometerstand en batterij.
+
+**Huis en inzicht**
+- Zonnevoorspelling per kwartier (Solcast en vergelijkbare integraties).
+- Grootverbruikers: "goedkoopste uren per dag" voor boiler of warmtepomp.
+- Wanneer ontstaan je pieken: hoogste kwartier per uur van de dag.
+- CO₂ van je netstroom (met de Electricity Maps-integratie).
+- Injectieprijs als sensor voor het Energie-dashboard.
+- Meldingen per persoon: per gsm kiezen welke onderwerpen en welke wagen.
+- Back-up bevat nu ook de hele geschiedenis.
+
+## 4.6.1
+- Vertrektijden onder Laadpaal → Mijn wagens, om open te klappen.
+
+## 4.6.0
+- Instellingen achter het tandwiel, wagens met keuzelijst, batterij in % en km.
