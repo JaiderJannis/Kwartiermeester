@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 5.1.0
+- Energiecontracten: per contract leverancier, start- en einddatum, prijsformule, vaste vergoeding, injectie en gasprijs.
+- Overstappen: voeg het nieuwe contract toe met de startdatum; vanaf die dag rekent Kwartiermeester met de nieuwe prijzen. Alle gegevens blijven bewaard.
+- Kosten per contract, en het contract per maand in het overzicht.
+- Herinnering als je contract binnen 30 dagen afloopt.
+- De vaste vergoeding telt mee in de netto stroomkost.
+
 ## 5.0.1
 - Gasprijs staat nu bij Instellingen → Prijzen.
 

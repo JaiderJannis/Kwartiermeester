@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.0.1"
+VERSIE = "5.1.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -100,6 +100,9 @@ DEFAULT_SETTINGS = {
     "prijs_bron": "epex",
     "prijs_entiteit": "",
     # Prijzen: allin = (epex * vermenigvuldiger + opslag) * (1 + btw/100)
+    # Energiecontracten: het contract dat vandaag loopt, bepaalt de prijsformule hieronder
+    "contracten": [],
+    "m_contract": True,
     "prijs_vermenigvuldiger": 1.0,
     "prijs_opslag": 0.12,
     "prijs_btw": 6.0,
@@ -237,6 +240,12 @@ GRENZEN = {
 }
 
 VB_MODI = ("zon", "goedkoop", "zon_goedkoop", "uren", "piek")
+# Velden van een energiecontract en hun grenzen; ze worden overgenomen in de gewone prijsinstellingen
+CONTRACT_GETALLEN = {"prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), "prijs_btw": (0, 30), "vaste_kost": (0, 1000),
+                     "inj_factor": (0, 2), "inj_kost": (-1, 1), "inj_vast": (-1, 1), "gas_prijs": (0, 10)}
+CONTRACT_STANDAARD = {"naam": "Mijn contract", "leverancier": "", "start": "", "einde": "", "inj_actief": False,
+                      "prijs_vermenigvuldiger": 1.0, "prijs_opslag": 0.12, "prijs_btw": 6.0, "vaste_kost": 0.0,
+                      "inj_factor": 1.0, "inj_kost": 0.0, "inj_vast": 0.0, "gas_prijs": 1.15}
 TAAK_STANDAARD = {"naam": "Wasmachine", "duur_min": 120, "vermogen_w": 2000, "actief": True, "melden": True, "vermogen_sensor": "",
                   "niet_voor": "07:00", "klaar_tegen": "23:00"}
 AUTO_STANDAARD = {"naam": "Mijn auto", "capaciteit_kwh": 60.0, "soc_entiteit": "", "verbonden_entiteit": "",
@@ -252,7 +261,7 @@ VERBONDEN_JA = {"on", "true", "connected", "plugged", "plugged_in", "ingeplugd",
 KOSTEN_VELDEN = ("afname_kwh", "afname_eur", "injectie_kwh", "auto_kwh", "auto_net_kwh", "auto_net_eur",
                  "zon_kwh", "verbruik_kwh", "zon_eigen_kwh", "zon_huis_kwh", "batt_huis_kwh", "net_huis_kwh", "batt_laad_kwh", "batt_ontlaad_kwh", "gas_m3", "gas_eur",
                  "auto_zon_kwh", "auto_ref_eur", "batterij_net_kwh", "batterij_net_eur", "zon_eur", "batt_huis_eur",
-                 "injectie_eur", "verkocht_kwh", "verkocht_eur", "co2_kg")
+                 "injectie_eur", "verkocht_kwh", "verkocht_eur", "co2_kg", "vaste_eur")
 MAANDEN = ("januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus",
            "september", "oktober", "november", "december")
 VB_STANDAARD = {"naam": "Verbruiker", "schakelaar": "", "vermogen_w": 2000, "vermogen_sensor": "", "uren_per_dag": 3,
@@ -676,6 +685,8 @@ class Regelaar:
             self.settings["notify_services"] = [self.settings["notify_service"]]
             self.settings_bestand.bewaren(self.settings)
         self.netladen_max_w = None
+        self.contract_id = None
+        self.contract_herinnerd = None
         self.addon_slug = "local_capaciteit"
         self.netladen_entiteit = None
         self.verkopen_actief = False
@@ -788,6 +799,55 @@ class Regelaar:
         if epex is None:
             return None
         return (epex * s["prijs_vermenigvuldiger"] + s["prijs_opslag"]) * (1 + s["prijs_btw"] / 100)
+
+    def actief_contract(self, nu=None):
+        """Het contract dat op deze dag loopt: het laatste met een startdatum ≤ vandaag."""
+        lijst = self.settings.get("contracten") or []
+        dag = lokale_tijd(nu or time.time(), "%Y-%m-%d")
+        lopend = [c for c in lijst if (c["start"] or "0000") <= dag]
+        return lopend[-1] if lopend else (lijst[0] if lijst else None)
+
+    def _contract_toepassen(self, nu, melden=True):
+        """Neemt de prijsformule van het lopende contract over (ook bij een overstap op een nieuwe datum)."""
+        s = self.settings
+        if not s.get("contracten"):
+            # eerste keer: het huidige contract aanmaken uit de bestaande instellingen
+            s["contracten"] = self._contracten_normaliseren([{**{k: s.get(k, v) for k, v in CONTRACT_STANDAARD.items()},
+                                                             "naam": "Mijn huidige contract"}])
+            self.settings_bestand.bewaren(s)
+        c = self.actief_contract(nu)
+        if not c:
+            return
+        veranderd = False
+        for k in list(CONTRACT_GETALLEN) + ["inj_actief"]:
+            if k == "vaste_kost":
+                continue
+            if s.get(k) != c[k]:
+                s[k] = c[k]
+                veranderd = True
+        if veranderd:
+            self.settings_bestand.bewaren(s)
+            self._bat_cache = None
+        if c["id"] != getattr(self, "contract_id", None):
+            vorige = getattr(self, "contract_id", None)
+            self.contract_id = c["id"]
+            if vorige and melden:
+                tekst = f"Vanaf vandaag rekent Kwartiermeester met {c['naam']}" + (f" van {c['leverancier']}" if c["leverancier"] else "") + "."
+                self.gebeurtenis("Nieuw energiecontract: " + c["naam"])
+                self.melding("contract", "📄 Nieuw energiecontract", tekst, wacht_s=3600)
+        # herinnering: contract loopt binnen 30 dagen af en er staat nog geen nieuw klaar
+        if c.get("einde") and melden:
+            try:
+                dagen = (datetime.strptime(c["einde"], "%Y-%m-%d").timestamp() - nu) / 86400
+            except ValueError:
+                dagen = 999
+            volgende = [x for x in s["contracten"] if (x["start"] or "") > (c["start"] or "")]
+            if 0 <= dagen <= 30 and not volgende and self.contract_herinnerd != c["id"] + lokale_tijd(nu, "%Y-%W"):
+                self.contract_herinnerd = c["id"] + lokale_tijd(nu, "%Y-%W")
+                self.melding("contract", "📄 Contract loopt af",
+                             f"{c['naam']} loopt af op {datetime.strptime(c['einde'], '%Y-%m-%d').strftime('%d/%m/%Y')}. "
+                             "Voeg je nieuwe contract toe bij Instellingen → Prijzen, dan rekent Kwartiermeester vanaf die dag juist.",
+                             wacht_s=6 * 86400)
 
     def injprijs(self, epex):
         """Wat je krijgt per kWh teruglevering (€/kWh)."""
@@ -2453,6 +2513,10 @@ class Regelaar:
             self.kosten = {"dag": dag, **(self.db.kosten_dag(dag) or {})}
             for k in KOSTEN_VELDEN:
                 self.kosten.setdefault(k, 0.0)
+            c = self.actief_contract(nu)
+            if c:
+                self.kosten["contract"] = c["naam"]
+                self.kosten["vaste_eur"] = c.get("vaste_kost", 0.0) / 365
             self.kosten_t = nu
             return
         dt = nu - self.kosten_t
@@ -2523,7 +2587,7 @@ class Regelaar:
         som["auto_besparing_eur"] = som["auto_ref_eur"] - som["auto_net_eur"]
         som["batt_besparing_eur"] = som["batt_huis_eur"] - som["batterij_net_eur"] + som.get("verkocht_eur", 0.0)
         som["besparing_eur"] = som["zon_eur"] + som["batt_besparing_eur"] + max(som["auto_besparing_eur"], 0)
-        som["netto_eur"] = som["afname_eur"] - som.get("injectie_eur", 0.0)
+        som["netto_eur"] = som["afname_eur"] - som.get("injectie_eur", 0.0) + som.get("vaste_eur", 0.0)
         s = self.settings
         if s.get("vast_prijs"):
             som["vast_eur"] = som["afname_kwh"] * s["vast_prijs"] - som["injectie_kwh"] * s.get("vast_injectie", 0.0)
@@ -2551,7 +2615,15 @@ class Regelaar:
             for d in alle:
                 jaren.setdefault(d["dag"][:4], []).append(d)
             per_jaar = [{"jaar": j, "dagen": len(l), **self._optellen(l)} for j, l in sorted(jaren.items())]
-            return {"maanden": per_maand, "dagen": laatste, "jaren": per_jaar}
+            per_contract = {}
+            for d in alle:
+                naam = d.get("contract") or "Voor contractbeheer"
+                per_contract.setdefault(naam, []).append(d)
+            contracten = [{"naam": n, "van": l[0]["dag"], "tot": l[-1]["dag"], "dagen": len(l), **self._optellen(l)}
+                          for n, l in sorted(per_contract.items(), key=lambda x: x[1][0]["dag"])]
+            for m in per_maand:
+                m["contracten"] = sorted({d.get("contract") for d in maanden.get(m["maand"], []) if d.get("contract")})
+            return {"maanden": per_maand, "dagen": laatste, "jaren": per_jaar, "contracten": contracten}
 
     # ------------------------------------------------------- maandrapport
     def _maandrapport(self, nu):
@@ -3056,6 +3128,10 @@ class Regelaar:
                 self.fout = f"Meting mislukt: {e}"
             self.ha.droog = bool(self.settings.get("testmodus"))
             try:
+                self._contract_toepassen(nu)
+            except Exception as e:  # noqa: BLE001
+                log.info("Contract: %s", e)
+            try:
                 self._veilige_stroom_zetten(nu)
             except Exception as e:  # noqa: BLE001
                 log.info("Veilige stroom: %s", e)
@@ -3167,7 +3243,8 @@ class Regelaar:
                         s[sleutel] = waarde
                     continue
                 if isinstance(std, list):
-                    s[sleutel] = (self._voertuigen_normaliseren(waarde) if sleutel == "voertuigen"
+                    s[sleutel] = (self._contracten_normaliseren(waarde) if sleutel == "contracten"
+                                  else self._voertuigen_normaliseren(waarde) if sleutel == "voertuigen"
                                   else self._taken_normaliseren(waarde) if sleutel == "taken"
                                   else self._verbruikers_normaliseren(waarde))
                     continue
@@ -3214,6 +3291,12 @@ class Regelaar:
             self._bat_cache = None
             self.lp_laatst_geschreven = 0  # meteen toepassen
             self._wagens_cache = None
+            self.contract_id = None
+            self._contract_toepassen(time.time(), melden=False)
+            c = self.actief_contract()
+            if c and self.kosten:  # vandaag telt mee voor het contract zoals het nu is ingesteld
+                self.kosten["contract"] = c["naam"]
+                self.kosten["vaste_eur"] = c.get("vaste_kost", 0.0) / 365
             return {k: v for k, v in s.items() if k != "toegang_pin"}
 
     @staticmethod
@@ -3238,6 +3321,29 @@ class Regelaar:
                     pass
             uit.append(n)
         return uit[:8]
+
+    @staticmethod
+    def _contracten_normaliseren(lijst):
+        uit = []
+        for i, v in enumerate(lijst if isinstance(lijst, list) else []):
+            if not isinstance(v, dict):
+                continue
+            n = dict(CONTRACT_STANDAARD)
+            n["id"] = str(v.get("id") or f"contract{int(time.time() * 1000)}{i}")
+            n["naam"] = str(v.get("naam") or n["naam"])[:50]
+            n["leverancier"] = str(v.get("leverancier") or "")[:40]
+            for k in ("start", "einde"):
+                d = str(v.get(k) or "")
+                n[k] = d if re.match(r"^\d{4}-\d{2}-\d{2}$", d) else ""
+            n["inj_actief"] = bool(v.get("inj_actief"))
+            for k, (lo, hi) in CONTRACT_GETALLEN.items():
+                try:
+                    n[k] = round(min(max(float(v.get(k, n[k])), lo), hi), 5)
+                except (TypeError, ValueError):
+                    pass
+            uit.append(n)
+        uit.sort(key=lambda c: c["start"] or "0000")
+        return uit[:20]
 
     @staticmethod
     def _voertuigen_normaliseren(lijst):
@@ -3406,12 +3512,14 @@ class Regelaar:
                         "bat_doel_effectief": self.bat_doel_effectief(nu)[0]},
                 "verbruikers": [{**v, **{k: self.vb_toestand.get(v["id"], {}).get(k) for k in ("aan", "reden", "w")}}
                                 for v in self.settings.get("verbruikers") or []],
-                "kosten_vandaag": ({k: round(v, 3) for k, v in self.kosten.items() if k != "dag"} if self.kosten else None),
+                "kosten_vandaag": ({k: (round(v, 3) if isinstance(v, (int, float)) else v) for k, v in self.kosten.items() if k != "dag"}
+                                   if self.kosten else None),
                 "maandpiek": maandpiek,
                 "gemiddelde_12m_w": round(sum(reeks) / len(reeks)) if reeks else None,
                 "cap_kost_maand": None if not reeks else self.cap_kost(sum(reeks) / len(reeks)),
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
+                "contract": self.actief_contract(nu),
                 "verkopen_actief": self.verkopen_actief,
                 "maanden_gemeten": len(reeks),
                 "controle": self.controle(),

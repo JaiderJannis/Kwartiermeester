@@ -64,7 +64,7 @@
   .f.wide { grid-template-columns: 1fr; gap: 4px; }
   .f label { font-size: 14px; }
   .hint { display: block; color: var(--muted); font-size: 12px; }
-  input[type=number], input[type=time], input[type=password], input[type=text], select { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+  input[type=number], input[type=time], input[type=password], input[type=text], input[type=date], select { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
      background: var(--bg); color: var(--ink); font: inherit; }
   input[type=number], input[type=time] { text-align: right; }
   .switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; }
@@ -260,6 +260,7 @@
   details.uitklap > summary .sub { margin-left: auto; font-weight: 500; }
   details.uitklap[open] { padding-bottom: 12px; }
 
+  input[type=date] { min-width: 160px; }
   /* ---------- beweging ---------- */
   @keyframes km-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @keyframes km-groei { from { transform: scaleY(0); } }
@@ -552,26 +553,22 @@
       </div>
       <div class="inst-sec" data-sec="prijzen" hidden>
       <div class="card">
-        <h2>Prijzen <span class="saved">Opgeslagen ✓</span></h2>
+        <h2>📄 Energiecontracten <span class="saved" id="ct-saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Elk contract heeft een startdatum. Stap je over naar een andere leverancier, voeg dan het nieuwe contract toe met de datum van de overstap: vanaf die dag rekent Kwartiermeester met de nieuwe prijzen. Je oude gegevens en kosten blijven gewoon bewaard.</div>
+        <div class="status" id="ct-actief" style="margin-top:10px">–</div>
+        <div id="ct-lijst"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn2" id="ct-nieuw">+ Nieuw contract (overstap)</button>
+          <button type="button" class="btn" id="ct-opslaan">Opslaan</button>
+        </div>
+        <h3>Kosten per contract</h3>
+        <div style="overflow-x:auto"><table class="tabel" id="ct-tabel"></table></div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Prijsbron en netbeheerder <span class="saved">Opgeslagen ✓</span></h2>
         <div class="status" id="prijs-status">–</div>
         <div class="f wide"><label>Bron <span class="hint">EPEX haalt de prijzen zelf op. Lukt dat niet, kies dan een prijssensor uit Home Assistant (bv. Nord Pool of EPEX Spot).</span></label><select data-k="prijs_bron"><option value="epex">EPEX rechtstreeks (energy-charts.info)</option><option value="ha">Prijssensor in Home Assistant</option></select></div>
         <div class="f wide"><label>Prijssensor <span class="hint">ook gebruikt als reserve als EPEX niet lukt</span></label><select data-k="prijs_entiteit" data-dom="sensor-prijs"></select></div>
-        <h3>Prijsformule</h3>
-        <div class="sub">all-in = (EPEX × factor + opslag) × (1 + btw). Neem de waarden van je contract.</div>
-        <div class="f"><label>Factor</label><input type="number" data-k="prijs_vermenigvuldiger" step="0.01"></div>
-        <div class="f"><label>Opslag <span class="hint">€/kWh: leverancier + netkosten + heffingen</span></label><input type="number" data-k="prijs_opslag" step="0.005"></div>
-        <div class="f"><label>Btw <span class="hint">%</span></label><input type="number" data-k="prijs_btw" step="1"></div>
-        <h3>Gas</h3>
-        <div class="f"><label>Gasprijs <span class="hint">€ per m³, alles inbegrepen (energie, netkosten, heffingen en btw)</span></label><input type="number" data-k="gas_prijs" step="0.01"></div>
-        <h3>Batterij</h3>
-        <div class="sub">De maximumprijs voor goedkoop netladen stel je in bij <a href="#" onclick="toonSec('batterij');return false">⚙️ → Batterij</a>.</div>
-        <h3>Teruglevering (injectie)</h3>
-        <div class="switch"><label>Dynamisch injectietarief <span class="hint">prijs = EPEX × factor − kost (zie je contract)</span></label><label class="toggle"><input type="checkbox" data-k="inj_actief"><span></span></label></div>
-        <div id="inj-dyn">
-          <div class="f"><label>Factor</label><input type="number" data-k="inj_factor" step="0.01"></div>
-          <div class="f"><label>Kost <span class="hint">€/kWh die de leverancier afhoudt</span></label><input type="number" data-k="inj_kost" step="0.001"></div>
-        </div>
-        <div class="f" id="inj-vast"><label>Vaste injectievergoeding <span class="hint">€/kWh – 0 als je niets krijgt</span></label><input type="number" data-k="inj_vast" step="0.005"></div>
         <div class="status" id="inj-status">–</div>
         <h3>Capaciteitstarief</h3>
         <div class="f"><label>Tarief <span class="hint">€ per kW per jaar, incl. btw – staat op je factuur of bij je netbeheerder</span></label><input type="number" data-k="cap_tarief" step="1"></div>
@@ -723,6 +720,7 @@
         <div class="switch"><label>🚗 Laden gestart en gestopt</label><label class="toggle"><input type="checkbox" data-k="m_laadpaal"><span></span></label></div>
         <div class="switch"><label>✅ Auto: aangesloten, vol, laadplan klaar</label><label class="toggle"><input type="checkbox" data-k="m_auto"><span></span></label></div>
         <div class="switch"><label>☀️ Batterij laadt met zon, en batterij vol <span class="hint">hoogstens één keer per dag</span></label><label class="toggle"><input type="checkbox" data-k="m_batterij_zon"><span></span></label></div>
+        <div class="switch"><label>📄 Contract loopt af of wordt gewisseld</label><label class="toggle"><input type="checkbox" data-k="m_contract"><span></span></label></div>
         <div class="switch"><label>🔋 Batterij laadt goedkoop of spaart voor later</label><label class="toggle"><input type="checkbox" data-k="m_batterij"><span></span></label></div>
         <div class="switch"><label>➖ Negatieve stroomprijs</label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
         <div class="switch"><label>🧺 Goed moment voor wasmachine, droogkast…</label><label class="toggle"><input type="checkbox" data-k="m_taken"><span></span></label></div>
@@ -850,6 +848,7 @@ function toonSec(k) {
   document.querySelectorAll(".inst-sec").forEach(x => x.hidden = x.dataset.sec !== k);
   document.querySelectorAll("#inst-nav button").forEach(b => b.classList.toggle("on", b.dataset.sec === k));
   if (k === "meldingen" && S) tekenGsms(S);
+  if (k === "prijzen" && S) { renderCt(true); toonContractKosten(); }
 }
 document.querySelectorAll("#inst-nav button").forEach(b => b.addEventListener("click", () => { toonSec(b.dataset.sec); window.scrollTo({top: 0}); }));
 $("tandwiel").addEventListener("click", () => toonTab(tab === "instellingen" ? (vorigeTab || "overzicht") : "instellingen"));
@@ -1149,8 +1148,7 @@ function render(s) {
   if (s.zoek_rapport && !document.querySelector(".zoek-rapport").dataset.getoond) {
     toonRapport(s.zoek_rapport); document.querySelector(".zoek-rapport").dataset.getoond = "1";
   }
-  $("inj-dyn").style.display = ins.inj_actief ? "" : "none";
-  $("inj-vast").style.display = ins.inj_actief ? "none" : "";
+  tekenContractStatus(s);
   $("inj-status").innerHTML = s.injprijs_nu != null ? `Teruglevering levert nu <b>${euro(s.injprijs_nu)}/kWh</b> op` + (s.prijs_nu != null ? ` · afname kost ${euro(s.prijs_nu)}/kWh` : "") : "–";
   const lg = s.logo || {};
   $("logo-status").innerHTML = lg.info === "ok" ? "Meldingen komen met het Kwartiermeester-logo, in een eigen groep."
@@ -1702,7 +1700,7 @@ async function kosten() {
   svg.innerHTML = out; groei(svg);
   // Tabel per maand
   const rijen = [...k.maanden].reverse().map(m => { const [j, mm] = m.maand.split("-");
-    return `<tr><td>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}</td><td>${m.piek_w ? fmtKW(m.piek_w) + " kW" : "–"}</td><td>${nl(m.afname_kwh, 0)} kWh</td><td><b>${euro(m.afname_eur, 2)}</b></td><td>${nl(m.injectie_kwh, 0)} kWh</td><td>${nl(m.auto_kwh, 0)} kWh · ${euro(m.auto_net_eur, 2)}</td><td class="ok-t">${euro(m.besparing_eur, 2)}</td><td>${m.cap_eur != null ? euro(m.cap_eur, 2) : "–"}</td><td>${m.vast_eur != null ? `${euro(m.vast_eur, 2)}` : "–"}</td><td>${nl(m.batterij_net_kwh, 0)} kWh · ${euro(m.batterij_net_eur, 2)}</td></tr>`; }).join("");
+    return `<tr><td>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}${(m.contracten || []).length ? `<div class="sub">${esc(m.contracten.join(" → "))}</div>` : ""}</td><td>${m.piek_w ? fmtKW(m.piek_w) + " kW" : "–"}</td><td>${nl(m.afname_kwh, 0)} kWh</td><td><b>${euro(m.afname_eur, 2)}</b></td><td>${nl(m.injectie_kwh, 0)} kWh</td><td>${nl(m.auto_kwh, 0)} kWh · ${euro(m.auto_net_eur, 2)}</td><td class="ok-t">${euro(m.besparing_eur, 2)}</td><td>${m.cap_eur != null ? euro(m.cap_eur, 2) : "–"}</td><td>${m.vast_eur != null ? `${euro(m.vast_eur, 2)}` : "–"}</td><td>${nl(m.batterij_net_kwh, 0)} kWh · ${euro(m.batterij_net_eur, 2)}</td></tr>`; }).join("");
   $("k-tabel").innerHTML = `<thead><tr><th>Maand</th><th>Piek</th><th>Van net</th><th>Kosten</th><th>Teruggeleverd</th><th>Auto</th><th>Opgeleverd</th><th>Capaciteit</th><th>Vast contract</th><th>Batterij van net</th></tr></thead><tbody>${rijen || '<tr><td colspan="10" class="sub">Nog geen gegevens.</td></tr>'}</tbody>`;
 }
 
@@ -1845,6 +1843,74 @@ function verbruikersOverzicht(s) {
       <div><b>${esc(t.naam)}</b><div class="sub">${!t.actief ? "uitgeschakeld" : p ? `Best starten: <b>${dagTijd(p.start)}</b> · klaar ${tijd(p.einde)}` + (p.besparing > 0.005 ? ` · ± € ${nl(p.besparing, 2)} goedkoper` : "") : "Geen goed moment in de bekende prijzen"}</div></div>
       <span class="st ${draait ? "ok-t" : ""}">${draait ? `Draait<div class="sub">${fmtW(nuW[t.naam])} W</div>` : nuW[t.naam] != null ? "Uit" : ""}</span>
     </div>`; }).join("") : `<div class="sub">Nog geen toestellen, bv. je wasmachine en droogkast.</div>`;
+}
+
+// ---------- energiecontracten ----------
+let ctLijst = [], ctBewerkt = false, ctSel = null;
+const datumNL = d => d ? new Date(d + "T12:00:00").toLocaleDateString("nl-BE", {day: "numeric", month: "long", year: "numeric"}) : "";
+function tekenContractStatus(s) {
+  const c = s.contract;
+  $("ct-actief").innerHTML = c ? `Nu actief: <b>${esc(c.naam)}</b>${c.leverancier ? " · " + esc(c.leverancier) : ""}${c.start ? " · sinds " + datumNL(c.start) : ""}${c.einde ? " · loopt tot " + datumNL(c.einde) : ""}` : "–";
+  if (tab === "instellingen" && !ctBewerkt && JSON.stringify(s.instellingen.contracten || []) !== JSON.stringify(ctLijst)) renderCt(true);
+}
+function renderCt(herlaad) {
+  if (!S) return;
+  if (herlaad && !ctBewerkt) ctLijst = JSON.parse(JSON.stringify(S.instellingen.contracten || []));
+  const actief = S.contract ? S.contract.id : null;
+  if (!ctLijst.some(c => c.id === ctSel)) ctSel = actief || (ctLijst[0] || {}).id;
+  const i = Math.max(ctLijst.findIndex(c => c.id === ctSel), 0), c = ctLijst[i];
+  if (!c) { $("ct-lijst").innerHTML = ""; return; }
+  const veld = (k, label, hint, stap, eenheid) => `<div class="f"><label>${label}${hint ? ` <span class="hint">${hint}</span>` : ""}</label>${eenheid ? `<div class="eenh">` : ""}<input type="number" step="${stap}" data-c="${k}" value="${c[k] ?? ""}">${eenheid ? `<span>${eenheid}</span></div>` : ""}</div>`;
+  $("ct-lijst").innerHTML = `<div class="wv-kop" style="margin:12px 0"><select id="ct-keuze" aria-label="Kies een contract">${ctLijst.map(x =>
+      `<option value="${esc(x.id || "")}" ${x.id === c.id ? "selected" : ""}>${esc(x.naam)}${x.start ? " – vanaf " + x.start.split("-").reverse().join("/") : ""}${x.id && x.id === actief ? " (actief)" : ""}</option>`).join("")}</select></div>
+    <div class="vb">
+      <div class="vb-kop"><input class="vb-naam" data-c="naam" value="${esc(c.naam)}" aria-label="Naam van het contract"></div>
+      <div class="f wide"><label>Leverancier</label><input type="text" data-c="leverancier" value="${esc(c.leverancier || "")}" placeholder="bv. Engie"></div>
+      <div class="f"><label>Start <span class="hint">eerste dag van dit contract</span></label><input type="date" data-c="start" value="${c.start || ""}"></div>
+      <div class="f"><label>Einde <span class="hint">optioneel – je krijgt een herinnering</span></label><input type="date" data-c="einde" value="${c.einde || ""}"></div>
+      <h3 style="margin-bottom:2px">Afname</h3>
+      <div class="sub">all-in = (EPEX × factor + opslag) × (1 + btw). De opslag bevat de marge van je leverancier, groene stroom, het nettarief per kWh en de heffingen.</div>
+      ${veld("prijs_vermenigvuldiger", "Factor", "", "0.001")}
+      ${veld("prijs_opslag", "Opslag", "€/kWh zonder btw", "0.001")}
+      ${veld("prijs_btw", "Btw", "", "1", "%")}
+      ${veld("vaste_kost", "Vaste vergoeding", "€ per jaar, incl. btw", "1", "€/jaar")}
+      <h3 style="margin-bottom:2px">Teruglevering</h3>
+      <div class="switch"><label>Dynamisch injectietarief <span class="hint">prijs = EPEX × factor − kost</span></label><label class="toggle"><input type="checkbox" data-c="inj_actief" ${c.inj_actief ? "checked" : ""}><span></span></label></div>
+      ${c.inj_actief ? veld("inj_factor", "Factor", "", "0.001") + veld("inj_kost", "Kost", "€/kWh die de leverancier afhoudt", "0.001")
+        : veld("inj_vast", "Vaste injectievergoeding", "€/kWh – 0 als je niets krijgt", "0.005")}
+      <h3 style="margin-bottom:2px">Gas</h3>
+      ${veld("gas_prijs", "Gasprijs", "€ per m³, alles inbegrepen", "0.01", "€/m³")}
+      ${ctLijst.length > 1 ? `<button type="button" class="btn-weg" id="ct-weg">Contract verwijderen</button>` : ""}
+    </div>`;
+  $("ct-keuze").addEventListener("change", e => { ctSel = e.target.value; renderCt(false); });
+  $("ct-lijst").querySelectorAll("[data-c]").forEach(el => el.addEventListener("change", () => {
+    const k = el.dataset.c;
+    c[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+    ctBewerkt = true;
+    if (k === "inj_actief" || k === "naam" || k === "start") renderCt(false);
+  }));
+  if ($("ct-weg")) $("ct-weg").addEventListener("click", () => {
+    if (!confirm(`${c.naam} verwijderen? De kosten die al met dit contract berekend zijn, blijven bewaard.`)) return;
+    ctLijst.splice(i, 1); ctSel = null; ctBewerkt = true; renderCt(false);
+  });
+}
+$("ct-nieuw").addEventListener("click", () => {
+  const vorig = ctLijst.find(c => c.id === (S.contract || {}).id) || ctLijst.at(-1) || {};
+  const morgen = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const nieuw = {...vorig, id: "", naam: "Nieuw contract", leverancier: "", start: morgen, einde: ""};
+  ctLijst.push(nieuw); ctSel = ""; ctBewerkt = true; renderCt(false);
+  setTimeout(() => { const el = document.querySelector('#ct-lijst [data-c="naam"]'); if (el) { el.focus(); el.select(); } }, 50);
+});
+$("ct-opslaan").addEventListener("click", async () => {
+  if (ctLijst.some(c => !c.start) && ctLijst.length > 1 && ctLijst.filter(c => !c.start).length > 1) { alert("Geef elk contract een startdatum."); return; }
+  if (await post({contracten: ctLijst}, $("ct-opslaan"))) { ctBewerkt = false; ctSel = null; renderCt(true); toonContractKosten(); }
+});
+async function toonContractKosten() {
+  let k; try { k = await (await fetch("api/kosten")).json(); } catch { return; }
+  const r = k.contracten || [];
+  $("ct-tabel").innerHTML = r.length ? `<thead><tr><th>Contract</th><th>Periode</th><th>Van net</th><th>Afname</th><th>Teruglevering</th><th>Vaste kost</th><th>Netto</th><th>Per kWh</th></tr></thead><tbody>` +
+    r.map(x => `<tr><td><b>${esc(x.naam)}</b></td><td>${x.van.split("-").reverse().join("/")} – ${x.tot.split("-").reverse().join("/")}</td><td>${nl(x.afname_kwh, 0)} kWh</td><td>${euro(x.afname_eur, 2)}</td><td>${euro(x.injectie_eur || 0, 2)}</td><td>${euro(x.vaste_eur || 0, 2)}</td><td><b>${euro(x.netto_eur, 2)}</b></td><td>${x.afname_kwh > 0 ? euro(x.afname_eur / x.afname_kwh) : "–"}</td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="sub">Nog geen gegevens.</td></tr></tbody>`;
 }
 
 // ---------- gsm's voor meldingen ----------
