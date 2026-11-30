@@ -187,6 +187,19 @@ def zoeken(entiteiten):
                 [(r"forecast|voorspel|peak|piek|max|limit|batter|meter|grid|net_|export|import|string|pv\d|"
                   r"_pv_\d|phase|fase|reactive|apparent|today|vandaag|tomorrow|morgen", 6)], drempel=5)
     uit["pv"] = pv["e"] if pv else None
+    # ---- Energietellers (kWh, altijd stijgend): HomeWizard P1 en Huawei
+    kwh_sens = [e for e in entiteiten if e["e"].startswith("sensor.") and e["u"] in ("kWh", "Wh", "MWh")]
+    def _teller(patroon, weg=r"tarie|tariff|_t[12]\b|_l[123]\b|today|vandaag|dag|daily|day|month|maand|year|jaar|week|cost|kost"):
+        k = [e for e in kwh_sens if re.search(patroon, e["e"]) and not re.search(weg, e["e"])]
+        k.sort(key=lambda e: len(e["e"]))
+        return k[0]["e"] if k else None
+    uit["tellers"] = {
+        "teller_afname": _teller(r"energ\w*_?import|import_?(energ|totaal|total)|totale?_?import|totaal_?afname|afname_?totaal"),
+        "teller_injectie": _teller(r"energ\w*_?export|export_?(energ|totaal|total)|totale?_?export|totaal_?injectie|injectie_?totaal"),
+        "teller_zon": _teller(r"total_?yield|totale_?opbrengst|accumulated_?yield|opbrengst_?totaal|pv_?total|totaal_?opgewekt"),
+        "teller_batt_laad": _teller(r"batter\w*_?(total_?charge|totale_?lading|totaal_?geladen|geladen_?totaal)|total_?charge"),
+        "teller_batt_ontlaad": _teller(r"batter\w*_?(total_?discharge|totale_?ontlading|totaal_?ontladen|ontladen_?totaal)|total_?discharge"),
+    }
     # ---- Net: aparte afname- en injectiesensor (Niko Home Control, sommige P1-integraties)
     w_sens = [e for e in entiteiten if e["e"].startswith("sensor.") and e["u"] in ("W", "kW")]
     def _eerste(patroon):

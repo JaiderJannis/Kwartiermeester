@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.1.2"
+VERSIE = "5.2.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -178,6 +178,14 @@ DEFAULT_SETTINGS = {
     "entiteit_net_afname": "",     # bv. Niko Home Control: power_from_grid (W, altijd ≥ 0)
     "entiteit_net_injectie": "",   # bv. Niko Home Control: power_to_grid (W, altijd ≥ 0)
     "entiteit_gas": "",
+    # Energietellers (kWh, lopen altijd door): exact verbruik, ook als de add-on even stilligt
+    "teller_afname": "",
+    "teller_injectie": "",
+    "teller_zon": "",
+    "teller_batt_laad": "",
+    "teller_batt_ontlaad": "",
+    "historiek_dagen": 30,
+    "historiek_gedaan": False,
     "gas_prijs": 1.15,
     "m_taken": True,
     # Slim maanddoel: staat er deze maand al een hogere piek, dan kost alles daaronder niets extra
@@ -235,7 +243,7 @@ GRENZEN = {
     "gas_prijs": (0, 10), "auto_capaciteit_kwh": (5, 200), "lp_plan_soc": (10, 100), "lp_min_soc": (0, 100),
     "lp_max_soc": (10, 100), "batterij_capaciteit_kwh": (1, 100), "zon_aandeel_batterij": (0, 100),
     "maanddoel_max_w": (2500, 25000), "lp_veilige_a": (0, 32), "net_max_afwijking_w": (300, 10000),
-    "zon_aandeel_auto": (0, 100), "inj_factor": (0, 2), "inj_kost": (-1, 1), "inj_vast": (-1, 1), "cap_tarief": (0, 500), "vast_prijs": (0, 2),
+    "zon_aandeel_auto": (0, 100), "historiek_dagen": (0, 400), "inj_factor": (0, 2), "inj_kost": (-1, 1), "inj_vast": (-1, 1), "cap_tarief": (0, 500), "vast_prijs": (0, 2),
     "vast_injectie": (0, 2), "bat_slijtage": (0, 0.5), "bat_verkoop_drempel": (0, 5), "bat_verkoop_min_soc": (5, 100), "bat_spaar_verschil": (0, 80), "bat_min_soc": (0, 90), "neg_drempel": (-1, 1),
 }
 
@@ -246,6 +254,8 @@ CONTRACT_GETALLEN = {"prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), 
 CONTRACT_STANDAARD = {"naam": "Mijn contract", "leverancier": "", "start": "", "einde": "", "inj_actief": False,
                       "prijs_vermenigvuldiger": 1.0, "prijs_opslag": 0.12, "prijs_btw": 6.0, "vaste_kost": 0.0,
                       "inj_factor": 1.0, "inj_kost": 0.0, "inj_vast": 0.0, "gas_prijs": 1.15}
+TELLERS = {"afname": "teller_afname", "injectie": "teller_injectie", "zon": "teller_zon",
+           "batt_laad": "teller_batt_laad", "batt_ontlaad": "teller_batt_ontlaad"}
 TAAK_STANDAARD = {"naam": "Wasmachine", "duur_min": 120, "vermogen_w": 2000, "actief": True, "melden": True, "vermogen_sensor": "",
                   "niet_voor": "07:00", "klaar_tegen": "23:00"}
 AUTO_STANDAARD = {"naam": "Mijn auto", "capaciteit_kwh": 60.0, "soc_entiteit": "", "verbonden_entiteit": "",
@@ -540,6 +550,15 @@ class Prijzen:
             log.warning(self.fout)
         finally:
             self.laatst_opgehaald = time.time()
+
+    def dag_gemiddelden(self, van_dag, tot_dag):
+        """Gemiddelde EPEX-prijs per kalenderdag (€/kWh) voor een periode in het verleden."""
+        data = self._download(PRIJS_URL.format(start=van_dag.isoformat(), einde=(tot_dag + timedelta(days=1)).isoformat()))
+        per_dag = {}
+        for t, p in zip(data["unix_seconds"], data["price"]):
+            if p is not None:
+                per_dag.setdefault(lokale_tijd(t, "%Y-%m-%d"), []).append(p / 1000.0)
+        return {d: sum(v) / len(v) for d, v in per_dag.items()}
 
     def uit_home_assistant(self, toestand):
         """Prijzen uit een HA-sensor (Nord Pool, EPEX Spot, ENTSO-e, …) in €/kWh."""
@@ -2108,6 +2127,10 @@ class Regelaar:
             if veranderd:
                 s["taken"] = self._taken_normaliseren(taken)
             zet("entiteit_pv", voorstel.get("pv"), "Zonnepanelen nu")
+            for sleutel, label in (("teller_afname", "Teller afname"), ("teller_injectie", "Teller injectie"),
+                                   ("teller_zon", "Teller zonnepanelen"), ("teller_batt_laad", "Teller batterij laden"),
+                                   ("teller_batt_ontlaad", "Teller batterij ontladen")):
+                zet(sleutel, (voorstel.get("tellers") or {}).get(sleutel), label)
             if voorstel.get("net_afname"):
                 zet("entiteit_net_afname", voorstel["net_afname"], "Afname van het net")
                 zet("entiteit_net_injectie", voorstel.get("net_injectie"), "Injectie naar het net")
@@ -2502,6 +2525,179 @@ class Regelaar:
         self.dag_gem_cache = (dag, gem)
         return gem
 
+    def tellers_actief(self):
+        return {k: self.settings.get(v) for k, v in TELLERS.items() if self.settings.get(v)}
+
+    def _kwh(self, st):
+        waarde = float(st["state"])
+        eenheid = str((st.get("attributes") or {}).get("unit_of_measurement") or "")
+        return waarde / 1000 if eenheid == "Wh" else waarde * 1000 if eenheid == "MWh" else waarde
+
+    def _tellers_lezen(self):
+        uit = {}
+        for k, ent in self.tellers_actief().items():
+            try:
+                uit[k] = self._kwh(self.ha.toestand(ent))
+            except Exception:  # noqa: BLE001
+                pass
+        return uit
+
+    def _tellers_op(self, tijdstip):
+        """Tellerstanden op een tijdstip, uit de geschiedenis van Home Assistant."""
+        tellers = self.tellers_actief()
+        if not tellers:
+            return {}
+        begin = datetime.fromtimestamp(tijdstip).astimezone().isoformat()
+        einde = datetime.fromtimestamp(tijdstip + 1800).astimezone().isoformat()
+        from urllib.parse import quote
+        pad = (f"/api/history/period/{quote(begin)}?filter_entity_id={','.join(tellers.values())}"
+               f"&end_time={quote(einde)}&no_attributes")
+        reeksen = self.ha._req("GET", pad) or []
+        per_ent = {}
+        for reeks in reeksen:
+            for st in reeks:
+                try:
+                    float(st["state"])
+                except (KeyError, ValueError, TypeError):
+                    continue
+                per_ent.setdefault(st["entity_id"], st)  # eerste geldige stand = stand bij het begin
+                break
+        uit = {}
+        for k, ent in tellers.items():
+            if ent in per_ent:
+                st = per_ent[ent]
+                st.setdefault("attributes", {})
+                try:
+                    uit[k] = float(st["state"])
+                except (ValueError, TypeError):
+                    pass
+        # eenheid zoals nu (Wh/kWh) toepassen
+        for k, ent in tellers.items():
+            if k in uit:
+                try:
+                    eenheid = str((self.ha.toestand(ent).get("attributes") or {}).get("unit_of_measurement") or "")
+                    uit[k] = uit[k] / 1000 if eenheid == "Wh" else uit[k] * 1000 if eenheid == "MWh" else uit[k]
+                except Exception:  # noqa: BLE001
+                    pass
+        return uit
+
+    def _tellers_toepassen(self, nu, k):
+        """Dagwaarden in kWh = huidige tellerstand − stand om middernacht. Kosten: per stukje aan de prijs van dat moment;
+        wat er gemist werd (add-on stond stil), aan de gemiddelde prijs van de dag."""
+        tellers = self.tellers_actief()
+        if not tellers or nu - getattr(self, "_teller_t", 0) < 30:
+            return
+        self._teller_t = nu
+        stand = self._tellers_lezen()
+        if not stand:
+            return
+        start = k.setdefault("teller_start", {})
+        laatst = k.setdefault("teller_laatst", {})
+        middernacht = datetime.fromtimestamp(nu).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        ontbreekt = [x for x in stand if x not in start]
+        if ontbreekt:
+            if nu - middernacht > 300:
+                try:
+                    oud = self._tellers_op(middernacht)
+                except Exception as e:  # noqa: BLE001
+                    log.info("Tellerstand om middernacht niet gevonden: %s", e)
+                    oud = {}
+            else:
+                oud = {}
+            for x in ontbreekt:
+                start[x] = oud.get(x, stand[x])
+        prijs, inj, gem = self.prijs_nu(nu), self.injprijs_nu(nu), self._dag_gem_prijs(nu)
+        # al (via vermogen) geteld vóór de tellers werden gebruikt: niet dubbel aanrekenen
+        al_geteld = {} if k.get("bron") == "tellers" else {"afname": k.get("afname_kwh", 0.0), "injectie": k.get("injectie_kwh", 0.0)}
+        for x, waarde in stand.items():
+            if waarde < start[x] - 0.01:  # teller vervangen of teruggezet
+                start[x] = waarde - (laatst.get(x, waarde) - start[x])
+            vorig = laatst.get(x, start[x])
+            delta = max(waarde - vorig, 0.0)
+            gemist = x not in laatst  # eerste lezing van vandaag (na herstart of laat opgestart)
+            laatst[x] = waarde
+            if gemist:
+                delta = max(delta - al_geteld.get(x, 0.0), 0.0)
+            if x == "afname" and delta:
+                p = (gem if gemist else prijs)
+                if p is not None:
+                    k["afname_eur"] = k.get("afname_eur", 0.0) + delta * p
+            if x == "injectie" and delta and inj is not None:
+                k["injectie_eur"] = k.get("injectie_eur", 0.0) + delta * inj
+        dag = {x: max(stand[x] - start[x], 0.0) for x in stand}
+        if "afname" in dag:
+            k["afname_kwh"] = dag["afname"]
+        if "injectie" in dag:
+            k["injectie_kwh"] = dag["injectie"]
+        if "zon" in dag:
+            k["zon_kwh"] = dag["zon"]
+        if "batt_laad" in dag:
+            k["batt_laad_kwh"] = dag["batt_laad"]
+        if "batt_ontlaad" in dag:
+            k["batt_ontlaad_kwh"] = dag["batt_ontlaad"]
+        if {"afname", "injectie", "zon"} <= set(dag):
+            k["verbruik_kwh"] = max(dag["afname"] - dag["injectie"] + dag["zon"]
+                                    - dag.get("batt_laad", 0.0) + dag.get("batt_ontlaad", 0.0), 0.0)
+        k["bron"] = "tellers"
+
+    def historiek_ophalen(self):
+        """Eenmalig: dagtotalen van de afgelopen dagen uit de tellergeschiedenis van Home Assistant."""
+        s = self.settings
+        if not self.tellers_actief().get("afname") or s.get("historiek_gedaan"):
+            return
+        vandaag = datetime.now().date()
+        dagen = [vandaag - timedelta(days=i) for i in range(int(s.get("historiek_dagen", 30)), 0, -1)]
+        try:
+            prijzen = self.prijzen.dag_gemiddelden(dagen[0], dagen[-1]) if dagen else {}
+        except Exception as e:  # noqa: BLE001
+            log.info("Oude prijzen niet opgehaald: %s", e)
+            prijzen = {}
+        grenzen = {}
+        for d in dagen + [vandaag]:
+            t = datetime(d.year, d.month, d.day).timestamp()
+            try:
+                grenzen[d] = self._tellers_op(t)
+            except Exception as e:  # noqa: BLE001
+                log.info("Tellers %s niet gevonden: %s", d, e)
+                grenzen[d] = {}
+        aangevuld = 0
+        for d in dagen:
+            a, b = grenzen.get(d) or {}, grenzen.get(d + timedelta(days=1)) or {}
+            if "afname" not in a or "afname" not in b:
+                continue
+            dagtxt = d.isoformat()
+            with self.lock:
+                rij = self.db.kosten_dag(dagtxt) or {}
+                if rij.get("bron") == "tellers":
+                    continue
+                nieuw = {x: max(b[x] - a[x], 0.0) for x in a if x in b}
+                oud_afname = rij.get("afname_kwh") or 0.0
+                rij["afname_kwh"] = nieuw["afname"]
+                for x, veld in (("injectie", "injectie_kwh"), ("zon", "zon_kwh"), ("batt_laad", "batt_laad_kwh"),
+                                ("batt_ontlaad", "batt_ontlaad_kwh")):
+                    if x in nieuw:
+                        rij[veld] = nieuw[x]
+                if {"injectie", "zon"} <= set(nieuw):
+                    rij["verbruik_kwh"] = max(nieuw["afname"] - nieuw["injectie"] + nieuw["zon"]
+                                              - nieuw.get("batt_laad", 0.0) + nieuw.get("batt_ontlaad", 0.0), 0.0)
+                epex = prijzen.get(dagtxt)
+                if oud_afname > 0.5 and rij.get("afname_eur"):
+                    rij["afname_eur"] = rij["afname_eur"] * nieuw["afname"] / oud_afname  # verdeling over de dag behouden
+                elif epex is not None:
+                    rij["afname_eur"] = nieuw["afname"] * self.allin(epex)
+                if "injectie" in nieuw and epex is not None and not rij.get("injectie_eur"):
+                    rij["injectie_eur"] = nieuw["injectie"] * (self.injprijs(epex) or 0.0)
+                c = self.actief_contract(datetime(d.year, d.month, d.day, 12).timestamp())
+                if c:
+                    rij.setdefault("contract", c["naam"])
+                    rij.setdefault("vaste_eur", c.get("vaste_kost", 0.0) / 365)
+                rij["bron"] = "tellers (achteraf)"
+                self.db.kosten_opslaan(dagtxt, {k2: v for k2, v in rij.items() if k2 != "dag"})
+                aangevuld += 1
+        s["historiek_gedaan"] = True
+        self.settings_bestand.bewaren(s)
+        self.gebeurtenis(f"Geschiedenis aangevuld uit je meters: {aangevuld} dagen")
+
     def _kosten_bewaren(self):
         if self.kosten:
             self.db.kosten_opslaan(self.kosten["dag"], {k: (round(v, 5) if isinstance(v, (int, float)) else v)
@@ -2523,6 +2719,10 @@ class Regelaar:
             return
         dt = nu - self.kosten_t
         self.kosten_t = nu
+        try:
+            self._tellers_toepassen(nu, self.kosten)
+        except Exception as e:  # noqa: BLE001
+            log.info("Tellers: %s", e)
         if dt <= 0 or dt > 60 or not self.verbonden() or self.net_w is None:
             return
         h = dt / 3600 / 1000  # W·s -> kWh
@@ -2532,22 +2732,29 @@ class Regelaar:
         lp_net = min(lp, afname)
         batt_net = min(max(self.batt_w or 0.0, 0.0), max(afname - lp_net, 0.0)) if self.netladen_actief else 0.0
         k = self.kosten
-        k["afname_kwh"] += afname * h
-        k["injectie_kwh"] += injectie * h
+        t = self.tellers_actief()
+        if "afname" not in t:
+            k["afname_kwh"] += afname * h
+        if "injectie" not in t:
+            k["injectie_kwh"] += injectie * h
         k["auto_kwh"] += lp * h
         k["auto_net_kwh"] += lp_net * h
         k["auto_zon_kwh"] += (lp - lp_net) * h
         k["batterij_net_kwh"] += batt_net * h
         sv = self.stroomverdeling()
         if sv:
-            k["zon_kwh"] += sv["zon"] * h
-            k["verbruik_kwh"] += sv["verbruik"] * h
+            if "zon" not in t:
+                k["zon_kwh"] += sv["zon"] * h
+            if not {"afname", "injectie", "zon"} <= set(t):
+                k["verbruik_kwh"] += sv["verbruik"] * h
             k["zon_eigen_kwh"] += (sv["zon_naar"]["huis"] + sv["zon_naar"]["batterij"]) * h
             k["zon_huis_kwh"] += sv["van"]["zon"] * h
             k["batt_huis_kwh"] += sv["van"]["batterij"] * h
             k["net_huis_kwh"] += sv["van"]["net"] * h
-            k["batt_laad_kwh"] += max(self.batt_w or 0.0, 0.0) * h
-            k["batt_ontlaad_kwh"] += max(-(self.batt_w or 0.0), 0.0) * h
+            if "batt_laad" not in t:
+                k["batt_laad_kwh"] += max(self.batt_w or 0.0, 0.0) * h
+            if "batt_ontlaad" not in t:
+                k["batt_ontlaad_kwh"] += max(-(self.batt_w or 0.0), 0.0) * h
             if prijs is not None:
                 # zon rechtstreeks naar het huis (zonder auto: die telt bij 'slim laden') en batterij naar het huis
                 zon_huis = max(sv["van"]["zon"] - max(lp - lp_net, 0.0), 0.0)
@@ -2566,13 +2773,13 @@ class Regelaar:
         if self.co2_g is not None:
             k["co2_kg"] = k.get("co2_kg", 0.0) + afname * h * self.co2_g / 1000
         inj = self.injprijs_nu(nu)
-        if inj is not None:
+        if inj is not None and "injectie" not in t:
             k["injectie_eur"] += injectie * h * inj
             if self.verkopen_actief:
                 verkocht = min(max(-(self.batt_w or 0.0), 0.0), injectie)
                 k["verkocht_kwh"] += verkocht * h
                 k["verkocht_eur"] += verkocht * h * inj
-        if prijs is not None:
+        if prijs is not None and "afname" not in t:
             k["afname_eur"] += afname * h * prijs
             k["auto_net_eur"] += lp_net * h * prijs
             k["batterij_net_eur"] += batt_net * h * prijs
@@ -3296,6 +3503,8 @@ class Regelaar:
             self._bat_cache = None
             self.lp_laatst_geschreven = 0  # meteen toepassen
             self._wagens_cache = None
+            if "teller_afname" in nieuw and nieuw.get("teller_afname"):
+                threading.Thread(target=self.historiek_ophalen, daemon=True).start()
             self.contract_id = None
             self._contract_toepassen(time.time(), melden=False)
             c = self.actief_contract()
@@ -3938,6 +4147,10 @@ def maak_handler(regelaar):
                     return self._json(regelaar.herstellen(json.loads(self.rfile.read(lengte) or b"{}")))
                 except (ValueError, TypeError) as e:
                     return self._json({"fout": str(e)}, 400)
+            if pad == "/api/historiek":
+                regelaar.settings["historiek_gedaan"] = False
+                threading.Thread(target=regelaar.historiek_ophalen, daemon=True).start()
+                return self._json({"ok": True})
             if pad == "/api/noodrem":
                 return self._json(regelaar.noodrem_installeren())
             if pad == "/api/testmelding":
@@ -4080,6 +4293,7 @@ def main():
     except Exception as e:  # noqa: BLE001
         log.exception("Entiteiten zoeken mislukt – ik ga verder en probeer het later opnieuw: %s", e)
     regelaar.mqtt_starten(mqtt_zoeken(cfg))
+    threading.Thread(target=lambda: (time.sleep(20), regelaar.historiek_ophalen()), daemon=True).start()
     regelaar.logo_installeren()
     if not regelaar.settings.get("auto_zoeken_gedaan"):
         try:

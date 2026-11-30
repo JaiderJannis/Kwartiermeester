@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.2.0
+- Energietellers: verbruik, afname, teruglevering, zon en batterij komen uit de kWh-tellers van je meters (HomeWizard, Huawei). Klopt tot op de kWh, ook als de add-on even stillag.
+- Bij het koppelen worden de afgelopen dagen (standaard 30) uit de geschiedenis van Home Assistant aangevuld.
+
 ## 5.1.2
 - Opgelost: de add-on startte niet als een entiteit in Home Assistant een ongewone eenheid had.
 - Een fout bij het zoeken van entiteiten houdt het opstarten niet meer tegen.

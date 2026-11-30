@@ -589,6 +589,15 @@
         <div class="sub" id="net-bron" style="margin:-2px 0 10px">Laat je deze leeg, dan gebruikt Kwartiermeester de netmeter uit de add-on-configuratie.</div>
         <div class="f wide"><label>Zonnepanelen nu <span class="hint">sensor in W, bv. het ingangsvermogen van je omvormer</span></label><select data-k="entiteit_pv" data-dom="sensor-w"></select></div>
         <div class="f wide"><label>Gasmeter <span class="hint">totaalstand in m³, bv. van je HomeWizard P1-meter</span></label><select data-k="entiteit_gas" data-dom="sensor-gas"></select></div>
+        <h3>Energietellers</h3>
+        <div class="sub">Totaaltellers in kWh die altijd doorlopen. Daarmee klopt je verbruik tot op de kWh met je meter, ook als Kwartiermeester even stillag (update, herstart). Bij het koppelen haalt hij de afgelopen dagen ook uit de geschiedenis van Home Assistant.</div>
+        <div class="f wide"><label>Afname van het net <span class="hint">totaal kWh, bv. HomeWizard “Energie-import”</span></label><select data-k="teller_afname" data-dom="sensor-kwh"></select></div>
+        <div class="f wide"><label>Injectie naar het net <span class="hint">totaal kWh, bv. HomeWizard “Energie-export”</span></label><select data-k="teller_injectie" data-dom="sensor-kwh"></select></div>
+        <div class="f wide"><label>Zonnepanelen <span class="hint">totaal kWh, bv. Huawei “Totale opbrengst”</span></label><select data-k="teller_zon" data-dom="sensor-kwh"></select></div>
+        <div class="f wide"><label>Batterij geladen <span class="hint">totaal kWh – optioneel</span></label><select data-k="teller_batt_laad" data-dom="sensor-kwh"></select></div>
+        <div class="f wide"><label>Batterij ontladen <span class="hint">totaal kWh – optioneel</span></label><select data-k="teller_batt_ontlaad" data-dom="sensor-kwh"></select></div>
+        <div class="f"><label>Geschiedenis ophalen <span class="hint">aantal dagen terug</span></label><input type="number" data-k="historiek_dagen" step="1"></div>
+        <button type="button" class="btn2" id="historiek-knop">↺ Geschiedenis opnieuw ophalen</button> <span class="sub" id="historiek-res"></span>
         <h3>Controle van de netmeting</h3>
         <div class="switch"><label>Bevroren of afwijkende sensor herkennen <span class="hint">vergelijkt de afname/injectie-sensoren met de netmeter; klopt er iets niet, dan schakelt hij over</span></label><label class="toggle"><input type="checkbox" data-k="net_controle"><span></span></label></div>
         <div class="f"><label>Overschakelen bij verschil van <span class="hint">W, langer dan 90 s</span></label><input type="number" data-k="net_max_afwijking_w" step="100"></div>
@@ -1282,6 +1291,10 @@ function renderWg(herlaad) {
     if (!confirm(`${wgLijst[+b.dataset.wweg].naam} verwijderen?`)) return;
     wgLijst.splice(+b.dataset.wweg, 1); wgSel = 0; wgBewerkt = true; renderWg(false); }));
 }
+$("historiek-knop").addEventListener("click", async () => {
+  await fetch("api/historiek", {method: "POST"});
+  $("historiek-res").textContent = "Bezig – het resultaat verschijnt bij Gebeurtenissen en Verbruik.";
+});
 $("noodrem").addEventListener("click", async () => {
   const el = $("noodrem-res"); el.style.display = ""; el.textContent = "Installeren…";
   const r = await (await fetch("api/noodrem", {method: "POST"})).json();
