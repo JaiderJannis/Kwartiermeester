@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.0.0"
+VERSIE = "5.0.1"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))

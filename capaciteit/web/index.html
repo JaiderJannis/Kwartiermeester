@@ -561,6 +561,10 @@
         <div class="f"><label>Factor</label><input type="number" data-k="prijs_vermenigvuldiger" step="0.01"></div>
         <div class="f"><label>Opslag <span class="hint">€/kWh: leverancier + netkosten + heffingen</span></label><input type="number" data-k="prijs_opslag" step="0.005"></div>
         <div class="f"><label>Btw <span class="hint">%</span></label><input type="number" data-k="prijs_btw" step="1"></div>
+        <h3>Gas</h3>
+        <div class="f"><label>Gasprijs <span class="hint">€ per m³, alles inbegrepen (energie, netkosten, heffingen en btw)</span></label><input type="number" data-k="gas_prijs" step="0.01"></div>
+        <h3>Batterij</h3>
+        <div class="sub">De maximumprijs voor goedkoop netladen stel je in bij <a href="#" onclick="toonSec('batterij');return false">⚙️ → Batterij</a>.</div>
         <h3>Teruglevering (injectie)</h3>
         <div class="switch"><label>Dynamisch injectietarief <span class="hint">prijs = EPEX × factor − kost (zie je contract)</span></label><label class="toggle"><input type="checkbox" data-k="inj_actief"><span></span></label></div>
         <div id="inj-dyn">
@@ -585,7 +589,6 @@
         <div class="sub" id="net-bron" style="margin:-2px 0 10px">Laat je deze leeg, dan gebruikt Kwartiermeester de netmeter uit de add-on-configuratie.</div>
         <div class="f wide"><label>Zonnepanelen nu <span class="hint">sensor in W, bv. het ingangsvermogen van je omvormer</span></label><select data-k="entiteit_pv" data-dom="sensor-w"></select></div>
         <div class="f wide"><label>Gasmeter <span class="hint">totaalstand in m³, bv. van je HomeWizard P1-meter</span></label><select data-k="entiteit_gas" data-dom="sensor-gas"></select></div>
-        <div class="f"><label>Gasprijs <span class="hint">€ per m³, alles inbegrepen</span></label><input type="number" data-k="gas_prijs" step="0.01"></div>
         <h3>Controle van de netmeting</h3>
         <div class="switch"><label>Bevroren of afwijkende sensor herkennen <span class="hint">vergelijkt de afname/injectie-sensoren met de netmeter; klopt er iets niet, dan schakelt hij over</span></label><label class="toggle"><input type="checkbox" data-k="net_controle"><span></span></label></div>
         <div class="f"><label>Overschakelen bij verschil van <span class="hint">W, langer dan 90 s</span></label><input type="number" data-k="net_max_afwijking_w" step="100"></div>

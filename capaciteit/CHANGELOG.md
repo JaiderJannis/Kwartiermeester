@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.0.1
+- Gasprijs staat nu bij Instellingen → Prijzen.
+
 ## 5.0.0
 **Veiligheid**
 - Testmodus: Kwartiermeester stuurt niets, maar toont wat hij zou doen.
