@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.2.2
+- Energie op dit moment: een toestel dat zowel bij "Toestellen die je zelf start" als bij de grootverbruikers staat, verschijnt nog maar één keer.
+
 ## 5.2.1
 - Energie op dit moment: tot vier toestellen apart; de rest staat er met hun namen in plaats van "Andere toestellen".
 

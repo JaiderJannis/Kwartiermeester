@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.2.1"
+VERSIE = "5.2.2"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -1339,14 +1339,25 @@ class Regelaar:
             self.melding("auto", f"🌡️ {wagen['naam']} warmt voor", f"Klaar voor vertrek om {lokale_tijd(v[0])}.", wacht_s=1800)
 
     def _toestellen_nu(self):
-        """Verbruik nu van toestellen met een vermogenssensor (wasmachine, droogkast, boiler…)."""
-        uit = []
+        """Verbruik nu van toestellen met een vermogenssensor. Toestellen die je zelf start (wasmachine, droogkast…)
+        gaan voor: staat hetzelfde toestel ook bij de grootverbruikers (zelfde sensor of naam), dan telt het één keer."""
+        uit, gezien = [], set()
+        def sleutels(naam, sensor):
+            return {("n", naam.strip().lower())} | ({("s", sensor)} if sensor else set())
         for t in self.settings.get("taken") or []:
             if t["id"] in self.toestel_w:
+                k = sleutels(t["naam"], t.get("vermogen_sensor"))
+                if k & gezien:
+                    continue
+                gezien |= k
                 uit.append({"naam": t["naam"], "w": round(self.toestel_w[t["id"]]), "soort": "taak"})
         for v in self.settings.get("verbruikers") or []:
             toestand = self.vb_toestand.get(v["id"], {})
             if v.get("vermogen_sensor") and toestand.get("w") is not None:
+                k = sleutels(v["naam"], v.get("vermogen_sensor"))
+                if k & gezien:
+                    continue
+                gezien |= k
                 uit.append({"naam": v["naam"], "w": round(max(toestand["w"], 0)), "soort": "verbruiker"})
         return uit
 
