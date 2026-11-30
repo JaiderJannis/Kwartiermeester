@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.1.1"
+VERSIE = "5.1.2"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -946,7 +946,9 @@ class Regelaar:
             if dom in opties:
                 attr = per_id[i].get("attributes") or {}
                 naam = attr.get("friendly_name") or i
-                eenheid = attr.get("unit_of_measurement") or ""
+                naam = naam if isinstance(naam, str) else i
+                eenheid = attr.get("unit_of_measurement")
+                eenheid = eenheid if isinstance(eenheid, str) else ""  # sommige integraties zetten hier iets vreemds
                 if dom == "sensor" and eenheid not in ("W", "kW", "%", "kWh", "Wh", "m³", "m3", "km", "mi") and "/kwh" not in eenheid.lower() \
                         and "/mwh" not in eenheid.lower() and not re.search(
                         r"(_status|_state|_toestand|_plug|_connector|_cable|_kabel)$", i):
@@ -3118,7 +3120,10 @@ class Regelaar:
     def stap(self):
         nu = time.time()
         with self.lock:
-            self.detecteren()
+            try:
+                self.detecteren()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Entiteiten zoeken mislukt: %s", e)
             try:
                 self._meten()
             except urllib.error.URLError as e:
@@ -4070,11 +4075,17 @@ def main():
     regelaar.lan_ip = lan_ip_zoeken(cfg)
     regelaar.host_poort = host_poort_zoeken(cfg)
     regelaar.addon_slug = addon_slug_zoeken(cfg)
-    regelaar.detecteren(forceer=True)
+    try:
+        regelaar.detecteren(forceer=True)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Entiteiten zoeken mislukt – ik ga verder en probeer het later opnieuw: %s", e)
     regelaar.mqtt_starten(mqtt_zoeken(cfg))
     regelaar.logo_installeren()
     if not regelaar.settings.get("auto_zoeken_gedaan"):
-        regelaar.automatisch_zoeken()  # eerste start: lege velden invullen
+        try:
+            regelaar.automatisch_zoeken()  # eerste start: lege velden invullen
+        except Exception as e:  # noqa: BLE001
+            log.warning("Automatisch zoeken mislukt: %s", e)
         regelaar.settings["auto_zoeken_gedaan"] = True
         regelaar.settings_bestand.bewaren(regelaar.settings)
 

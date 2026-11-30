@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.1.2
+- Opgelost: de add-on startte niet als een entiteit in Home Assistant een ongewone eenheid had.
+- Een fout bij het zoeken van entiteiten houdt het opstarten niet meer tegen.
+
 ## 5.1.1
 - Instellingen passen weer netjes op de gsm (de Prijzen-pagina was te breed).
 
