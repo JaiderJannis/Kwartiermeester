@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.1.1
+- Instellingen passen weer netjes op de gsm (de Prijzen-pagina was te breed).
+
 ## 5.1.0
 - Energiecontracten: per contract leverancier, start- en einddatum, prijsformule, vaste vergoeding, injectie en gasprijs.
 - Overstappen: voeg het nieuwe contract toe met de startdatum; vanaf die dag rekent Kwartiermeester met de nieuwe prijzen. Alle gegevens blijven bewaard.
