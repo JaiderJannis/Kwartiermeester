@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.3.1
+- Planning onder de prijsgrafiek: duidelijkere namen ("Batterij laadt van net", "Batterij voor dure uren") en leesbare labels boven de balkjes.
+
 ## 5.3.0
 - "Alleen meten": toestellen (bv. een Shelly-stekker) die je in het stroomschema en bij Verbruikers wil zien, zonder sturen of meldingen.
 

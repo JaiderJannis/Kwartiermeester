@@ -111,12 +111,13 @@
   .rijen { display: none; }
   #rijen { position: relative; margin-top: 2px; }
   #rijen .rijen { display: block; position: absolute; left: 0; top: 0; pointer-events: none; }
-  .rij-naam { height: 26px; line-height: 26px; font-size: 11px; font-weight: 700; color: var(--ink); width: 0; white-space: nowrap; padding-left: 52px;
-              text-shadow: 0 0 3px var(--card), 0 0 3px var(--card); }
+  .rij-naam { height: 18px; line-height: 18px; margin: 4px 0 4px 48px; padding: 0 6px; border-radius: 5px; width: max-content;
+              font-size: 11px; font-weight: 700; color: var(--ink); white-space: nowrap;
+              background: color-mix(in srgb, var(--card) 88%, transparent); }
   .bereik { display: none; }
   @media (max-width: 640px) {
     .bereik { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 8px; }
-    .rij-naam { padding-left: 40px; }
+    .rij-naam { margin-left: 36px; }
     .card h2 .legend { display: none; }
     .card { padding: 14px 12px; }
     main { padding: 12px 10px; }
@@ -1560,8 +1561,8 @@ function dagMinMax(reeks) {
 
 function rijen(reeks, g, bw) {
   const ins = S.instellingen, nu = Date.now() / 1000, lijst = [];
-  if (ins.bat_netladen) lijst.push({ic: "🔋", naam: "Batterij", kleur: "var(--bat)", test: r => r.bat});
-  if (ins.bat_sparen && reeks.some(r => r.dure)) lijst.push({ic: "🔋", naam: "Batterij levert", kleur: "#b9a6ee", test: r => r.dure});
+  if (ins.bat_netladen) lijst.push({ic: "🔋", naam: "Batterij laadt van net", kleur: "var(--bat)", test: r => r.bat});
+  if (ins.bat_sparen && reeks.some(r => r.dure)) lijst.push({ic: "🔋", naam: "Batterij voor dure uren", kleur: "#b9a6ee", test: r => r.dure});
   if (ins.lp_modus === "slim") lijst.push({ic: "🚗", naam: "Auto", kleur: "var(--sun)", test: r => r.plan, kleur2: "var(--cheap)", test2: r => !r.plan && r.prijs <= ins.lp_prijsgrens});
   else if (ins.lp_modus === "snel") lijst.push({ic: "🚗", naam: "Auto (snel, nu)", kleur: "rgba(224,161,0,.35)", test: r => r.ts + 900 > nu && r.ts < nu + 3600});
   (ins.verbruikers || []).filter(v => v.actief && v.schakelaar && (v.modus === "goedkoop" || v.modus === "zon_goedkoop"))
