@@ -877,14 +877,15 @@ function tekenStroom(s) {
     /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
   // Rechts: waar de stroom naartoe gaat
   let toestellen = (sv.toestellen || []).slice().sort((a, b) => b.w - a.w);
-  if (toestellen.length > 3) {
-    const rest = toestellen.slice(2);
-    toestellen = [...toestellen.slice(0, 2), {naam: "Andere toestellen", w: rest.reduce((t, x) => t + x.w, 0), ic: "🔌"}];
+  if (toestellen.length > 4) {  // de vier grootste apart, de rest samen – met hun namen erbij
+    const rest = toestellen.slice(3);
+    const namen = rest.map(x => x.naam).join(", ");
+    toestellen = [...toestellen.slice(0, 3), {naam: namen.length > 22 ? `${rest.length} andere: ${namen.slice(0, 18)}…` : namen, w: rest.reduce((t, x) => t + x.w, 0), ic: "🔌", alle: namen}];
   }
   const somToestellen = toestellen.reduce((t, x) => t + x.w, 0);
   const verbruikers = [
     {ic: "🚗", naam: "Auto", w: sv.auto, kleur: "var(--sun)", leeg: "laadt niet"},
-    ...toestellen.map(t => ({ic: t.ic || ICOON(t.naam), naam: t.naam, w: t.w, kleur: "var(--taak)", leeg: "uit"})),
+    ...toestellen.map(t => ({ic: t.ic || ICOON(t.naam), naam: t.naam, alle: t.alle, w: t.w, kleur: "var(--taak)", leeg: "uit"})),
     {ic: "💡", naam: toestellen.length ? "Rest van huis" : "Huis", w: Math.max(sv.huis - somToestellen, 0), kleur: "var(--accent)", leeg: "–"},
   ];
   const bronnen = [
@@ -925,7 +926,7 @@ function tekenStroom(s) {
     const actief = k.in || k.uit, tx = kant === "l" ? k.x - R - 9 : k.x + R + 9, anker = kant === "l" ? "end" : "start";
     return `<circle cx="${k.x}" cy="${k.y}" r="${R}" fill="var(--card)" stroke="${actief ? k.kleur : "var(--line)"}" stroke-width="2.5"/>
       <text x="${k.x}" y="${k.y + 6}" text-anchor="middle" style="font-size:17px">${k.ic}</text>
-      <text x="${tx}" y="${k.y - 3}" text-anchor="${anker}" style="font-size:11px;fill:var(--muted)">${esc(k.naam)}</text>
+      <text x="${tx}" y="${k.y - 3}" text-anchor="${anker}" style="font-size:11px;fill:var(--muted)">${esc(k.naam)}${k.alle ? `<title>${esc(k.alle)}</title>` : ""}</text>
       <text x="${tx}" y="${k.y + 12}" text-anchor="${anker}" style="font-size:12.5px;font-weight:700;fill:${actief ? "var(--ink)" : "var(--muted)"}">${k.tekst}</text>`;
   };
   let out = bronnen.map(k => lijn(k, "l")).join("") + verbruikers.map(k => lijn(k, "r")).join("");

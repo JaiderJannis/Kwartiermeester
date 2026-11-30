@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.2.1
+- Energie op dit moment: tot vier toestellen apart; de rest staat er met hun namen in plaats van "Andere toestellen".
+
 ## 5.2.0
 - Energietellers: verbruik, afname, teruglevering, zon en batterij komen uit de kWh-tellers van je meters (HomeWizard, Huawei). Klopt tot op de kWh, ook als de add-on even stillag.
 - Bij het koppelen worden de afgelopen dagen (standaard 30) uit de geschiedenis van Home Assistant aangevuld.
