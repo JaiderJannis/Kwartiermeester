@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.2.2"
+VERSIE = "5.3.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -173,6 +173,8 @@ DEFAULT_SETTINGS = {
     "toegang_pin": "",
     # Toestellen die je zelf start (wasmachine, droogkast…): goedkoopste starttijd + melding
     "taken": [],
+    # Alleen meten: toestellen die je in het overzicht wil zien (bv. een Shelly-stekker), zonder sturen of meldingen
+    "meetpunten": [],
     # Zon en gas
     "entiteit_pv": "",
     "entiteit_net_afname": "",     # bv. Niko Home Control: power_from_grid (W, altijd ≥ 0)
@@ -737,6 +739,7 @@ class Regelaar:
         self._maandpiek_cache = (0.0, None, 0)
         self._huis_cache = (0.0, None)
         self.toestel_w = {}
+        self.meet_w = {}
         self.zon_vandaag_rest = None
         self.zon_morgen = None
 
@@ -1117,6 +1120,11 @@ class Regelaar:
                 w = self._getal_of_none(t["vermogen_sensor"])
                 if w is not None:
                     self.toestel_w[t["id"]] = max(w, 0.0)
+        self.meet_w = {}
+        for m in s.get("meetpunten") or []:
+            w = self._getal_of_none(m.get("sensor"))
+            if w is not None:
+                self.meet_w[m["id"]] = max(w, 0.0)
         self._voertuig_herkennen()
         wagen = self.voertuig()
         self.auto_soc = self._getal_of_none(wagen.get("soc_entiteit")) if wagen else None
@@ -1351,6 +1359,13 @@ class Regelaar:
                     continue
                 gezien |= k
                 uit.append({"naam": t["naam"], "w": round(self.toestel_w[t["id"]]), "soort": "taak"})
+        for m in self.settings.get("meetpunten") or []:
+            if m["id"] in getattr(self, "meet_w", {}):
+                k = sleutels(m["naam"], m.get("sensor"))
+                if k & gezien:
+                    continue
+                gezien |= k
+                uit.append({"naam": m["naam"], "w": round(self.meet_w[m["id"]]), "soort": "meten"})
         for v in self.settings.get("verbruikers") or []:
             toestand = self.vb_toestand.get(v["id"], {})
             if v.get("vermogen_sensor") and toestand.get("w") is not None:
@@ -3466,7 +3481,8 @@ class Regelaar:
                         s[sleutel] = waarde
                     continue
                 if isinstance(std, list):
-                    s[sleutel] = (self._contracten_normaliseren(waarde) if sleutel == "contracten"
+                    s[sleutel] = (self._meetpunten_normaliseren(waarde) if sleutel == "meetpunten"
+                                  else self._contracten_normaliseren(waarde) if sleutel == "contracten"
                                   else self._voertuigen_normaliseren(waarde) if sleutel == "voertuigen"
                                   else self._taken_normaliseren(waarde) if sleutel == "taken"
                                   else self._verbruikers_normaliseren(waarde))
@@ -3546,6 +3562,16 @@ class Regelaar:
                     pass
             uit.append(n)
         return uit[:8]
+
+    @staticmethod
+    def _meetpunten_normaliseren(lijst):
+        uit = []
+        for i, v in enumerate(lijst if isinstance(lijst, list) else []):
+            if not isinstance(v, dict):
+                continue
+            uit.append({"id": str(v.get("id") or f"meet{int(time.time() * 1000)}{i}"),
+                        "naam": str(v.get("naam") or "Stopcontact")[:30], "sensor": str(v.get("sensor") or "")})
+        return uit[:12]
 
     @staticmethod
     def _contracten_normaliseren(lijst):
@@ -3745,6 +3771,8 @@ class Regelaar:
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
+                "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]])}
+                               for m in self.settings.get("meetpunten") or []],
                 "verkopen_actief": self.verkopen_actief,
                 "maanden_gemeten": len(reeks),
                 "controle": self.controle(),

@@ -445,6 +445,10 @@
         <button type="button" class="btn2" data-inst="verbruikers" style="margin-top:12px">⚙️ Toestellen instellen</button>
       </div>
     </div>
+    <div class="card" style="margin-top:14px" id="mp-kaart">
+      <h2>📊 Alleen meten</h2>
+      <div id="mp-overzicht"></div>
+    </div>
   </section>
 
   <!-- ===================== KOSTEN ===================== -->
@@ -702,6 +706,15 @@
         <button type="button" class="btn" id="tk-opslaan">Opslaan</button>
       </div>
       </div>
+      <div class="card" style="margin-top:14px">
+        <h2>📊 Alleen meten <span class="saved" id="mp-saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Toestellen die je alleen wil zien in "Energie op dit moment", bv. een Shelly-stekker achter een stopcontact. Kwartiermeester stuurt ze niet en stuurt er geen meldingen over.</div>
+        <div id="mp-lijst"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn2" id="mp-nieuw">+ Meetpunt toevoegen</button>
+          <button type="button" class="btn" id="mp-opslaan">Opslaan</button>
+        </div>
+      </div>
       </div>
       <div class="inst-sec" data-sec="negatief" hidden>
       <div class="card">
@@ -846,8 +859,8 @@ function toonTab(t) {
   try { localStorage.setItem("km-tab", t); } catch {}
   if (t === "kosten") kosten();
   if (t === "overzicht" || t === "instellingen") grafieken();
-  if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); toonSec(inSec); }
-  if (t === "verbruikers" && S) verbruikersOverzicht(S);
+  if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }
+  if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
   if (t === "kosten") grafieken();
   window.scrollTo({top: 0});
@@ -1193,7 +1206,7 @@ function render(s) {
   if (tab === "instellingen" && !wgBewerkt && JSON.stringify(ins.voertuigen || []) !== JSON.stringify(wgLijst)) renderWg(true);
   if (tab === "instellingen" && !tkBewerkt) renderTk(true);
   if (tab === "laadpaal") { tekenWagens(s); laadSessies(false); }
-  if (tab === "verbruikers") verbruikersOverzicht(s);
+  if (tab === "verbruikers") { verbruikersOverzicht(s); meetpuntenOverzicht(s); }
   if (tab === "instellingen") {
     const opgeslagen = JSON.stringify(ins.verbruikers || []);
     if (!vbBewerkt && opgeslagen !== JSON.stringify(vbLijst)) renderVb(true); else vbStatusBijwerken();
@@ -1860,6 +1873,32 @@ function verbruikersOverzicht(s) {
       <div><b>${esc(t.naam)}</b><div class="sub">${!t.actief ? "uitgeschakeld" : p ? `Best starten: <b>${dagTijd(p.start)}</b> · klaar ${tijd(p.einde)}` + (p.besparing > 0.005 ? ` · ± € ${nl(p.besparing, 2)} goedkoper` : "") : "Geen goed moment in de bekende prijzen"}</div></div>
       <span class="st ${draait ? "ok-t" : ""}">${draait ? `Draait<div class="sub">${fmtW(nuW[t.naam])} W</div>` : nuW[t.naam] != null ? "Uit" : ""}</span>
     </div>`; }).join("") : `<div class="sub">Nog geen toestellen, bv. je wasmachine en droogkast.</div>`;
+}
+
+// ---------- alleen meten ----------
+let mpLijst = [], mpBewerkt = false;
+function renderMp(herlaad) {
+  if (!S) return;
+  if (herlaad && !mpBewerkt) mpLijst = JSON.parse(JSON.stringify(S.instellingen.meetpunten || []));
+  const sensoren = filterDom("sensor-w");
+  $("mp-lijst").innerHTML = mpLijst.length ? mpLijst.map((m, i) => `<div class="vb">
+      <div class="vb-kop"><input class="vb-naam" data-m="${i}" data-v="naam" value="${esc(m.naam)}" aria-label="Naam"></div>
+      <div class="f wide"><label>Vermogensensor <span class="hint">in W, bv. van je Shelly</span></label><select data-m="${i}" data-v="sensor">${opties(sensoren, m.sensor)}</select></div>
+      <button type="button" class="btn-weg" data-mweg="${i}">Verwijderen</button></div>`).join("")
+    : `<div class="sub" style="padding:10px 0">Nog geen meetpunten.</div>`;
+  $("mp-lijst").querySelectorAll("[data-m]").forEach(el => el.addEventListener("change", () => { mpLijst[+el.dataset.m][el.dataset.v] = el.value; mpBewerkt = true; }));
+  $("mp-lijst").querySelectorAll("[data-mweg]").forEach(b => b.addEventListener("click", () => { mpLijst.splice(+b.dataset.mweg, 1); mpBewerkt = true; renderMp(false); }));
+}
+$("mp-nieuw").addEventListener("click", () => {
+  const shelly = filterDom("sensor-w").find(e => /shelly|stekker|plug|stopcontact/i.test(e.id + e.naam) && !mpLijst.some(m => m.sensor === e.id));
+  mpLijst.push({naam: "Stopcontact", sensor: shelly ? shelly.id : ""}); mpBewerkt = true; renderMp(false);
+});
+$("mp-opslaan").addEventListener("click", async () => { if (await post({meetpunten: mpLijst}, $("mp-opslaan"))) { mpBewerkt = false; renderMp(true); } });
+function meetpuntenOverzicht(s) {
+  const mp = s.meetpunten || [];
+  $("mp-kaart").style.display = mp.length ? "" : "none";
+  $("mp-overzicht").innerHTML = mp.map(m => `<div class="vb-rij"><span class="ic">🔌</span><div><b>${esc(m.naam)}</b><div class="sub">${esc(m.sensor)}</div></div>
+    <span class="st ${m.w > 5 ? "ok-t" : ""}">${m.w == null ? '<span class="bad-t">?</span>' : fmtW(m.w) + " W"}</span></div>`).join("");
 }
 
 // ---------- energiecontracten ----------

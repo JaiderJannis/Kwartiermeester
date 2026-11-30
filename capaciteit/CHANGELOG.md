@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.3.0
+- "Alleen meten": toestellen (bv. een Shelly-stekker) die je in het stroomschema en bij Verbruikers wil zien, zonder sturen of meldingen.
+
 ## 5.2.2
 - Energie op dit moment: een toestel dat zowel bij "Toestellen die je zelf start" als bij de grootverbruikers staat, verschijnt nog maar één keer.
 
