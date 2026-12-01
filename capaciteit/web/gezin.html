@@ -97,7 +97,7 @@ async function laad() {
   $("titel").textContent = g.titel;
   $("uitleg").textContent = g.uitleg + (g.prijs != null ? ` Nu € ${nl(g.prijs, 2)} per kWh.` : "");
   $("ruimte").textContent = g.ruimte_w != null
-    ? (g.ruimte_w >= 1000 ? `Je kunt nu nog ongeveer ${nl(g.ruimte_w / 1000, 1)} kW extra aanzetten.` : "Er kan nu weinig extra bij: wacht met grote toestellen.")
+    ? (g.ruimte_w >= 1000 ? `Je kunt nu nog ongeveer ${nl(Math.round(g.ruimte_w / 100) * 100)} W extra aanzetten.` : "Er kan nu weinig extra bij: wacht met grote toestellen.")
     : "";
   if (g.beste) {
     $("beste").innerHTML = g.beste.nu ? `Nu, tot ${uur(g.beste.tot)} <small>€ ${nl(g.beste.prijs, 2)}/kWh</small>`
@@ -112,7 +112,7 @@ async function laad() {
     }).join("");
     $("uren").innerHTML = u.map((x, i) => `<span>${i % 3 === 0 ? new Date(x.t * 1000).getHours() + "u" : ""}</span>`).join("");
   }
-  $("t-zon").textContent = g.zon_w != null ? nl(g.zon_w / 1000, 1) + " kW" : "–";
+  $("t-zon").textContent = g.zon_w != null ? nl(Math.round(g.zon_w)) + " W" : "–";
   $("t-bat").textContent = g.batterij != null ? g.batterij + " %" : "–";
   if (g.auto) { $("t-auto").textContent = g.auto.soc != null ? g.auto.soc + " %" : "–"; $("t-auto-l").textContent = (g.auto.naam || "auto") + (g.auto.laadt ? " · laadt" : ""); }
   $("voet").textContent = (g.vakantie ? "🏝️ Vakantiemodus staat aan. " : "") + "Bijgewerkt om " + uur(g.ts) + ".";

@@ -335,7 +335,7 @@
       </div>
       <div class="card">
         <div class="label">Hoogste kwartier deze maand</div>
-        <div class="big" id="maandpiek">–<small>kW</small></div>
+        <div class="big" id="maandpiek">–<small>W</small></div>
         <div class="sub" id="maandpiek-sub">&nbsp;</div>
         <div class="sub" id="cap-kost"></div>
         <div style="margin-top:12px">
@@ -372,7 +372,7 @@
       <div id="planning" class="planning">–</div>
     </div>
     <div class="card" style="margin-top:14px">
-      <h2>Kwartierwaarden van de laatste 24 uur <span class="legend">in kW, stippellijn is je doel</span></h2>
+      <h2>Kwartierwaarden van de laatste 24 uur <span class="legend">in W, stippellijn is je doel</span></h2>
       <svg id="chart-q" class="chart" viewBox="0 0 1000 210"></svg>
     </div>
   </section>
@@ -518,7 +518,7 @@
       <div class="sub" id="piekuren-tekst"></div>
     </div>
     <div class="card" style="margin-top:14px">
-      <h2>📈 Maandpieken <span class="legend">in kW, stippellijn is je doel</span></h2>
+      <h2>📈 Maandpieken <span class="legend">in W, stippellijn is je doel</span></h2>
       <svg id="chart-m" class="chart" viewBox="0 0 600 210"></svg>
     </div>
     <div class="card" style="margin-top:14px">
@@ -925,7 +925,7 @@
 const $ = id => document.getElementById(id);
 const nl = (v, d = 0) => v == null ? "–" : Number(v).toLocaleString("nl-BE", {minimumFractionDigits: d, maximumFractionDigits: d});
 const fmtW = w => nl(w == null ? null : Math.round(w));
-const fmtKW = w => w == null ? "–" : nl(w / 1000, 2);
+const fmtKW = w => fmtW(w);  // alles in W (vroeger kW)
 const euro = (p, d = 3) => p == null ? "–" : "€ " + nl(p, d);
 const tijd = ts => new Date(ts * 1000).toLocaleTimeString("nl-BE", {hour: "2-digit", minute: "2-digit"});
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -989,7 +989,7 @@ document.querySelectorAll("[data-ga]").forEach(c => c.addEventListener("click", 
 function tekenStroom(s) {
   const sv = s.stroom, svg = $("stroom-svg");
   if (!sv) { svg.setAttribute("viewBox", "0 0 420 270"); svg.innerHTML = `<text x="210" y="135" text-anchor="middle" style="fill:var(--muted);font-size:13px">Nog geen metingen</text>`; return; }
-  const kw = w => (Math.abs(w) >= 1000 ? nl(Math.abs(w) / 1000, 1) + " kW" : fmtW(Math.abs(w)) + " W");
+  const kw = w => fmtW(Math.abs(w)) + " W";
   const ICOON = n => /was/i.test(n) ? "🧺" : /droog|dryer/i.test(n) ? "🌀" : /vaat|afwas/i.test(n) ? "🍽️" : /boiler|water/i.test(n) ? "🚿" :
     /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
   // Rechts: waar de stroom naartoe gaat
@@ -1053,10 +1053,15 @@ function tekenStroom(s) {
     <text x="${hub.x}" y="${hub.y + 17}" text-anchor="middle" style="font-size:11.5px;font-weight:700;fill:var(--ink)">${kw(sv.verbruik)}</text>`;
   svg.innerHTML = out;
   const van = sv.van, tot = Math.max(van.zon + van.batterij + van.net, 1);
+  const netNaarBatt = Math.min(Math.max((sv.net || 0) - (van.net || 0), 0), Math.max(sv.batterij || 0, 0));
   const delen = [["zon", "Zon", "#e0a100"], ["batterij", "Batterij", "var(--bat)"], ["net", "Net", "var(--bar)"]];
   $("verdeel").innerHTML = delen.map(([k, , kl]) => van[k] > 0 ? `<span style="width:${van[k] / tot * 100}%;background:${kl}"></span>` : "").join("");
   $("verdeel-tekst").innerHTML = delen.map(([k, n, kl]) => `<div class="row"><span><i class="bol" style="background:${kl}"></i>${n}</span><b>${Math.round(van[k] / tot * 100)} % · ${kw(van[k])}</b></div>`).join("") +
     `<div class="row"><span>Totaal verbruik (huis + auto)</span><b>${kw(sv.verbruik)}</b></div>` +
+    // Laadt de batterij van het net, dan haal je meer van het net dan je huis verbruikt: toon dat apart,
+    // anders lijkt "Net 400 W" niet te kloppen met de 3.400 W links.
+    (netNaarBatt > 30 ? `<div class="row"><span><i class="bol" style="background:var(--bat)"></i>Batterij laden van het net</span><b>${kw(netNaarBatt)}</b></div>` +
+      `<div class="row"><span><b>Totaal van het net</b></span><b>${kw(sv.net)}</b></div>` : "") +
     (sv.zon_naar.net > 30 ? `<div class="sub" style="margin-top:6px">Je levert nu ${kw(sv.zon_naar.net)} terug aan het net.</div>` : "") +
     (!sv.pv_bekend ? `<div class="sub" style="margin-top:6px">Koppel je zonnepanelen bij <b>Instellingen → Meters</b> om de zon mee te tellen.</div>` : "");
 }
@@ -1209,7 +1214,7 @@ function render(s) {
   const max = Math.max(doel * 1.6, s.prognose_w * 1.05);
   $("meter-fill").style.width = Math.min(100, s.prognose_w / max * 100) + "%"; $("meter-fill").style.background = kleur;
   $("meter-goal").style.left = (doel / max * 100) + "%";
-  $("scale-doel").textContent = fmtKW(doel) + " kW"; $("scale-max").textContent = fmtKW(max) + " kW";
+  $("scale-doel").textContent = fmtKW(doel) + " W"; $("scale-max").textContent = fmtKW(max) + " W";
   $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
   tekenKlok(s, kleur);
   tekenStroom(s);
@@ -1220,12 +1225,12 @@ function render(s) {
   const rest = Math.max(0, 900 - s.verstreken_s);
   $("kwartier-tijd").textContent = `Kwartier ${tijd(s.kwartier_start)}–${tijd(s.kwartier_start + 900)} · nog ${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}`;
   const mp = s.maandpiek;
-  $("maandpiek").innerHTML = (mp ? fmtKW(mp.piek_w) : "–") + "<small>kW</small>";
+  $("maandpiek").innerHTML = (mp ? fmtKW(mp.piek_w) : "–") + "<small>W</small>";
   $("maandpiek").style.color = mp && mp.piek_w > doel ? "var(--bad)" : "";
   $("cap-kost").innerHTML = s.cap_kost_maand != null ? `Capaciteitstarief nu ± <b>${euro(s.cap_kost_maand, 2)}</b>/maand` +
     (s.cap_kost_doel != null && s.cap_kost_doel < s.cap_kost_maand - 0.05 ? ` · bij je doel ${euro(s.cap_kost_doel, 2)}` : "") : "";
   $("maandpiek-sub").textContent = mp ? (mp.lopend ? "lopend kwartier" : "op " + new Date(mp.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) : "nog geen metingen deze maand";
-  $("gem12").textContent = s.gemiddelde_12m_w ? fmtKW(s.gemiddelde_12m_w) + " kW" + (s.maanden_gemeten < 12 ? ` (${s.maanden_gemeten} mnd)` : "") : "–";
+  $("gem12").textContent = s.gemiddelde_12m_w ? fmtKW(s.gemiddelde_12m_w) + " W" + (s.maanden_gemeten < 12 ? ` (${s.maanden_gemeten} mnd)` : "") : "–";
   $("afname").textContent = s.net_w == null ? "–" : s.net_w < 0 ? `injectie ${fmtW(-s.net_w)} W` : fmtW(s.afname_w) + " W";
   $("budget").textContent = fmtW(s.budget_w) + " W";
 
@@ -1576,7 +1581,7 @@ function maatSvg(svg, H) {
 const smal = () => window.innerWidth < 640;
 function assen(svg, maxV, minV, stap, fmt) {
   const W = maatSvg(svg, 210), H = 210;
-  const g = {W, H, pl: smal() ? 36 : 46, pr: 8, pt: 10, pb: 24}; g.iw = W - g.pl - g.pr; g.ih = H - g.pt - g.pb;
+  const g = {W, H, pl: smal() ? 42 : 52, pr: 8, pt: 10, pb: 24};  // ruimte voor labels als "10.000" (W) g.iw = W - g.pl - g.pr; g.ih = H - g.pt - g.pb;
   g.y = v => g.pt + g.ih - (v - minV) / (maxV - minV) * g.ih;
   let out = "";
   for (let v = Math.ceil(minV / stap) * stap; v <= maxV + 1e-9; v += stap)
@@ -1585,11 +1590,11 @@ function assen(svg, maxV, minV, stap, fmt) {
 }
 function svgBars(svg, items, doel) {
   const maxV = Math.max(doel * 1.3, ...items.map(i => i.v), 1000);
-  const [g, as] = assen(svg, maxV, 0, maxV > 8000 ? 2000 : 1000, v => v / 1000);
+  const [g, as] = assen(svg, maxV, 0, maxV > 8000 ? 2000 : 1000, v => fmtW(v));
   let out = as; const bw = g.iw / Math.max(items.length, 1);
   items.forEach((it, i) => {
     const kleur = it.v > doel ? "var(--bad)" : it.v > doel * 0.9 ? "var(--warn)" : "var(--bar)";
-    out += `<rect class="st" style="--i:${i}" x="${g.pl + i * bw + bw * .12}" y="${g.y(it.v)}" width="${bw * .76}" height="${Math.max(g.y(0) - g.y(it.v), 0)}" rx="${Math.min(3, bw * .2)}" fill="${kleur}"><title>${it.titel}: ${fmtKW(it.v)} kW</title></rect>`;
+    out += `<rect class="st" style="--i:${i}" x="${g.pl + i * bw + bw * .12}" y="${g.y(it.v)}" width="${bw * .76}" height="${Math.max(g.y(0) - g.y(it.v), 0)}" rx="${Math.min(3, bw * .2)}" fill="${kleur}"><title>${it.titel}: ${fmtKW(it.v)} W</title></rect>`;
     if (it.label) out += `<text x="${g.pl + i * bw + bw / 2}" y="${g.H - 6}" text-anchor="middle">${it.label}</text>`;
   });
   out += `<line x1="${g.pl}" x2="${g.W - g.pr}" y1="${g.y(doel)}" y2="${g.y(doel)}" stroke="var(--bad)" stroke-dasharray="5 4"/>`;
@@ -1766,7 +1771,7 @@ async function grafieken() {
   if (tab === "kosten") {
     try {
       const pu = await (await fetch("api/piekuren")).json();
-      svgBars($("chart-u"), pu.uren.map(u => ({v: u.max_w, titel: `${u.uur}–${u.uur + 1} u: hoogste ${fmtKW(u.max_w)} kW, gemiddeld ${fmtKW(u.gem_w)} kW, ${u.boven_90}× boven 90 % van je doel`, label: u.uur % (smal() ? 6 : 3) === 0 ? u.uur + " u" : ""})), pu.doel_w);
+      svgBars($("chart-u"), pu.uren.map(u => ({v: u.max_w, titel: `${u.uur}–${u.uur + 1} u: hoogste ${fmtKW(u.max_w)} W, gemiddeld ${fmtKW(u.gem_w)} W, ${u.boven_90}× boven 90 % van je doel`, label: u.uur % (smal() ? 6 : 3) === 0 ? u.uur + " u" : ""})), pu.doel_w);
       const erg = [...pu.uren].sort((a, b) => b.boven_90 - a.boven_90).filter(u => u.boven_90 > 0).slice(0, 3);
       $("piekuren-tekst").innerHTML = erg.length ? "Kwartieren dicht bij je doel vallen vooral tussen " + erg.map(u => `<b>${u.uur}–${u.uur + 1} u</b> (${u.boven_90}×)`).join(", ") + "." : "Nog geen kwartieren dicht bij je doel – mooi zo.";
     } catch {}
@@ -1856,7 +1861,7 @@ async function kosten() {
   svg.innerHTML = out; groei(svg);
   // Tabel per maand
   const rijen = [...k.maanden].reverse().map(m => { const [j, mm] = m.maand.split("-");
-    return `<tr><td>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}${(m.contracten || []).length ? `<div class="sub">${esc(m.contracten.join(" → "))}</div>` : ""}</td><td>${m.piek_w ? fmtKW(m.piek_w) + " kW" : "–"}</td><td>${nl(m.afname_kwh, 0)} kWh</td><td><b>${euro(m.afname_eur, 2)}</b></td><td>${nl(m.injectie_kwh, 0)} kWh</td><td>${nl(m.auto_kwh, 0)} kWh · ${euro(m.auto_net_eur, 2)}</td><td class="ok-t">${euro(m.besparing_eur, 2)}</td><td>${m.cap_eur != null ? euro(m.cap_eur, 2) : "–"}</td><td>${m.vast_eur != null ? `${euro(m.vast_eur, 2)}` : "–"}</td><td>${nl(m.batterij_net_kwh, 0)} kWh · ${euro(m.batterij_net_eur, 2)}</td></tr>`; }).join("");
+    return `<tr><td>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}${(m.contracten || []).length ? `<div class="sub">${esc(m.contracten.join(" → "))}</div>` : ""}</td><td>${m.piek_w ? fmtKW(m.piek_w) + " W" : "–"}</td><td>${nl(m.afname_kwh, 0)} kWh</td><td><b>${euro(m.afname_eur, 2)}</b></td><td>${nl(m.injectie_kwh, 0)} kWh</td><td>${nl(m.auto_kwh, 0)} kWh · ${euro(m.auto_net_eur, 2)}</td><td class="ok-t">${euro(m.besparing_eur, 2)}</td><td>${m.cap_eur != null ? euro(m.cap_eur, 2) : "–"}</td><td>${m.vast_eur != null ? `${euro(m.vast_eur, 2)}` : "–"}</td><td>${nl(m.batterij_net_kwh, 0)} kWh · ${euro(m.batterij_net_eur, 2)}</td></tr>`; }).join("");
   $("k-tabel").innerHTML = `<thead><tr><th>Maand</th><th>Piek</th><th>Van net</th><th>Kosten</th><th>Teruggeleverd</th><th>Auto</th><th>Opgeleverd</th><th>Capaciteit</th><th>Vast contract</th><th>Batterij van net</th></tr></thead><tbody>${rijen || '<tr><td colspan="10" class="sub">Nog geen gegevens.</td></tr>'}</tbody>`;
 }
 
@@ -1922,7 +1927,7 @@ function tekenWagens(s) {
     klaar = ` · ${Math.round(doelLaden)} % rond <b>${tijd(Date.now() / 1000 + uren * 3600)}</b>`;
   }
   const status = w.id === aanPaal
-    ? (laadt ? `🔌 <b>Laadt</b> met ${nl(lp.vermogen_w / 1000, 1)} kW (+${Math.round(lp.vermogen_w / 1000 / (w.verbruik_kwh_100km || 17) * 100)} km per uur)${klaar}` : `🔌 Aan de laadpaal – ${esc(lp.reden || "laadt niet")}`)
+    ? (laadt ? `🔌 <b>Laadt</b> met ${fmtW(lp.vermogen_w)} W (+${Math.round(lp.vermogen_w / 1000 / (w.verbruik_kwh_100km || 17) * 100)} km per uur)${klaar}` : `🔌 Aan de laadpaal – ${esc(lp.reden || "laadt niet")}`)
     : x.kabel ? "Kabel aangesloten" : x.kabel === false ? "Niet aan de laadpaal" : "";
   const vv = (s.volgende_vertrek || {})[w.id];
   tekenVertrek(s, w);
@@ -2147,10 +2152,10 @@ async function analyse() {
   }
   if (wa.fout) $("wa-res").textContent = wa.fout;
   else {
-    const smalWa = `<div class="smal">` + wa.scenarios.map(x => `<div class="rij-kaart"><div><b>${esc(x.naam)}</b><div class="sub">piek ${fmtKW(x.piek_w)} kW</div></div><div style="text-align:right"><b>${euro(x.per_jaar_eur, 0)}</b>/jaar<div class="sub">${x.werkelijk ? "wat je nu betaalt" : verschil(x.verschil_jaar_eur)}</div></div></div>`).join("") + `</div>`;
+    const smalWa = `<div class="smal">` + wa.scenarios.map(x => `<div class="rij-kaart"><div><b>${esc(x.naam)}</b><div class="sub">piek ${fmtKW(x.piek_w)} W</div></div><div style="text-align:right"><b>${euro(x.per_jaar_eur, 0)}</b>/jaar<div class="sub">${x.werkelijk ? "wat je nu betaalt" : verschil(x.verschil_jaar_eur)}</div></div></div>`).join("") + `</div>`;
     $("wa-res").innerHTML = smalWa + `<div class="breed" style="overflow-x:auto"><table class="tabel"><thead><tr><th></th><th>Stroom</th><th>Capaciteitstarief</th><th>Hoogste kwartier</th><th>Per jaar</th><th>t.o.v. werkelijk</th></tr></thead><tbody>` +
-      wa.scenarios.map(x => `<tr${x.werkelijk ? ' style="background:var(--soft)"' : ""}><td><b>${esc(x.naam)}</b></td><td>${euro(x.energie_eur, 2)}</td><td>${euro(x.cap_eur, 2)}</td><td>${fmtKW(x.piek_w)} kW</td><td><b>${euro(x.per_jaar_eur, 0)}</b></td><td>${x.werkelijk ? "–" : verschil(x.verschil_jaar_eur)}</td></tr>`).join("") +
-      `</tbody></table></div><div class="sub" style="margin-top:8px">Elke kW die je maandpiek lager ligt, scheelt ${euro(wa.per_kw_jaar_eur, 0)} per jaar aan capaciteitstarief. Groen = goedkoper dan wat je werkelijk betaalde, rood = duurder.${wa.heeft_batterij ? "" : " Er zijn geen batterijtellers gekoppeld, dus de batterij zit al in je netverbruik."}</div>`;
+      wa.scenarios.map(x => `<tr${x.werkelijk ? ' style="background:var(--soft)"' : ""}><td><b>${esc(x.naam)}</b></td><td>${euro(x.energie_eur, 2)}</td><td>${euro(x.cap_eur, 2)}</td><td>${fmtKW(x.piek_w)} W</td><td><b>${euro(x.per_jaar_eur, 0)}</b></td><td>${x.werkelijk ? "–" : verschil(x.verschil_jaar_eur)}</td></tr>`).join("") +
+      `</tbody></table></div><div class="sub" style="margin-top:8px">Elke 1.000 W die je maandpiek lager ligt, scheelt ${euro(wa.per_kw_jaar_eur, 0)} per jaar aan capaciteitstarief. Groen = goedkoper dan wat je werkelijk betaalde, rood = duurder.${wa.heeft_batterij ? "" : " Er zijn geen batterijtellers gekoppeld, dus de batterij zit al in je netverbruik."}</div>`;
   }
   fluvius();
 }
@@ -2161,7 +2166,7 @@ function tekenFluvius(f) {
   $("fl-res").innerHTML = `<div class="sub">Fluvius-gegevens van ${new Date(f.van * 1000).toLocaleDateString("nl-BE")} tot ${new Date(f.tot * 1000).toLocaleDateString("nl-BE")}: ${nl(f.kwartieren)} kwartieren, waarvan ${nl(f.gemeten)} ook door Kwartiermeester gemeten.` +
     (f.gem_afwijking_w != null ? ` Gemiddeld verschil per kwartier: ${nl(f.gem_afwijking_w)} W; ${nl(f.groot_afwijkend)} kwartieren wijken meer dan 500 W af.` : "") + `</div>` +
     `<div style="overflow-x:auto;margin-top:8px"><table class="tabel"><thead><tr><th>Maand</th><th>Piek Fluvius</th><th>Piek Kwartiermeester</th><th>Kwartiermeester op dat kwartier</th><th>kWh Fluvius</th><th>kWh gemeten</th><th>Verschil capaciteitstarief</th></tr></thead><tbody>` +
-    f.maanden.map(m => `<tr><td><b>${m.maand.split("-").reverse().join("/")}</b></td><td>${fmtKW(m.fl_piek_w)} kW <span class="sub">${d(m.fl_ts)}</span></td><td>${m.kwartieren ? fmtKW(m.km_piek_w) + ' kW <span class="sub">' + d(m.km_ts) + "</span>" : "–"}</td><td>${m.km_bij_fl_piek_w != null ? fmtKW(m.km_bij_fl_piek_w) + " kW" : "–"}</td><td>${nl(m.fl_kwh, 0)}</td><td>${m.kwartieren ? nl(m.km_kwh, 0) : "–"}</td><td>${m.verschil_eur_maand == null ? "–" : Math.abs(m.verschil_eur_maand) < 0.5 ? "klopt" : euro(m.verschil_eur_maand, 2) + "/maand"}</td></tr>`).join("") +
+    f.maanden.map(m => `<tr><td><b>${m.maand.split("-").reverse().join("/")}</b></td><td>${fmtKW(m.fl_piek_w)} W <span class="sub">${d(m.fl_ts)}</span></td><td>${m.kwartieren ? fmtKW(m.km_piek_w) + ' W <span class="sub">' + d(m.km_ts) + "</span>" : "–"}</td><td>${m.km_bij_fl_piek_w != null ? fmtKW(m.km_bij_fl_piek_w) + " W" : "–"}</td><td>${nl(m.fl_kwh, 0)}</td><td>${m.kwartieren ? nl(m.km_kwh, 0) : "–"}</td><td>${m.verschil_eur_maand == null ? "–" : Math.abs(m.verschil_eur_maand) < 0.5 ? "klopt" : euro(m.verschil_eur_maand, 2) + "/maand"}</td></tr>`).join("") +
     `</tbody></table></div><div class="sub" style="margin-top:6px">Kwartiermeester telt maar mee sinds hij draait; kwartieren waarin hij niet mat, staan als "–". Een groot verschil bij de piek wijst op een verkeerde of trage netsensor.</div>`;
 }
 async function fluvius() { try { tekenFluvius(await (await fetch("api/fluvius")).json()); } catch {} }
