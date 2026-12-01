@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.8.0"
+VERSIE = "5.8.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -1479,9 +1479,42 @@ class Regelaar(analyse.AnalyseMixin):
                 "min": getal(a.get("min_temp")) or 16.0, "max": getal(a.get("max_temp")) or 30.0,
                 "stap": getal(a.get("target_temp_step")) or 0.5,
                 "ventilator": a.get("fan_mode"), "ventilatoren": list(a.get("fan_modes") or []),
+                "swing_v": a.get("swing_mode"), "swing_v_standen": list(a.get("swing_modes") or []),
+                "swing_h": a.get("swing_horizontal_mode"), "swing_h_standen": list(a.get("swing_horizontal_modes") or []),
+                "extra": self._airco_extra(m),
                 "actie": a.get("hvac_action")}
         self.airco_info[m["id"]] = info
         return info
+
+    def _airco_extra(self, m):
+        """Sommige integraties (bv. Panasonic Comfort Cloud) zetten het swingen niet in de climate-entiteit maar in
+        aparte select-entiteiten van hetzelfde toestel. Die zoeken we één keer per 10 min op."""
+        cache = getattr(self, "_airco_extra_cache", {}).get(m["id"])
+        nu = time.time()
+        if not cache or nu - cache[0] > 600:
+            ids = []
+            try:
+                tekst = self.ha.template("{{ device_entities(device_id('%s')) | select('match', 'select\\.') | list | join(',') }}"
+                                         % m["aan_entiteit"])
+                ids = [i for i in tekst.split(",") if re.search(r"(swing|vane|louver|lamel|richting|direction|airflow)", i)]
+            except Exception as e:  # noqa: BLE001
+                log.info("Extra airco-instellingen zoeken: %s", e)
+            self._airco_extra_cache = {**getattr(self, "_airco_extra_cache", {}), m["id"]: (nu, ids)}
+            cache = (nu, ids)
+        vorige = getattr(self, "_airco_extra_st", {}).get(m["id"])
+        if vorige and nu - vorige[0] < 20:  # standen hoogstens om de 20 s opnieuw lezen
+            return vorige[1]
+        uit = []
+        for eid in cache[1][:4]:
+            try:
+                st = self.ha.toestand(eid)
+            except Exception:  # noqa: BLE001
+                continue
+            a = st.get("attributes") or {}
+            naam = str(a.get("friendly_name") or eid)
+            uit.append({"entiteit": eid, "naam": naam, "waarde": st.get("state"), "opties": list(a.get("options") or [])})
+        self._airco_extra_st = {**getattr(self, "_airco_extra_st", {}), m["id"]: (nu, uit)}
+        return uit
 
     def _airco_zet(self, m, temp, veilig=False):
         self.ha.dienst("climate", "set_temperature", {"entity_id": m["aan_entiteit"], "temperature": temp}, veilig=veilig)
@@ -1587,6 +1620,21 @@ class Regelaar(analyse.AnalyseMixin):
                 if waarde not in (info.get("ventilatoren") or []):
                     raise ValueError("onbekende ventilatorstand")
                 self.ha.dienst("climate", "set_fan_mode", {"entity_id": m["aan_entiteit"], "fan_mode": waarde}, veilig=True)
+            elif actie in ("swing_v", "swing_h"):
+                standen = info.get("swing_v_standen" if actie == "swing_v" else "swing_h_standen") or []
+                if waarde not in standen:
+                    raise ValueError("onbekende swingstand")
+                if actie == "swing_v":
+                    self.ha.dienst("climate", "set_swing_mode", {"entity_id": m["aan_entiteit"], "swing_mode": waarde}, veilig=True)
+                else:
+                    self.ha.dienst("climate", "set_swing_horizontal_mode",
+                                   {"entity_id": m["aan_entiteit"], "swing_horizontal_mode": waarde}, veilig=True)
+            elif actie == "extra":
+                # select-entiteit van hetzelfde toestel; entiteit én optie moeten uit wat we zelf vonden komen
+                doel = next((x for x in info.get("extra") or [] if x["entiteit"] == (data.get("entiteit") or "")), None)
+                if not doel or waarde not in doel["opties"]:
+                    raise ValueError("onbekende instelling")
+                self.ha.dienst("select", "select_option", {"entity_id": doel["entiteit"], "option": waarde}, veilig=True)
             elif actie == "slim":
                 m["slim"] = bool(waarde)
                 self.settings_bestand.bewaren(self.settings)
@@ -1596,6 +1644,7 @@ class Regelaar(analyse.AnalyseMixin):
             else:
                 raise ValueError("onbekende actie")
             self.gebeurtenis(f"Airco {m['naam']}: {actie} → {waarde} (dashboard)")
+            getattr(self, "_airco_extra_st", {}).pop(m["id"], None)  # meteen de nieuwe stand tonen
             try:
                 self._airco_lees(m)
             except Exception:  # noqa: BLE001
