@@ -2162,11 +2162,34 @@ $("fl-bestand").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   $("fl-bezig").textContent = " Inlezen…";
   try {
-    const r = await fetch("api/fluvius", {method: "POST", headers: {"Content-Type": "text/csv"}, body: await f.text()});
-    tekenFluvius(await r.json());
-  } catch { $("fl-res").textContent = "Inlezen mislukt."; }
+    const r = await fetch("api/fluvius", {method: "POST", headers: {"Content-Type": "text/csv"}, body: flCompact(await f.text())});
+    const tekst = await r.text();
+    let data = null; try { data = JSON.parse(tekst); } catch {}
+    if (data) tekenFluvius(data);
+    else $("fl-res").textContent = `Inlezen mislukt (HTTP ${r.status}${r.statusText ? " " + r.statusText : ""}): ${tekst.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || "geen antwoord"}`;
+  } catch (err) { $("fl-res").textContent = "Inlezen mislukt: " + (err && err.message || err); }
   $("fl-bezig").textContent = ""; e.target.value = "";
 });
+// Alleen de kolommen die de add-on gebruikt doorsturen (Fluvius-bestanden van enkele jaren zijn 25 MB+),
+// en regels zonder volume weglaten. De kopnamen blijven gelijk, zodat de server ze herkent.
+function flCompact(tekst) {
+  tekst = tekst.replace(/^﻿/, "");
+  const regels = tekst.split(/\r?\n/);
+  if (regels.length < 2) return tekst;
+  const sep = (regels[0].split(";").length >= regels[0].split(",").length) ? ";" : ",";
+  const kop = regels[0].split(sep).map(k => k.trim().toLowerCase());
+  const nodig = kop.map((k, i) => /van|tot|register|volume|ean/.test(k) && !/metertype|eenheid|validatie|omschrijving/.test(k) ? i : -1).filter(i => i >= 0);
+  const vol = kop.findIndex(k => k.includes("volume"));
+  if (vol < 0 || nodig.length < 2 || regels[0].includes('"')) return tekst;  // onbekend formaat: ongewijzigd doorsturen
+  const uit = [nodig.map(i => regels[0].split(sep)[i]).join(sep)];
+  for (let n = 1; n < regels.length; n++) {
+    if (!regels[n]) continue;
+    const c = regels[n].split(sep);
+    if (!(c[vol] || "").trim()) continue;
+    uit.push(nodig.map(i => c[i] ?? "").join(sep));
+  }
+  return uit.join("\n");
+}
 async function batterijGezondheid() {
   let g; try { g = await (await fetch("api/batterij")).json(); } catch { return; }
   if (g.leeg) { $("bg-res").textContent = g.uitleg; return; }
