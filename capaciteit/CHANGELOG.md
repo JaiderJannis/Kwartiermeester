@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.10.1
+- **Netladen rekent met wat er bij het laden nog in de batterij zit.** Tot het laadmoment (bv. 03:00) levert de batterij nog aan je huis. Vroeger telde Kwartiermeester toch het niveau van nu mee (bv. 18 %) en laadde hij daardoor te weinig bij voor de dure uren van de volgende dag. Bij gelijke prijs laadt hij liever later, dichter bij de dure uren.
+- **Gsm:** de pagina wordt nooit meer breder dan het scherm (lange namen en keuzelijsten), en iPhone zoomt niet meer vanzelf in als je op een invoerveld tikt.
+
 ## 5.10.0
 - **Batterij laden van het net: Uit / Automatisch / Nu laden** (onder "Huis gebruikt" en op het tabblad Batterij):
   - **Uit:** de batterij laadt alleen met zon
