@@ -1283,7 +1283,9 @@ function render(s) {
   if (s.batterij_toegestaan_w != null) regels.push(`Mag laden met max. ${fmtW(s.batterij_toegestaan_w)} W binnen je piekbudget`);
   if (s.verkopen_actief) regels.push(`💶 <b>Verkoopt aan het net</b> aan ${euro(s.injprijs_nu)}/kWh (tot ${ins.bat_verkoop_min_soc} %)`);
   if (ins.bat_netladen && s.netladen_max_w) regels.push(`Van het net laden: max. ${fmtW(s.netladen_max_w)} W <span class="sub">(grens van je omvormer)</span>`);
-  if (ins.bat_netladen) regels.push(`Netladen tot <b>${s.zon.bat_doel_effectief} %</b>` + (s.zon.bat_doel_effectief < ins.bat_doel_soc ? ` (verlaagd door verwachte zon)` : ""));
+  if (ins.bat_netladen) regels.push(s.zon.bat_laad_kwh != null
+    ? `Netladen: ± <b>${nl(s.zon.bat_laad_kwh, 1)} kWh</b>, tot ± <b>${s.zon.bat_laad_tot} %</b> <span class="sub">(wat je huis in de dure uren nodig heeft; hoogstens ${s.zon.bat_doel_effectief} %)</span>`
+    : `Netladen tot <b>${s.zon.bat_doel_effectief} %</b>` + (s.zon.bat_doel_effectief < ins.bat_doel_soc ? ` (verlaagd door verwachte zon)` : ""));
   $("bat-status").innerHTML = regels.join("<br>") || "–";
   $("bat-verschil").style.display = ins.bat_slim ? "" : "none";
   const sp = s.sparen || {};
@@ -1737,7 +1739,7 @@ function planning(reeks) {
   if (!ins.bat_netladen) regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij</b> · goedkoop laden van het net staat uit</span></div>`);
   else if (S.batterij_soc != null && S.batterij_soc >= S.zon.bat_doel_effectief) regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij</b> · laadt niet van het net: staat al op ${Math.round(S.batterij_soc)} % (doel ${S.zon.bat_doel_effectief} %)</span></div>`);
   else if (!bat.length) regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij</b> · laadt niet van het net: ${ins.bat_slim ? `de prijzen verschillen te weinig (minder dan ${ins.bat_min_verschil} %), netladen zou geld kosten` : `geen kwartieren onder ${euro(ins.bat_prijsgrens)}`}</span></div>`);
-  else regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij laadt van het net</b> tot ${S.zon.bat_doel_effectief} %:</span></div>` +
+  else regels.push(`<div class="plan-regel"><span class="plan-ic">🔋</span><span><b>Batterij laadt van het net</b> tot ± ${S.zon.bat_laad_tot ?? S.zon.bat_doel_effectief} %:</span></div>` +
     `<div class="chips">${bat.map(v => `<span class="chip groen">${dagTijd(v.van)} – ${tijd(v.tot)} · ${euro(v.som / v.n)}</span>`).join("")}</div>`);
   const plan = groepeer(reeks, r => r.plan);
   const goedkoop = ins.lp_modus === "slim" ? groepeer(reeks, r => r.prijs <= ins.lp_prijsgrens && !r.plan) : [];

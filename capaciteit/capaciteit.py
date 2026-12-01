@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.6.3"
+VERSIE = "5.6.4"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -722,6 +722,7 @@ class Regelaar(analyse.AnalyseMixin):
         self.batterij_device = None
         self.verkopen_laatst = 0.0
         self.bat_laad_reden = ""           # waarom netladen (voor het logboek)
+        self.bat_laad_plan = None          # {"kwh", "tot"}: hoeveel netladen met 'slim' echt laadt
         self.gedwongen_stop_fout = 0.0     # laatste mislukte stop (opnieuw proberen na 60 s)
         self.gedwongen_opgeruimd = False   # bij de start één keer een oude opdracht op de omvormer stoppen
         self.stoppen = False               # SIGTERM ontvangen: niets nieuws meer starten
@@ -1957,7 +1958,7 @@ class Regelaar(analyse.AnalyseMixin):
                                      f"{self.bat_laad_reden or 'goedkoopste kwartieren'})")
                     if not hervat:  # na een herstart van de add-on niet opnieuw melden
                         self.melding("batterij", "🔋 Batterij laadt goedkoop",
-                                     f"Laadt van het net tot {int(doel_soc)} % aan € {prijs:.3f}/kWh.".replace(".", ",", 1))
+                                     f"Laadt van het net tot ± {self.bat_laad_tot(nu)} % aan € {prijs:.3f}/kWh.".replace(".", ",", 1))
                 self.netladen_actief, self.netladen_vermogen, self.netladen_laatst = True, vermogen, nu
         elif self.netladen_actief and (not wil_netladen or nu - self.netladen_laatst >= 60):
             if wil_netladen:
@@ -2346,11 +2347,13 @@ class Regelaar(analyse.AnalyseMixin):
             return cache[1]
         s = self.settings
         uit = set()
+        self.bat_laad_plan = None
         reeks = [(q, self.allin(p)) for q, p in self.prijzen.reeks(kwartier_start(nu), nu + 36 * 3600)]
         reeks = [(q, p) for q, p in reeks if p is not None]
         if s.get("bat_netladen") and reeks:
             if not s.get("bat_slim", True):
                 uit = {q for q, p in reeks if p <= s["bat_prijsgrens"]}
+                self.bat_laad_plan = None  # zonder 'slim': laden tot het doel
             else:
                 factor = 1 - s.get("bat_min_verschil", 25) / 100
                 slijtage = s.get("bat_slijtage", 0.0)
@@ -2386,6 +2389,13 @@ class Regelaar(analyse.AnalyseMixin):
                 aantal = math.ceil(nodig_kwh / (vermogen / 1000 * 0.25)) if nodig_kwh > 0.05 else 0
                 uit = {q for _, q in sorted(kandidaten)[:aantal]}
                 self.bat_laad_reden = reden if uit else ""
+                # Wat er echt geladen wordt (voor de uitleg): niet het doel, maar wat de dure uren nodig hebben.
+                if uit:
+                    kwh = min(nodig_kwh, aantal * vermogen / 1000 * 0.25)
+                    self.bat_laad_plan = {"kwh": round(kwh, 1),
+                                          "tot": int(round(min(doel, soc + kwh * 0.95 / max(cap, 1) * 100)))}
+                else:
+                    self.bat_laad_plan = None
                 # Kleine gaten (max. 45 min) opvullen als die kwartieren nauwelijks duurder zijn,
                 # zodat de batterij in één blok laadt i.p.v. telkens te starten en te stoppen.
                 if uit:
@@ -2424,7 +2434,7 @@ class Regelaar(analyse.AnalyseMixin):
             return "Batterij niet gevonden – netladen kan niet."
         doel, _ = self.bat_doel_effectief(nu)
         if self.netladen_actief:
-            return f"Laadt nu van het net (tot {doel} %)."
+            return f"Laadt nu van het net (tot {self.bat_laad_tot(nu)} %)."
         if self.soc is not None and self.soc >= doel:
             return f"Laadt niet van het net: batterij staat al op {self.soc:.0f} % (doel {doel} %)."
         if self.prijs_nu(nu) is None:
@@ -2439,7 +2449,20 @@ class Regelaar(analyse.AnalyseMixin):
         dag = "vandaag" if lokale_tijd(v["van"], "%d") == lokale_tijd(nu, "%d") else "morgen"
         prijs_txt = f"{v['gem_prijs']:.3f}".replace(".", ",")
         return (f"Volgende laadmoment: {dag} {lokale_tijd(v['van'])}–{lokale_tijd(v['tot'])} "
-                f"(gem. € {prijs_txt}/kWh). Laadt dan tot {doel} %.")
+                f"(gem. € {prijs_txt}/kWh). " + self._laad_hoeveel(nu))
+
+    def bat_laad_tot(self, nu):
+        """Tot welk niveau netladen naar verwachting gaat: met 'slim' alleen wat de dure uren nodig hebben."""
+        self.bat_laad_kwartieren(nu)  # werkt bat_laad_plan bij (max. 1× per minuut)
+        plan = getattr(self, "bat_laad_plan", None)
+        return plan["tot"] if plan else self.bat_doel_effectief(nu)[0]
+
+    def _laad_hoeveel(self, nu):
+        plan = getattr(self, "bat_laad_plan", None)
+        if plan:
+            kwh = f"{plan['kwh']:.1f}".replace(".", ",")
+            return f"Laadt dan ± {kwh} kWh, tot ± {plan['tot']} % – genoeg voor de dure uren erna."
+        return f"Laadt dan tot {self.bat_doel_effectief(nu)[0]} %."
 
     def _gedwongen_stoppen(self, opnieuw_na_s=60):
         """Stopt een gedwongen laad- of ontlaadopdracht op de omvormer. Geeft True als de stop aanvaard is.
@@ -3978,7 +4001,9 @@ class Regelaar(analyse.AnalyseMixin):
                 "fasen": {"wissel": self.fase_wissel_mogelijk(), "actief": self.fasen_actief if self.fase_wissel_mogelijk()
                           else int(self.settings["lp_fasen"])},
                 "zon": {"vandaag_rest": self.zon_vandaag_rest, "morgen": self.zon_morgen,
-                        "bat_doel_effectief": self.bat_doel_effectief(nu)[0]},
+                        "bat_doel_effectief": self.bat_doel_effectief(nu)[0],
+                        "bat_laad_tot": self.bat_laad_tot(nu),
+                        "bat_laad_kwh": (self.bat_laad_plan or {}).get("kwh")},
                 "verbruikers": [{**v, **{k: self.vb_toestand.get(v["id"], {}).get(k) for k in ("aan", "reden", "w")}}
                                 for v in self.settings.get("verbruikers") or []],
                 "kosten_vandaag": ({k: (round(v, 3) if isinstance(v, (int, float)) else v) for k, v in self.kosten.items() if k != "dag"}
