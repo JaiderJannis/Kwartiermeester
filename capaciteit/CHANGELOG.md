@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.6.4
+- **Netladen: duidelijke uitleg.** Met *Slim* laadt de batterij sinds 5.6.1 alleen wat je huis in de dure uren nodig heeft. De uitleg toonde toch nog "Laadt dan tot 92 %", ook als er maar één kwartier gepland was. Nu staat er hoeveel hij laadt en tot welk niveau, bv. "± 0,6 kWh, tot ± 22 %". Dat geldt ook voor de batterijkaart, de planning en de melding.
+
 ## 5.6.3
 - **Alles in W:** vermogens staan overal in watt (bv. 3.400 W in plaats van 3,4 kW): op het dashboard, in de grafieken, op de gezinsweergave en in de meldingen. Energie blijft in kWh, en het capaciteitstarief blijft in € per kW per jaar, zoals op je factuur.
 - **Energie op dit moment:** laadt de batterij van het net, dan toont het rechterpaneel dat nu apart ("Batterij laden van het net") met het totaal van het net eronder. Vroeger stond daar alleen het huisverbruik (bv. 400 W), terwijl je 3.400 W van het net haalde.
