@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.7.1"
+VERSIE = "5.8.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -801,6 +801,8 @@ class Regelaar(analyse.AnalyseMixin):
         self._huis_cache = (0.0, None)
         self.toestel_w = {}
         self.meet_w = {}
+        self.airco = {}
+        self.airco_info = {}
         self.zon_vandaag_rest = None
         self.zon_morgen = None
 
@@ -857,6 +859,7 @@ class Regelaar(analyse.AnalyseMixin):
         self.zon_meldingen = st.get("zon_meldingen") or {}
         self.sessie = st.get("sessie")
         self.verbruik_metingen = st.get("verbruik_metingen") or {}
+        self.airco = st.get("airco") or {}  # id → basis/geschreven/reden/sinds (slim sturen)
         self._analyse_herstel(st.get("analyse"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
@@ -877,6 +880,7 @@ class Regelaar(analyse.AnalyseMixin):
                 "zon_meldingen": self.zon_meldingen,
                 "sessie": self.sessie, "verbruik_metingen": self.verbruik_metingen,
                 "analyse": self._analyse_state(),
+                "airco": self.airco,
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -1457,6 +1461,146 @@ class Regelaar(analyse.AnalyseMixin):
                 gezien |= k
                 uit.append({"naam": v["naam"], "w": round(max(toestand["w"], 0)), "soort": "verbruiker"})
         return uit
+
+    # ------------------------------------------------------- airco's (climate)
+    def _aircos(self):
+        return [m for m in self.settings.get("meetpunten") or [] if (m.get("aan_entiteit") or "").startswith("climate.")]
+
+    def _airco_lees(self, m):
+        st = self.ha.toestand(m["aan_entiteit"])
+        a = st.get("attributes") or {}
+        def getal(x):
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return None
+        info = {"modus": str(st.get("state") or ""), "modi": list(a.get("hvac_modes") or []),
+                "doel_temp": getal(a.get("temperature")), "binnen_temp": getal(a.get("current_temperature")),
+                "min": getal(a.get("min_temp")) or 16.0, "max": getal(a.get("max_temp")) or 30.0,
+                "stap": getal(a.get("target_temp_step")) or 0.5,
+                "ventilator": a.get("fan_mode"), "ventilatoren": list(a.get("fan_modes") or []),
+                "actie": a.get("hvac_action")}
+        self.airco_info[m["id"]] = info
+        return info
+
+    def _airco_zet(self, m, temp, veilig=False):
+        self.ha.dienst("climate", "set_temperature", {"entity_id": m["aan_entiteit"], "temperature": temp}, veilig=veilig)
+
+    def _airco_sturen(self, nu, ber):
+        """Slim: bij een dreigende piek even zachter (verwarmen: lager, koelen: hoger), bij zon-overschot of een
+        negatieve prijs wat extra (voorverwarmen/voorkoelen). Nooit aan- of uitzetten, alleen de doeltemperatuur
+        tijdelijk verschuiven t.o.v. jouw eigen instelling (basis). Verander je zelf de temperatuur, dan wordt dat
+        de nieuwe basis."""
+        s = self.settings
+        for m in self._aircos():
+            a = self.airco.setdefault(m["id"], {"basis": None, "geschreven": None, "reden": "", "sinds": 0.0})
+            try:
+                info = self._airco_lees(m)
+            except Exception as e:  # noqa: BLE001
+                log.info("Airco %s lezen: %s", m["naam"], e)
+                continue
+            temp, modus = info["doel_temp"], info["modus"]
+            if temp is None or modus not in ("heat", "cool"):
+                a.update(geschreven=None, reden="")
+                continue
+            # Zelf veranderd (niet de waarde die wij schreven)? Dan is dat de nieuwe basis.
+            if nu - a["sinds"] >= 30 and (a["geschreven"] is None or abs(temp - a["geschreven"]) > 0.05):
+                if a["geschreven"] is not None:
+                    self.gebeurtenis(f"Airco {m['naam']}: zelf op {temp:g} °C gezet – dat is de nieuwe basis")
+                a["basis"], a["geschreven"] = temp, None
+            if a["basis"] is None:
+                a["basis"] = temp
+            basis, richting = a["basis"], (1 if modus == "heat" else -1)
+            doel, reden = basis, ""
+            if s["actief"] and m.get("slim"):
+                piek = ber["prognose_w"] > self.doel_w(nu) - s["marge_w"]
+                zon = self.neg_nu or (self.net_w is not None and self.net_w < -800)
+                if piek and m.get("piek_graden"):
+                    doel, reden = basis - richting * m["piek_graden"], "kwartierpiek dreigt"
+                elif zon and m.get("zon_graden"):
+                    doel = basis + richting * m["zon_graden"]
+                    reden = "negatieve prijs" if self.neg_nu else "zon-overschot"
+            stap = info["stap"] or 0.5
+            doel = min(max(round(doel / stap) * stap, info["min"]), info["max"])
+            if abs(doel - temp) < 0.05:
+                a["reden"] = reden
+                continue
+            if self.ha.droog:  # testmodus: alleen tonen wat hij zou doen, niets schrijven
+                a["reden"] = f"zou {doel:g} °C zetten" + (f" ({reden})" if reden else "")
+                continue
+            naar_piek = reden == "kwartierpiek dreigt"
+            if not naar_piek and nu - a["sinds"] < 300:  # niet pendelen: hoogstens om de 5 min (piek mag meteen)
+                continue
+            try:
+                self._airco_zet(m, doel)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Airco %s sturen mislukt: %s", m["naam"], e)
+                continue
+            a.update(geschreven=None if abs(doel - basis) < 0.05 else doel, reden=reden, sinds=nu)
+            self.gebeurtenis(f"Airco {m['naam']}: {doel:g} °C" + (f" ({reden})" if reden else " (terug naar je eigen instelling)"))
+
+    def _airco_herstellen(self, reden):
+        """Elke airco die wij verschoven hebben terug naar de eigen instelling (ook in testmodus)."""
+        for m in self._aircos():
+            a = self.airco.get(m["id"])
+            if not a or a.get("geschreven") is None or a.get("basis") is None:
+                continue
+            try:
+                self._airco_zet(m, a["basis"], veilig=True)
+                a.update(geschreven=None, reden="", sinds=time.time())
+                self.gebeurtenis(f"Airco {m['naam']}: terug naar {a['basis']:g} °C ({reden})")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Airco %s herstellen mislukt: %s", m["naam"], e)
+
+    def aircos_status(self):
+        uit = []
+        for m in self._aircos():
+            i = self.airco_info.get(m["id"]) or {}
+            a = self.airco.get(m["id"]) or {}
+            uit.append({"id": m["id"], "naam": m["naam"], "entiteit": m["aan_entiteit"], "slim": m.get("slim", False),
+                        "piek_graden": m.get("piek_graden"), "zon_graden": m.get("zon_graden"),
+                        "basis": a.get("basis"), "reden": a.get("reden") or "",
+                        "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
+                        "geschat": m["id"] in getattr(self, "meet_geschat", set()), **i})
+        return uit
+
+    def airco_bedienen(self, data):
+        """Bediening vanuit het dashboard. De entiteit komt altijd uit de instellingen, nooit uit het verzoek."""
+        m = next((x for x in self._aircos() if x["id"] == str(data.get("id"))), None)
+        if not m:
+            raise ValueError("onbekende airco")
+        actie, waarde = data.get("actie"), data.get("waarde")
+        with self.lock:
+            info = self.airco_info.get(m["id"]) or self._airco_lees(m)
+            a = self.airco.setdefault(m["id"], {"basis": None, "geschreven": None, "reden": "", "sinds": 0.0})
+            if actie == "modus":
+                if waarde not in (info.get("modi") or []):
+                    raise ValueError("onbekende modus")
+                self.ha.dienst("climate", "set_hvac_mode", {"entity_id": m["aan_entiteit"], "hvac_mode": waarde}, veilig=True)
+            elif actie == "temp":
+                t = float(waarde)
+                if not math.isfinite(t) or not info["min"] <= t <= info["max"]:
+                    raise ValueError(f"temperatuur tussen {info['min']:g} en {info['max']:g} °C")
+                self._airco_zet(m, t, veilig=True)
+                a.update(basis=t, geschreven=None, reden="", sinds=time.time())  # jouw keuze = nieuwe basis
+            elif actie == "ventilator":
+                if waarde not in (info.get("ventilatoren") or []):
+                    raise ValueError("onbekende ventilatorstand")
+                self.ha.dienst("climate", "set_fan_mode", {"entity_id": m["aan_entiteit"], "fan_mode": waarde}, veilig=True)
+            elif actie == "slim":
+                m["slim"] = bool(waarde)
+                self.settings_bestand.bewaren(self.settings)
+                if not m["slim"] and a.get("geschreven") is not None:
+                    self._airco_zet(m, a["basis"], veilig=True)
+                    a.update(geschreven=None, reden="", sinds=time.time())
+            else:
+                raise ValueError("onbekende actie")
+            self.gebeurtenis(f"Airco {m['naam']}: {actie} → {waarde} (dashboard)")
+            try:
+                self._airco_lees(m)
+            except Exception:  # noqa: BLE001
+                pass
+            return {"ok": True, "aircos": self.aircos_status()}
 
     def _schatting_w(self, m):
         """Geschat vermogen van een toestel zonder meter. Een airco (climate) die aan staat maar niets doet
@@ -3597,6 +3741,7 @@ class Regelaar(analyse.AnalyseMixin):
                 # Testmodus gaat aan: eerst alles vrijgeven, anders blijft een lopende opdracht op de omvormer
                 # staan terwijl Kwartiermeester niets meer stuurt.
                 self.batterij_vrijgeven("testmodus aan", opnieuw_na_s=0)
+                self._airco_herstellen("testmodus aan")
             self.ha.droog = droog
             if self.stoppen:  # SIGTERM: niets meer sturen, afsluiten() ruimt op
                 return
@@ -3632,6 +3777,10 @@ class Regelaar(analyse.AnalyseMixin):
                 self._verbruikers_sturen(nu, ber)
             except Exception as e:  # noqa: BLE001
                 log.warning("Verbruikers sturen mislukt: %s", e)
+            try:
+                self._airco_sturen(nu, ber)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Airco sturen mislukt: %s", e)
             try:
                 self._sessie_bijwerken(nu)
                 self._wagen_sturen(nu)
@@ -3686,6 +3835,7 @@ class Regelaar(analyse.AnalyseMixin):
                 self.batterij_vrijgeven("add-on gestopt", opnieuw_na_s=0)
             except Exception as e:  # noqa: BLE001
                 log.warning("Batterij vrijgeven bij afsluiten mislukt: %s", e)
+            self._airco_herstellen("add-on gestopt")
             self._bewaar_state()
         if self.mqtt:
             self.mqtt.sluiten()
@@ -3831,6 +3981,14 @@ class Regelaar(analyse.AnalyseMixin):
         return uit[:8]
 
     @staticmethod
+    def _getal_tussen(w, lo, hi, std):
+        try:
+            v = float(w)
+        except (TypeError, ValueError):
+            return std
+        return std if not math.isfinite(v) else round(min(max(v, lo), hi), 1)
+
+    @staticmethod
     def _meetpunten_normaliseren(lijst):
         uit = []
         for i, v in enumerate(lijst if isinstance(lijst, list) else []):
@@ -3845,7 +4003,11 @@ class Regelaar(analyse.AnalyseMixin):
                         "naam": str(v.get("naam") or "Stopcontact")[:30], "sensor": str(v.get("sensor") or ""),
                         # zonder meter: aan/uit-entiteit (climate, switch…) + geschat vermogen als hij aan staat
                         "aan_entiteit": aan if re.match(r"^(climate|switch|input_boolean|binary_sensor|fan)\.[\w-]+$", aan) else "",
-                        "schatting_w": schatting})
+                        "schatting_w": schatting,
+                        # alleen voor airco's (climate): slim sturen
+                        "slim": bool(v.get("slim", False)),
+                        "piek_graden": Regelaar._getal_tussen(v.get("piek_graden"), 0, 5, 2),
+                        "zon_graden": Regelaar._getal_tussen(v.get("zon_graden"), 0, 3, 1)})
         return uit[:12]
 
     @staticmethod
@@ -4048,6 +4210,7 @@ class Regelaar(analyse.AnalyseMixin):
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
+                "aircos": self.aircos_status(),
                 "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
                                 "geschat": m["id"] in getattr(self, "meet_geschat", set())}
                                for m in self.settings.get("meetpunten") or []],
@@ -4588,6 +4751,14 @@ def maak_handler(regelaar):
                     return self._json({"fout": f"GitHub niet bereikbaar: {e}"}, 502)
             if pad == "/api/noodrem":
                 return self._json(regelaar.noodrem_installeren())
+            if pad == "/api/airco":
+                if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+                    return self._json({"fout": "Content-Type application/json verwacht"}, 415)
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    return self._json(regelaar.airco_bedienen(json.loads(self.rfile.read(lengte) or b"{}")))
+                except (ValueError, TypeError, KeyError, RuntimeError) as e:
+                    return self._json({"fout": str(e)}, 400)
             if pad == "/api/testmelding":
                 return self._json(regelaar.testmelding())
             if urlparse(self.path).path == "/api/zoeken":

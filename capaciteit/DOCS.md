@@ -56,6 +56,10 @@ Geef je wasmachine, droogkast of vaatwasser een **vermogensensor** (bv. van een 
 Overzicht. Grootverbruikers met een vermogensensor (bv. een boiler) komen er ook bij. Wat overblijft
 heet *Rest van huis*. **Automatisch zoeken** vindt die sensoren meestal zelf.
 
+## Airco's
+
+Voeg je airco's toe bij **Verbruikers → Alleen meten → + Airco zonder meter**. Kies de airco (climate-entiteit) en een geschat vermogen. Op het Overzicht bedien je ze dan: temperatuur, modus en ventilator. Met **Slim** zet Kwartiermeester de temperatuur even zachter als je kwartierpiek dreigt, en wat hoger (of lager bij koelen) bij zon-overschot. Hij zet ze nooit aan of uit.
+
 ## Nieuw in 4.0
 
 ### Batterij sparen voor de dure uren

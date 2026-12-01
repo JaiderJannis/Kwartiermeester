@@ -261,6 +261,15 @@
   .wv-cijfers .big { font-size: 34px; }
   .vb-rij { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); }
   .vb-rij:last-child { border-bottom: 0; }
+  .ac { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 14px; align-items: center; padding: 12px 0; border-bottom: 1px dashed var(--line); }
+  .ac:last-child { border-bottom: 0; }
+  .ac .ic { font-size: 26px; }
+  .ac-temp { display: flex; align-items: center; gap: 8px; }
+  .ac-temp b { font-size: 22px; min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+  .ac-temp button { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--soft); font: 700 18px system-ui; cursor: pointer; color: var(--ink); }
+  .ac-knoppen { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ac-knoppen select { width: auto; min-width: 0; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 14px system-ui; }
+  @media (max-width: 640px) { .ac { grid-template-columns: auto 1fr; } .ac-temp { grid-column: 1 / 3; justify-content: center; } .ac-knoppen { grid-column: 1 / 3; } }
   .vb-rij .ic { font-size: 22px; }
   .vb-rij .st { font-weight: 700; text-align: right; }
 
@@ -355,6 +364,10 @@
           <div id="verdeel-tekst" class="verdeel-tekst"></div>
         </div>
       </div>
+    </div>
+    <div class="card" id="airco-kaart" style="margin-top:14px;display:none">
+      <h2>❄️ Airco's <span class="sub" id="airco-fout" style="font-weight:400"></span></h2>
+      <div id="airco-lijst"></div>
     </div>
     <div class="grid tegels" style="margin-top:14px">
       <div class="card klik" data-ga="laadpaal"><div class="label">🚗 Laadpaal · <span id="ov-modus">–</span></div><div class="big" id="ov-lp">–<small>W</small></div><div class="sub" id="ov-lp-sub">&nbsp;</div></div>
@@ -987,6 +1000,53 @@ document.querySelectorAll("[data-inst]").forEach(b => b.addEventListener("click"
 let vorigeTab = "overzicht";
 document.querySelectorAll("[data-ga]").forEach(c => c.addEventListener("click", () => toonTab(c.dataset.ga)));
 
+// ---------- airco's ----------
+const AC_ACTIE = {heating: "verwarmt", cooling: "koelt", idle: "wacht", off: "uit", drying: "droogt", fan: "ventileert", preheating: "warmt op", defrosting: "ontdooit"};
+const AC_MODI = {off: "Uit", heat: "Verwarmen", cool: "Koelen", auto: "Auto", heat_cool: "Auto", dry: "Drogen", fan_only: "Ventileren"};
+let acBezig = 0;
+function tekenAirco(s) {
+  const lijst = s.aircos || [], kaart = $("airco-kaart");
+  kaart.style.display = lijst.length ? "" : "none";
+  if (!lijst.length || Date.now() < acBezig || kaart.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+  const graden = v => v == null ? "–" : nl(v, Number.isInteger(v) ? 0 : 1) + " °C";
+  $("airco-lijst").innerHTML = lijst.map(a => {
+    const aan = a.modus && a.modus !== "off" && a.modus !== "unavailable";
+    const ic = !aan ? "⏻" : a.modus === "cool" ? "❄️" : a.modus === "heat" ? "🔥" : "🌀";
+    const verbruik = a.w != null && a.w > 5 ? ` · ${a.geschat ? "± " : ""}${fmtW(a.w)} W` : "";
+    const slimTxt = a.reden ? `Kwartiermeester: ${esc(a.reden)}${a.basis != null ? ` (jouw instelling ${graden(a.basis)})` : ""}` : (a.slim ? "Slim sturen aan" : "");
+    return `<div class="ac" data-ac="${esc(a.id)}">
+      <span class="ic">${ic}</span>
+      <div><b>${esc(a.naam)}</b><div class="sub">Binnen ${graden(a.binnen_temp)}${verbruik}${a.actie && aan ? " · " + esc(AC_ACTIE[a.actie] || a.actie) : ""}</div>${slimTxt ? `<div class="sub ${a.reden ? "ok-t" : ""}">${slimTxt}</div>` : ""}</div>
+      <div class="ac-temp">${aan && a.doel_temp != null ? `<button type="button" data-acd="-1" aria-label="Kouder">−</button><b>${graden(a.doel_temp)}</b><button type="button" data-acd="1" aria-label="Warmer">+</button>` : `<b class="sub">uit</b>`}</div>
+      <div class="ac-knoppen">
+        <select data-aca="modus" aria-label="Modus">${(a.modi || []).map(m => `<option value="${esc(m)}" ${m === a.modus ? "selected" : ""}>${AC_MODI[m] || esc(m)}</option>`).join("")}</select>
+        ${(a.ventilatoren || []).length ? `<select data-aca="ventilator" aria-label="Ventilator">${a.ventilatoren.map(f => `<option value="${esc(f)}" ${f === a.ventilator ? "selected" : ""}>Ventilator: ${esc(f)}</option>`).join("")}</select>` : ""}
+        <label class="switch" style="gap:8px;margin:0"><span class="sub">Slim</span><label class="toggle"><input type="checkbox" data-aca="slim" ${a.slim ? "checked" : ""}><span></span></label></label>
+      </div></div>`;
+  }).join("");
+  $("airco-lijst").querySelectorAll("[data-acd]").forEach(b => b.addEventListener("click", () => {
+    const id = b.closest("[data-ac]").dataset.ac, a = lijst.find(x => x.id === id);
+    const nieuw = Math.min(Math.max((a.doel_temp || 21) + Number(b.dataset.acd) * (a.stap || 0.5), a.min || 16), a.max || 30);
+    a.doel_temp = nieuw; b.parentElement.querySelector("b").textContent = graden(nieuw);
+    clearTimeout(b.parentElement._t);  // kort wachten: meerdere klikken = één opdracht
+    b.parentElement._t = setTimeout(() => acPost(id, "temp", nieuw), 700);
+    acBezig = Date.now() + 2500;
+  }));
+  $("airco-lijst").querySelectorAll("[data-aca]").forEach(el => el.addEventListener("change", () => {
+    const id = el.closest("[data-ac]").dataset.ac;
+    acPost(id, el.dataset.aca, el.type === "checkbox" ? el.checked : el.value);
+  }));
+}
+async function acPost(id, actie, waarde) {
+  acBezig = Date.now() + 2500;
+  try {
+    const r = await fetch("api/airco", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, actie, waarde})});
+    const d = await r.json();
+    $("airco-fout").textContent = d.fout ? "· " + d.fout : "";
+    if (d.aircos && S) { S.aircos = d.aircos; acBezig = 0; tekenAirco(S); }
+  } catch (e) { $("airco-fout").textContent = "· niet gelukt"; }
+}
+
 function tekenStroom(s) {
   const sv = s.stroom, svg = $("stroom-svg");
   if (!sv) { svg.setAttribute("viewBox", "0 0 420 270"); svg.innerHTML = `<text x="210" y="135" text-anchor="middle" style="fill:var(--muted);font-size:13px">Nog geen metingen</text>`; return; }
@@ -1219,6 +1279,7 @@ function render(s) {
   $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
   tekenKlok(s, kleur);
   tekenStroom(s);
+  tekenAirco(s);
   if ($("net-bron")) $("net-bron").innerHTML = s.net_bron === "hoofd" ? `Netvermogen = afname − injectie. Valt dat weg, dan neemt de netmeter het over.`
     : s.net_bron === "reserve" ? `<span class="bad-t">Afname/injectie niet leesbaar – de netmeter wordt nu als reserve gebruikt (${esc(s.net_sensoren)}).</span>`
     : `Leeg = de netmeter uit de add-on-configuratie${s.net_sensoren ? ` (${esc(s.net_sensoren)})` : ""}. Die blijft altijd de reserve.`;
@@ -2022,9 +2083,13 @@ function renderMp(herlaad) {
       <div class="f wide"><label>Vermogensensor <span class="hint">in W, bv. van je Shelly – heeft voorrang op de schatting</span></label><select data-m="${i}" data-v="sensor">${opties(sensoren, m.sensor)}</select></div>
       <div class="f wide"><label>Zonder meter: aan/uit <span class="hint">airco (climate) of schakelaar</span></label><select data-m="${i}" data-v="aan_entiteit">${opties(aanUit, m.aan_entiteit)}</select></div>
       <div class="f"><label>Geschat vermogen als hij aan staat <span class="hint">W – airco 2,5 kW: ± 500, 5 kW: ± 1.000</span></label><input type="number" step="50" data-m="${i}" data-v="schatting_w" data-num="1" value="${m.schatting_w || ""}"></div>
+      ${(m.aan_entiteit || "").startsWith("climate.") ? `
+      <div class="switch"><label>Slim sturen <span class="hint">verschuift alleen tijdelijk de temperatuur t.o.v. jouw instelling; zet nooit aan of uit</span></label><label class="toggle"><input type="checkbox" data-m="${i}" data-v="slim" ${m.slim ? "checked" : ""}><span></span></label></div>
+      <div class="f"><label>Bij dreigende kwartierpiek <span class="hint">°C zachter (verwarmen: lager, koelen: hoger)</span></label><input type="number" step="0.5" min="0" max="5" data-m="${i}" data-v="piek_graden" data-num="1" value="${m.piek_graden ?? 2}"></div>
+      <div class="f"><label>Bij zon-overschot of negatieve prijs <span class="hint">°C extra voorverwarmen/-koelen</span></label><input type="number" step="0.5" min="0" max="3" data-m="${i}" data-v="zon_graden" data-num="1" value="${m.zon_graden ?? 1}"></div>` : ""}
       <button type="button" class="btn-weg" data-mweg="${i}">Verwijderen</button></div>`).join("")
     : `<div class="sub" style="padding:10px 0">Nog geen meetpunten.</div>`;
-  $("mp-lijst").querySelectorAll("[data-m]").forEach(el => el.addEventListener("change", () => { mpLijst[+el.dataset.m][el.dataset.v] = el.dataset.num ? Number(el.value) : el.value; mpBewerkt = true; }));
+  $("mp-lijst").querySelectorAll("[data-m]").forEach(el => el.addEventListener("change", () => { mpLijst[+el.dataset.m][el.dataset.v] = el.type === "checkbox" ? el.checked : el.dataset.num ? Number(el.value) : el.value; mpBewerkt = true; if (el.dataset.v === "aan_entiteit") renderMp(false); }));
   $("mp-lijst").querySelectorAll("[data-mweg]").forEach(b => b.addEventListener("click", () => { mpLijst.splice(+b.dataset.mweg, 1); mpBewerkt = true; renderMp(false); }));
 }
 $("mp-nieuw").addEventListener("click", () => {
@@ -2033,7 +2098,7 @@ $("mp-nieuw").addEventListener("click", () => {
 });
 $("mp-airco").addEventListener("click", () => {
   const vrij = ((E && E.climate) || []).find(e => !mpLijst.some(m => m.aan_entiteit === e.id));
-  mpLijst.push({naam: vrij ? vrij.naam.slice(0, 30) : "Airco", sensor: "", aan_entiteit: vrij ? vrij.id : "", schatting_w: 500}); mpBewerkt = true; renderMp(false);
+  mpLijst.push({naam: vrij ? vrij.naam.slice(0, 30) : "Airco", sensor: "", aan_entiteit: vrij ? vrij.id : "", schatting_w: 500, slim: true, piek_graden: 2, zon_graden: 1}); mpBewerkt = true; renderMp(false);
 });
 $("mp-opslaan").addEventListener("click", async () => { if (await post({meetpunten: mpLijst}, $("mp-opslaan"))) { mpBewerkt = false; renderMp(true); } });
 function meetpuntenOverzicht(s) {

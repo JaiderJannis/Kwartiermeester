@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 5.8.0
+- **Airco's bedienen** (Overzicht → kaart *Airco's*): per airco de temperatuur (− / +), de modus (verwarmen, koelen, drogen…), de ventilator, en de binnentemperatuur. Werkt met elke airco die als climate-entiteit in Home Assistant zit, bv. via Panasonic Comfort Cloud. Voeg ze toe bij *Verbruikers → Alleen meten → + Airco zonder meter*.
+- **Airco's slim sturen** (per airco aan of uit te zetten):
+  - **dreigt je kwartierpiek**, dan zet Kwartiermeester de temperatuur even zachter, standaard 2 °C (verwarmen lager, koelen hoger)
+  - **bij zon-overschot of een negatieve prijs** wat extra voorverwarmen of voorkoelen, standaard 1 °C
+  - zet een airco **nooit aan of uit**, en verschuift alleen tijdelijk ten opzichte van jouw eigen temperatuur
+  - verander je zelf de temperatuur, dan wordt dat de nieuwe basis. Hij past hoogstens om de 5 minuten aan, behalve bij een dreigende piek.
+  - in testmodus, bij *Beheer uit* en bij het stoppen van de add-on gaan de airco's terug naar jouw instelling
+
 ## 5.7.1
 - **Grafieken werken weer.** Sinds 5.6.3 bleven de prijsgrafiek, de kwartierwaarden en de andere grafieken leeg, door een fout in de code van de assen.
 
