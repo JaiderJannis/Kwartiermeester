@@ -313,6 +313,17 @@
     * { transition: none !important; animation: none !important; }
     .stroom-bol { display: none; }
   }
+  /* ---- gsm: geen zijwaarts scrollen of inzoomen ---- */
+  /* Niets mag de pagina breder maken dan het scherm (lange namen, links of keuzelijsten) */
+  html, body { overflow-x: hidden; }
+  @supports (overflow: clip) { html, body { overflow-x: clip; } }
+  .f > *, .grid > *, .two > *, .hero > *, .lb-filters > *, .lb-rij > *, .eenh > *, .vb > *, .switch > label:first-child { min-width: 0; }
+  select, input, textarea { max-width: 100%; }
+  .f label, .hint, .sub, .status, .vb-rij, .lb-item span { overflow-wrap: anywhere; }
+  /* iOS zoomt automatisch in op invoervelden met tekst kleiner dan 16 px: op de gsm dus 16 px */
+  @media (max-width: 640px) {
+    input[type=number], input[type=time], input[type=password], input[type=text], input[type=date], input[type=search], select, textarea { font-size: 16px; }
+  }
 </style>
 </head>
 <body>

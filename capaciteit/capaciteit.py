@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.10.0"
+VERSIE = "5.10.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2674,27 +2674,40 @@ class Regelaar(analyse.AnalyseMixin):
                 soc = self.soc if self.soc is not None else 0
                 cap = s["batterij_capaciteit_kwh"]
                 ruimte_kwh = max(doel - soc, 0) / 100 * cap / 0.95
-                nodig_kwh = ruimte_kwh
-                reden = ""
-                if kandidaten:
-                    # Alleen bijladen wat je huis ook echt verbruikt in kwartieren die duur genoeg zijn om het
-                    # netladen te verantwoorden (één duur kwartier rechtvaardigt geen volle batterij).
-                    goedkoopst = min(p for p, _ in kandidaten)
-                    drempel = (goedkoopst + slijtage) / factor
-                    eerste = min(q for _, q in kandidaten)
-                    dure_kwh = sum(self.huis_kwh_op(q, nu) for q, p in reeks
-                                   if eerste < q <= eerste + 24 * 3600 and p >= drempel)
-                    in_batterij = max(soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
-                    nodig_kwh = min(ruimte_kwh, max(dure_kwh - in_batterij, 0) / 0.95)
-                    reden = (f"{nodig_kwh:.1f} kWh nodig voor de kwartieren vanaf {drempel:.3f} €/kWh "
-                             f"({dure_kwh:.1f} kWh verbruik, {in_batterij:.1f} kWh al in de batterij)")
                 # Het vermogen waarmee echt geladen kan worden: ook de grens van de omvormer voor laden van het net.
                 vermogen = min(s["batterij_max_w"], self.doel_w(nu) - s["marge_w"] - 1000)
                 if self.netladen_max_w:
                     vermogen = min(vermogen, self.netladen_max_w)
                 vermogen = max(vermogen, 500)
-                aantal = math.ceil(nodig_kwh / (vermogen / 1000 * 0.25)) if nodig_kwh > 0.05 else 0
-                uit = {q for _, q in sorted(kandidaten)[:aantal]}
+                per_kwartier = vermogen / 1000 * 0.25
+                nodig_kwh, reden = ruimte_kwh, ""
+                aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
+                uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
+                if kandidaten:
+                    # Alleen bijladen wat je huis ook echt verbruikt in kwartieren die duur genoeg zijn om het
+                    # netladen te verantwoorden (één duur kwartier rechtvaardigt geen volle batterij).
+                    goedkoopst = min(p for p, _ in kandidaten)
+                    drempel = (goedkoopst + slijtage) / factor
+                    nu_q = kwartier_start(nu)
+                    # Een paar keer rekenen: hoeveel nodig is, hangt af van wanneer er geladen wordt (tot dan levert
+                    # de batterij nog aan het huis), en wanneer er geladen wordt, hangt af van hoeveel nodig is.
+                    # (bij gelijke prijs liever later laden: dichter bij de dure uren, minder lang 'stilstaan')
+                    eerste = min(q for _, q in kandidaten)
+                    for _ in range(4):
+                        dure_kwh = sum(self.huis_kwh_op(q, nu) for q, p in reeks
+                                       if eerste < q <= eerste + 24 * 3600 and p >= drempel)
+                        in_batterij = max(soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
+                        if s.get("bat_bron", "auto") != "net":  # bij 'Huis gebruikt: Net' levert ze tussendoor niet
+                            tussendoor = sum(self.huis_kwh_op(q, nu) for q, _ in reeks if nu_q <= q < eerste)
+                            in_batterij = max(in_batterij - tussendoor, 0)
+                        nodig_kwh = min(ruimte_kwh, max(dure_kwh - in_batterij, 0) / 0.95)
+                        aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
+                        uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
+                        if not uit or min(uit) == eerste:
+                            break
+                        eerste = min(uit)
+                    reden = (f"{nodig_kwh:.1f} kWh nodig voor de kwartieren vanaf {drempel:.3f} €/kWh "
+                             f"({dure_kwh:.1f} kWh verbruik, {in_batterij:.1f} kWh nog in de batterij bij het laden)")
                 self.bat_laad_reden = reden if uit else ""
                 # Wat er echt geladen wordt (voor de uitleg): niet het doel, maar wat de dure uren nodig hebben.
                 if uit:
