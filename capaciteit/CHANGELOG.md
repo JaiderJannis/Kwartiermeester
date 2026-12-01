@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.10.2
+- **Batterij levert weer als ze mag:** Kwartiermeester leest elke minuut het maximale ontlaadvermogen op de omvormer na. Stond dat nog op 0 W terwijl ontladen mocht, door een herstart, een mislukte opdracht, testmodus of een wijziging in FusionSolar, dan zet hij het recht en zet hij het in het logboek. Vroeger bleef de batterij dan stilstaan en kwam alles van het net.
+- **Testmodus uit:** de omvormer wordt eerst in een gekende toestand gezet. Wat in testmodus "zou" gebeuren, telde vroeger al als gedaan, waardoor een blokkering of netladen na testmodus soms niet echt verstuurd werd.
+- **Logboek:** "Back-up bewaard" stond bij Piek (door het woord "kwartiermeester"), en wijzigingen aan testmodus stonden bij Test. Beide staan nu juist.
+
 ## 5.10.1
 - **Netladen rekent met wat er bij het laden nog in de batterij zit.** Tot het laadmoment (bv. 03:00) levert de batterij nog aan je huis. Vroeger telde Kwartiermeester toch het niveau van nu mee (bv. 18 %) en laadde hij daardoor te weinig bij voor de dure uren van de volgende dag. Bij gelijke prijs laadt hij liever later, dichter bij de dure uren.
 - **Gsm:** de pagina wordt nooit meer breder dan het scherm (lange namen en keuzelijsten), en iPhone zoomt niet meer vanzelf in als je op een invoerveld tikt.

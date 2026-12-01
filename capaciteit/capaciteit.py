@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.10.1"
+VERSIE = "5.10.2"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -875,17 +875,17 @@ class Regelaar(analyse.AnalyseMixin):
     @staticmethod
     def gebeurtenis_soort(tekst):
         t = tekst.lower()
-        if "test" in t and ("zou" in t or "testmodus" in t):
-            return "test"
         if t.startswith("via dashboard") or t.startswith("via home assistant") or "instellingen" in t:
             return "instelling"
+        if "test" in t and ("zou" in t or "testmodus" in t):
+            return "test"
         if "airco" in t:
             return "airco"
         if "batterij" in t or "netladen" in t or "verkoop" in t:
             return "batterij"
         if "laadpaal" in t or "laden" in t and "auto" in t or "fase" in t or "wagen" in t or "sessie" in t:
             return "laadpaal"
-        if "piek" in t or "kwartier" in t:
+        if "piek" in t or re.search(r"\bkwartier(en)?\b", t):  # niet "kwartiermeester"
             return "piek"
         return "algemeen"
 
@@ -2213,6 +2213,19 @@ class Regelaar(analyse.AnalyseMixin):
                 redenen.append("sparen voor de dure uren")
         wil_blok = bool(redenen)
         ontl = self.ent.get("entiteit_batterij_max_ontladen")
+        # Elke minuut de echte waarde op de omvormer nalezen: staat die anders dan Kwartiermeester denkt
+        # (bv. na een herstart, een mislukte opdracht of handmatig in FusionSolar), dan corrigeert de stap hieronder.
+        if ontl and not self.ha.droog and nu - getattr(self, "_ontlaad_gecontroleerd", 0.0) >= 60:
+            self._ontlaad_gecontroleerd = nu
+            try:
+                werkelijk_blok = self.ha.getal(ontl) < 50
+                if werkelijk_blok != self.ontlaad_geblokkeerd:
+                    self.gebeurtenis("Batterij: max. ontlaadvermogen op de omvormer stond " +
+                                     ("op 0 W terwijl ontladen mocht – rechtgezet" if werkelijk_blok
+                                      else "open terwijl ontladen tegengehouden moest worden – rechtgezet"))
+                    self.ontlaad_geblokkeerd = werkelijk_blok
+            except Exception as e:  # noqa: BLE001
+                log.info("Max. ontlaadvermogen nalezen: %s", e)
         if ontl and wil_blok != self.ontlaad_geblokkeerd:
             waarde = 0 if wil_blok else (self.ontlaad_max or 5000)
             self.ha.dienst("number", "set_value", {"entity_id": ontl, "value": waarde})
@@ -3903,6 +3916,11 @@ class Regelaar(analyse.AnalyseMixin):
                 # staan terwijl Kwartiermeester niets meer stuurt.
                 self.batterij_vrijgeven("testmodus aan", opnieuw_na_s=0)
                 self._airco_herstellen("testmodus aan")
+            elif self.ha.droog and not droog:
+                # Testmodus gaat uit: in testmodus werden de vlaggen bijgewerkt zonder dat er iets gestuurd werd.
+                # Eerst de omvormer in een gekende toestand zetten, dan stuurt de volgende stap alles echt.
+                self.ha.droog = False
+                self.batterij_vrijgeven("testmodus uit", opnieuw_na_s=0)
             self.ha.droog = droog
             if self.stoppen:  # SIGTERM: niets meer sturen, afsluiten() ruimt op
                 return
