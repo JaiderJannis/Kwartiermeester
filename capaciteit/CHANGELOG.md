@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.6.3
+- **Alles in W:** vermogens staan overal in watt (bv. 3.400 W in plaats van 3,4 kW): op het dashboard, in de grafieken, op de gezinsweergave en in de meldingen. Energie blijft in kWh, en het capaciteitstarief blijft in € per kW per jaar, zoals op je factuur.
+- **Energie op dit moment:** laadt de batterij van het net, dan toont het rechterpaneel dat nu apart ("Batterij laden van het net") met het totaal van het net eronder. Vroeger stond daar alleen het huisverbruik (bv. 400 W), terwijl je 3.400 W van het net haalde.
+
 ## 5.6.2
 - **App op je gsm:** de kolom met de pincode schoof uit de kaart door de lange link van de gezinsweergave. Lange links breken nu af.
 - **Gezinsweergave:** de link gebruikt nu de eigen poort (bv. `http://192.168.0.224:8096/gezin`) in plaats van de ingress-link van Home Assistant. Die bevat een tijdelijke sleutel en werkte later of op een ander toestel niet meer.

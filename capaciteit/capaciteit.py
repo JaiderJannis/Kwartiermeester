@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.6.2"
+VERSIE = "5.6.3"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -310,6 +310,11 @@ NIET_VERBONDEN = {"off", "disconnected", "available", "unavailable", "unknown", 
                   "niet verbonden", "beschikbaar", "uit", "not_connected", "a", "ready"}
 
 log = logging.getLogger("capaciteit")
+
+
+def w_tekst(w):
+    """Vermogen als tekst in W met Belgische duizendtallen: 3400 → '3.400 W'."""
+    return f"{round(w or 0):,}".replace(",", ".") + " W"
 
 
 def kwartier_start(ts):
@@ -1134,8 +1139,8 @@ class Regelaar(analyse.AnalyseMixin):
         if abs(net - self.net_reserve_w) > s.get("net_max_afwijking_w", 1500):
             self.net_afwijking_sinds = self.net_afwijking_sinds or nu
             if nu - self.net_afwijking_sinds >= 90:
-                return (f"wijkt {abs(net - self.net_reserve_w) / 1000:.1f} kW af van de netmeter "
-                        f"(hoofd {net:.0f} W, netmeter {self.net_reserve_w:.0f} W)").replace(".", ",", 1)
+                return (f"wijkt {w_tekst(abs(net - self.net_reserve_w))} af van de netmeter "
+                        f"(hoofd {w_tekst(net)}, netmeter {w_tekst(self.net_reserve_w)})")
         else:
             self.net_afwijking_sinds = None
         return ""
@@ -1544,14 +1549,14 @@ class Regelaar(analyse.AnalyseMixin):
         maand = lokale_tijd(self.q_start, "%Y-%m")
         pieken = {p["maand"]: p for p in self.db.maandpieken(2)}
         if maand in pieken and pieken[maand]["ts"] == self.q_start and gem > FLUVIUS_MINIMUM_W:
-            self.gebeurtenis(f"Nieuwe maandpiek: {gem / 1000:.2f} kW om {lokale_tijd(self.q_start)}")
+            self.gebeurtenis(f"Nieuwe maandpiek: {w_tekst(gem)} om {lokale_tijd(self.q_start)}")
             if self.settings.get("melding_nieuwe_piek") and gem > self.settings["doel_w"]:
                 self._melden("📈 Nieuwe maandpiek",
-                             f"Het kwartier van {lokale_tijd(self.q_start)} kwam uit op {gem / 1000:.2f} kW, "
-                             f"boven je doel van {self.settings['doel_w'] / 1000:.1f} kW.")
+                             f"Het kwartier van {lokale_tijd(self.q_start)} kwam uit op {w_tekst(gem)}, "
+                             f"boven je doel van {w_tekst(self.settings['doel_w'])}.")
         self._maandpiek_cache = (0.0, None, 0)
         if gem > self.settings["doel_w"]:
-            self.gebeurtenis(f"Kwartier {lokale_tijd(self.q_start)} boven doel: {gem / 1000:.2f} kW")
+            self.gebeurtenis(f"Kwartier {lokale_tijd(self.q_start)} boven doel: {w_tekst(gem)}")
 
     # ------------------------------------------------------- budget
     def berekenen(self, nu=None):
@@ -2662,7 +2667,7 @@ class Regelaar(analyse.AnalyseMixin):
                 verwacht = f" Verwachte zon rest van vandaag: {self.zon_vandaag_rest:.1f} kWh.".replace(".", ",", 1) \
                     if self.zon_vandaag_rest else ""
                 self.melding("batterij_zon", "☀️ Batterij laadt met zon",
-                             f"De batterij laadt met {zon_naar_batt / 1000:.1f} kW zonnestroom en staat op {self.soc:.0f} %.".replace(".", ",", 1)
+                             f"De batterij laadt met {w_tekst(zon_naar_batt)} zonnestroom en staat op {self.soc:.0f} %."
                              + verwacht, wacht_s=3600)
         else:
             self._zon_laadt_sinds = None
@@ -2672,8 +2677,8 @@ class Regelaar(analyse.AnalyseMixin):
             zon_te_veel = sv.get("zon_naar", {}).get("net", 0)
             self.melding("batterij_zon", "🔋 Batterij vol met zon",
                          "De batterij is vol (100 %) met zonnestroom." +
-                         (f" Er gaat nu {zon_te_veel / 1000:.1f} kW naar het net – een goed moment voor de wasmachine of de auto."
-                          .replace(".", ",", 1) if zon_te_veel > 500 else ""), wacht_s=3600)
+                         (f" Er gaat nu {w_tekst(zon_te_veel)} naar het net – een goed moment voor de wasmachine of de auto."
+                          if zon_te_veel > 500 else ""), wacht_s=3600)
 
     def _dagrapport(self, nu):
         s = self.settings
@@ -2685,7 +2690,7 @@ class Regelaar(analyse.AnalyseMixin):
         self._dagrapport_dag = dag
         k = self.kosten or {}
         pieken = [x["gem_w"] for x in self.db.kwartieren(d.replace(hour=0, minute=0, second=0).timestamp())]
-        tekst = (f"Hoogste kwartier vandaag: {max(pieken) / 1000:.2f} kW" if pieken else "Nog geen kwartieren gemeten") + \
+        tekst = (f"Hoogste kwartier vandaag: {w_tekst(max(pieken))}" if pieken else "Nog geen kwartieren gemeten") + \
             f"\nVan het net: {k.get('afname_kwh', 0):.1f} kWh – € {k.get('afname_eur', 0):.2f}" + \
             f"\nAuto: {k.get('auto_kwh', 0):.1f} kWh (waarvan {k.get('auto_zon_kwh', 0):.1f} kWh eigen stroom)" + \
             (f"\nBatterij goedkoop geladen: {k.get('batterij_net_kwh', 0):.1f} kWh" if k.get("batterij_net_kwh") else "")
@@ -3044,7 +3049,7 @@ class Regelaar(analyse.AnalyseMixin):
         piek = next((p for p in self.db.maandpieken(13) if p["maand"] == vorige), None)
         dagen = [x for x in self.db.kosten_dagen(vorige + "-01") if x["dag"].startswith(vorige)]
         som = self._optellen(dagen)
-        regels = [f"Maandpiek: {piek['piek_w'] / 1000:.2f} kW (doel {s['doel_w'] / 1000:.1f} kW)" if piek else
+        regels = [f"Maandpiek: {w_tekst(piek['piek_w'])} (doel {w_tekst(s['doel_w'])})" if piek else
                   "Maandpiek: geen metingen"]
         if dagen:
             regels += [

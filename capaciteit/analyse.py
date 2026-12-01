@@ -50,6 +50,10 @@ def _versie(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:3])
 
 
+def _w(w):
+    return f"{round(w or 0):,}".replace(",", ".") + " W"
+
+
 def _komma(x, n=2):
     return f"{x:.{n}f}".replace(".", ",")
 
@@ -764,7 +768,7 @@ class AnalyseMixin:
                 return ""
             v = x - y
             return f" ({'+' if v >= 0 else '−'}{eenheid} {_komma(abs(v), 2) if eenheid == '€' else _komma(abs(v), 0)} t.o.v. vorige week)"
-        tekst = (f"Hoogste kwartier: {_komma(piek / 1000, 2)} kW" if piek else "Geen kwartieren gemeten") + \
+        tekst = (f"Hoogste kwartier: {_w(piek)}" if piek else "Geen kwartieren gemeten") + \
             f"\nVan het net: {_komma(a['afname_kwh'], 0)} kWh – netto € {_komma(a['netto_eur'], 2)}" + \
             vgl(a["netto_eur"], b["netto_eur"] if b else None) + \
             f"\nOpgeleverd door zon, batterij en slim laden: € {_komma(a['besparing_eur'], 2)}" + \
@@ -1150,7 +1154,7 @@ class AnalyseMixin:
                 oordeel, titel, uitleg = "goed", "Nu gebruiken!", "De stroomprijs is negatief: verbruiken levert geld op."
             elif overschot >= 800:
                 oordeel, titel = "goed", "Goed moment"
-                uitleg = f"De zon levert {_komma(overschot / 1000, 1)} kW meer dan het huis gebruikt."
+                uitleg = f"De zon levert {_w(overschot)} meer dan het huis gebruikt."
             elif prijs is not None and laag is not None and prijs <= laag:
                 oordeel, titel, uitleg = "goed", "Goed moment", "De stroom is nu goedkoop."
             elif prijs is not None and hoog is not None and prijs >= hoog:
