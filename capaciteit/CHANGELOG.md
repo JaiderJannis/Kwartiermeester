@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 5.9.0
+- **Kies zelf: net of batterij.** Met de schakelaar *Huis gebruikt* (in "Energie op dit moment" en op het tabblad Batterij, ook als keuzelijst in Home Assistant):
+  - **Automatisch:** zoals vroeger, Kwartiermeester beslist (sparen voor dure uren, minimumniveau…)
+  - **Net:** de batterij levert niet en je huis draait op het net. Dreigt je kwartierpiek, dan helpt de batterij toch.
+  - **Batterij:** de batterij levert altijd zolang ze kan, ook als sparen voor later voordeliger zou zijn
+  - Netladen en verkopen werken los daarvan zoals ingesteld.
+
 ## 5.8.1
 - **Airco's: verticaal en horizontaal swingen** instellen op de kaart *Airco's* (↕ en ↔). Kwartiermeester neemt de standen over van de airco in Home Assistant. Zet je integratie het swingen in aparte keuzelijsten van hetzelfde toestel, zoals Panasonic Comfort Cloud, dan vindt hij die vanzelf.
 

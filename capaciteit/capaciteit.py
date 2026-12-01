@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.8.1"
+VERSIE = "5.9.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -207,6 +207,7 @@ DEFAULT_SETTINGS = {
     "maanddoel_max_w": 8000,
     # Batterij sparen voor de dure uren
     "bat_sparen": True,
+    "bat_bron": "auto",        # huis van: auto (Kwartiermeester kiest) | net (batterij levert niet) | batterij
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
     # Negatieve prijzen
@@ -2126,8 +2127,13 @@ class Regelaar(analyse.AnalyseMixin):
         sparen = self.spaar_plan(nu)
         # Dreigt de kwartierpiek, dan mag de batterij altijd helpen (behalve voor de auto).
         piek_dreigt = ber["prognose_w"] > self.doel_w(nu) - s["marge_w"]
+        bron = s.get("bat_bron", "auto")
         if self.verkopen_actief:
             redenen = []
+        elif bron == "batterij":
+            pass  # je koos zelf: de batterij levert (alleen de regel voor de auto blijft)
+        elif bron == "net" and not piek_dreigt:
+            redenen.append("je koos: huis van het net")
         elif not piek_dreigt:
             # Ondergrens: onder 'Batterij levert tot' blijft de rest als reserve voor een piek (2 % marge tegen pendelen).
             grens_soc = s["bat_min_soc"] + (2 if self.ontlaad_reden.startswith("batterij op minimum") else 0)
@@ -3597,7 +3603,7 @@ class Regelaar(analyse.AnalyseMixin):
                    "device": apparaat, "availability_topic": f"{MQTT_BASIS}/status",
                    "state_topic": f"{MQTT_BASIS}/state", **extra}
             if soort == "select":
-                cfg["value_template"] = "{{ value_json.lp_modus_naam }}"
+                cfg["value_template"] = "{{ value_json.%s_naam }}" % sleutel
             elif soort in ("switch", "binary_sensor"):
                 cfg["value_template"] = "{{ 'ON' if value_json.%s else 'OFF' }}" % sleutel
             else:
@@ -3628,7 +3634,12 @@ class Regelaar(analyse.AnalyseMixin):
             return
         sleutel = topic.rsplit("/", 1)[-1]
         waarde = inhoud.strip()
-        if sleutel == "lp_modus":
+        if sleutel == "bat_bron":
+            bron = {"automatisch": "auto", "auto": "auto", "net": "net", "batterij": "batterij"}.get(waarde.lower())
+            if not bron:
+                return
+            nieuw = {"bat_bron": bron}
+        elif sleutel == "lp_modus":
             modus = next((k for k, v in MQTT_MODI.items() if v.lower() == waarde.lower() or k == waarde.lower()), None)
             if not modus:
                 return
@@ -3668,6 +3679,7 @@ class Regelaar(analyse.AnalyseMixin):
             "batterij": bat, "besparing_maand": round(maand["besparing_eur"], 2), "besparing_jaar": round(jaar["besparing_eur"], 2),
             "negatieve_prijs": self.neg_nu, "piek_dreigt": ber["prognose_w"] > self.doel_w(nu),
             "lp_modus_naam": MQTT_MODI.get(s["lp_modus"], s["lp_modus"]),
+            "bat_bron_naam": {"auto": "Automatisch", "net": "Net", "batterij": "Batterij"}.get(s.get("bat_bron", "auto"), "Automatisch"),
             "actief": s["actief"], "bat_sparen": s.get("bat_sparen"), "bat_netladen": s.get("bat_netladen"),
             "maanddoel_slim": s.get("maanddoel_slim"), "neg_actief": s.get("neg_actief"), "doel_w": s["doel_w"],
             "vakantie": bool(s.get("vakantie")),
@@ -3949,6 +3961,10 @@ class Regelaar(analyse.AnalyseMixin):
                     continue
                 if sleutel == "prijs_entiteit":
                     self.prijzen.laatst_opgehaald = 0.0
+                if sleutel == "bat_bron":
+                    if str(waarde) in ("auto", "net", "batterij"):
+                        s[sleutel] = str(waarde)
+                    continue
                 if sleutel == "netsoort":
                     if str(waarde) in ("230", "400"):
                         s[sleutel] = str(waarde)
@@ -4549,6 +4565,7 @@ MQTT_ENTITEITEN = [
     ("binary_sensor", "negatieve_prijs", "Negatieve prijs", {"icon": "mdi:cash-minus"}),
     ("binary_sensor", "piek_dreigt", "Kwartierpiek dreigt", {"device_class": "problem"}),
     ("select", "lp_modus", "Laadmodus", {"options": list(MQTT_MODI.values()), "icon": "mdi:car-electric"}),
+    ("select", "bat_bron", "Huis gebruikt", {"options": ["Automatisch", "Net", "Batterij"], "icon": "mdi:home-lightning-bolt"}),
     ("switch", "actief", "Beheer actief", {"icon": "mdi:shield-check"}),
     ("switch", "bat_sparen", "Batterij sparen voor dure uren", {"icon": "mdi:battery-clock"}),
     ("switch", "bat_netladen", "Batterij goedkoop netladen", {"icon": "mdi:battery-charging-high"}),
@@ -4582,7 +4599,7 @@ def geheim_laden():
 
 
 # Instellingen die we in het logboek zetten als ze via het dashboard veranderen (wie zette wat aan?)
-LOG_INSTELLINGEN = ("actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
+LOG_INSTELLINGEN = ("bat_bron", "actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
                     "batterij_sturen", "doel_w")
 
 
