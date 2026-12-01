@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.3.2"
+VERSIE = "5.3.3"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -1938,7 +1938,9 @@ class Regelaar:
         else:
             q0 = kwartier_start(nu)
             laad = sorted(q for q in self.bat_laad_kwartieren(nu) if q > q0)
-            eind = min(laad[0] if laad else nu + 24 * 3600, nu + 24 * 3600)
+            # Tot de volgende laadbeurt van het net; is er geen, dan over alle bekende prijzen (max. 48 u),
+            # zodat een duurdere avond morgen niet buiten beeld valt.
+            eind = min(laad[0] if laad else nu + 48 * 3600, nu + 48 * 3600)
             reeks = [(q, self.allin(p)) for q, p in self.prijzen.reeks(q0, eind)]
             reeks = [(q, p) for q, p in reeks if p is not None]
             if len(reeks) < 4:
@@ -1946,9 +1948,11 @@ class Regelaar:
             else:
                 cap = s["batterij_capaciteit_kwh"]
                 beschikbaar = max(self.soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
-                uur = datetime.fromtimestamp(nu).hour
-                if self.zon_vandaag_rest and uur < 15:  # wat de zon vandaag nog in de batterij steekt
-                    beschikbaar += self.zon_vandaag_rest * s["zon_aandeel_batterij"] / 100
+                try:  # wat de zon tot het einde van die periode nog in de batterij steekt
+                    zon = self.zon_kwh_tussen(nu, eind)
+                except Exception:  # noqa: BLE001
+                    zon = 0.0
+                beschikbaar += (zon or 0.0) * s["zon_aandeel_batterij"] / 100
                 per_q = self.huis_kwh_per_kwartier(nu)
                 n = int(beschikbaar / per_q)
                 if n >= len(reeks):
@@ -1969,7 +1973,8 @@ class Regelaar:
                         # ook als de prijs intussen wat stijgt (anders gaat het in- en uit).
                         uit["blokkeren"] = True
                         komma = lambda x: f"{x:.3f}".replace(".", ",")
-                        uit["uitleg"] = (f"Spaart de batterij ({self.soc:.0f} %) tot "
+                        dag = "" if datetime.fromtimestamp(eerste).date() == datetime.fromtimestamp(nu).date() else "morgen "
+                        uit["uitleg"] = (f"Spaart de batterij ({self.soc:.0f} %) tot {dag}"
                                          f"{lokale_tijd(eerste, '%H:%M')}, dan begint de dure periode: nu kost stroom "
                                          f"{komma(p_nu)}, dan {komma(grens)} €/kWh of meer.")
                     else:

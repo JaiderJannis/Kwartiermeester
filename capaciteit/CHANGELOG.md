@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.3.3
+- Batterij sparen kijkt verder vooruit: als er geen laadbeurt van het net gepland is, bekijkt het alle bekende prijzen (tot 48 u) in plaats van 24 u. Is morgenavond duurder dan vanavond, dan spaart de batterij daarvoor.
+- De verwachte zon tot dan (ook van morgen) telt mee als extra energie in de batterij.
+- De uitleg zegt "tot morgen 17:45" als het sparen tot de volgende dag loopt.
+
 ## 5.3.2
 - Batterij sparen houdt nu vol: eenmaal aan het sparen blijft de batterij dicht tot het eerste dure kwartier, ook als de prijs intussen wat stijgt. Voorheen liet ze los zodra de prijs boven de 20 %-marge kwam, waardoor de batterij toch leegliep.
 - De uitleg zegt nu tot hoe laat de batterij spaart.
