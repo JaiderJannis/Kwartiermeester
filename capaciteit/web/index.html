@@ -80,6 +80,16 @@
   .toggle input:checked + span::after { transform: translateX(20px); }
   .status { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 14px; }
   .status b { font-variant-numeric: tabular-nums; }
+  .lb-filters { display: grid; gap: 10px; margin: 6px 0 12px; }
+  .lb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .lb-chips button { border: 1px solid var(--line); background: var(--soft); color: var(--ink); padding: 6px 11px; border-radius: 99px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+  .lb-chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .lb-rij { display: flex; gap: 8px; flex-wrap: wrap; }
+  .lb-rij input { flex: 1 1 220px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 14px system-ui; }
+  .lb-rij select { width: auto; }
+  .lb-dag { margin: 14px 0 4px; font: 700 13px system-ui; color: var(--muted); text-transform: capitalize; }
+  .lb-item { display: grid; grid-template-columns: 48px 22px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+  .lb-item time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
   .log { max-height: 260px; overflow: auto; font-size: 13px; }
   .log div { padding: 5px 0; border-bottom: 1px solid var(--line); }
   .log time { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
@@ -324,6 +334,7 @@
   <button data-tab="airco" id="tab-airco" hidden>Airco's</button>
   <button data-tab="kosten">Verbruik</button>
   <button data-tab="analyse">Analyse</button>
+  <button data-tab="logboek">Logboek</button>
 </nav>
 
 <main>
@@ -367,7 +378,9 @@
           <div class="label" style="margin-top:12px">Huis gebruikt</div>
           <div class="seg seg3" data-bbseg><button data-bb="auto">Automatisch</button><button data-bb="net">Net</button><button data-bb="batterij">Batterij</button></div>
           <div class="sub" data-bbuitleg>&nbsp;</div>
-          <div class="switch" style="margin-top:8px"><label>Batterij laden van het net <span class="hint" data-nluitleg>in de goedkope uren, volgens je instellingen bij Batterij</span></label><label class="toggle"><input type="checkbox" data-k="bat_netladen" aria-label="Batterij laden van het net"><span></span></label></div>
+          <div class="label" style="margin-top:12px">Batterij laden van het net</div>
+          <div class="seg seg3"><button data-nl="uit">Uit</button><button data-nl="auto">Automatisch</button><button data-nl="nu">Nu laden</button></div>
+          <div class="sub" data-nluitleg>&nbsp;</div>
         </div>
       </div>
     </div>
@@ -444,6 +457,25 @@
     <div class="sub" id="airco-leeg" style="padding:14px 4px">Nog geen airco's. Voeg ze toe bij <b>Instellingen → Verbruikers → Alleen meten → + Airco zonder meter</b>.</div>
   </section>
 
+  <!-- ===================== LOGBOEK ===================== -->
+  <section class="tab" data-tab="logboek" hidden>
+    <div class="card">
+      <h2>📒 Logboek <span class="legend" id="lb-info"></span></h2>
+      <div class="lb-filters">
+        <div class="lb-chips" id="lb-soort">
+          <button data-s="" class="on">Alles</button><button data-s="batterij">🔋 Batterij</button><button data-s="airco">❄️ Airco</button>
+          <button data-s="laadpaal">🚗 Laadpaal</button><button data-s="piek">📈 Piek</button><button data-s="instelling">⚙️ Instellingen</button>
+          <button data-s="test">🧪 Test</button><button data-s="algemeen">ℹ️ Overige</button>
+        </div>
+        <div class="lb-rij">
+          <input type="search" id="lb-zoek" placeholder="Zoeken, bv. netladen" aria-label="Zoeken in het logboek">
+          <select id="lb-dagen" aria-label="Periode"><option value="1">Vandaag en gisteren</option><option value="7" selected>7 dagen</option><option value="30">30 dagen</option><option value="90">90 dagen</option></select>
+        </div>
+      </div>
+      <div id="lb-lijst" class="lb-lijst"><div class="sub">Laden…</div></div>
+    </div>
+  </section>
+
   <!-- ===================== BATTERIJ ===================== -->
   <section class="tab" data-tab="batterij" hidden>
     <div class="two">
@@ -456,7 +488,9 @@
         <div class="label" style="margin-top:10px">Huis gebruikt</div>
           <div class="seg seg3" data-bbseg><button data-bb="auto">Automatisch</button><button data-bb="net">Net</button><button data-bb="batterij">Batterij</button></div>
           <div class="sub" data-bbuitleg>&nbsp;</div>
-          <div class="switch" style="margin-top:8px"><label>Batterij laden van het net <span class="hint" data-nluitleg>in de goedkope uren, volgens je instellingen bij Batterij</span></label><label class="toggle"><input type="checkbox" data-k="bat_netladen" aria-label="Batterij laden van het net"><span></span></label></div>
+          <div class="label" style="margin-top:12px">Batterij laden van het net</div>
+          <div class="seg seg3"><button data-nl="uit">Uit</button><button data-nl="auto">Automatisch</button><button data-nl="nu">Nu laden</button></div>
+          <div class="sub" data-nluitleg>&nbsp;</div>
         <div class="status" id="bat-status">–</div>
         <h3>Wanneer laadt de batterij van het net?</h3>
         <div class="status" id="bat-plan">–</div>
@@ -639,6 +673,7 @@
       </div>
       <div class="card" style="margin-top:14px">
       <h2>Gebeurtenissen <span class="legend" id="versie"></span></h2>
+      <div class="sub" style="margin-bottom:6px">Alles van de laatste 90 dagen, met zoeken en filters, staat in het tabblad <a href="#" onclick="toonTab('logboek');return false">Logboek</a>.</div>
       <div class="log" id="log"></div>
     </div>
       </div>
@@ -994,6 +1029,7 @@ function toonTab(t) {
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
   if (t === "kosten") grafieken();
   if (t === "analyse") analyse();
+  if (t === "logboek") logboek();
   if (t === "batterij") batterijGezondheid();
   window.scrollTo({top: 0});
 }
@@ -1014,6 +1050,30 @@ $("inst-terug").addEventListener("click", () => toonTab(vorigeTab || "overzicht"
 document.querySelectorAll("[data-inst]").forEach(b => b.addEventListener("click", () => { toonTab("instellingen"); toonSec(b.dataset.inst); }));
 let vorigeTab = "overzicht";
 document.querySelectorAll("[data-ga]").forEach(c => c.addEventListener("click", () => toonTab(c.dataset.ga)));
+
+// ---------- logboek ----------
+const LB_IC = {batterij: "🔋", airco: "❄️", laadpaal: "🚗", piek: "📈", instelling: "⚙️", test: "🧪", algemeen: "ℹ️"};
+let lbSoort = "", lbZoekT = null;
+async function logboek() {
+  const q = new URLSearchParams({dagen: $("lb-dagen").value, soort: lbSoort, zoek: $("lb-zoek").value.trim()});
+  let d; try { d = await (await fetch("api/gebeurtenissen?" + q)).json(); } catch { return; }
+  const items = d.items || [];
+  $("lb-info").textContent = `${nl(items.length)} gebeurtenissen · bewaard ${d.dagen_bewaard} dagen`;
+  if (!items.length) { $("lb-lijst").innerHTML = '<div class="sub" style="padding:10px 0">Niets gevonden in deze periode.</div>'; return; }
+  let html = "", dag = "";
+  for (const g of items) {
+    const dt = new Date(g.ts * 1000);
+    const d2 = dt.toLocaleDateString("nl-BE", {weekday: "long", day: "numeric", month: "long"});
+    if (d2 !== dag) { dag = d2; html += `<div class="lb-dag">${esc(d2)}</div>`; }
+    html += `<div class="lb-item"><time>${dt.toLocaleTimeString("nl-BE", {hour: "2-digit", minute: "2-digit"})}</time><span title="${esc(g.soort)}">${LB_IC[g.soort] || "ℹ️"}</span><span>${esc(g.tekst)}</span></div>`;
+  }
+  $("lb-lijst").innerHTML = html;
+}
+document.querySelectorAll("#lb-soort button").forEach(b => b.addEventListener("click", () => {
+  lbSoort = b.dataset.s; document.querySelectorAll("#lb-soort button").forEach(x => x.classList.toggle("on", x === b)); logboek();
+}));
+$("lb-dagen").addEventListener("change", logboek);
+$("lb-zoek").addEventListener("input", () => { clearTimeout(lbZoekT); lbZoekT = setTimeout(logboek, 300); });
 
 // ---------- airco's ----------
 const AC_ACTIE = {heating: "verwarmt", cooling: "koelt", idle: "wacht", off: "uit", drying: "droogt", fan: "ventileert", preheating: "warmt op", defrosting: "ontdooit"};
@@ -1194,6 +1254,8 @@ document.querySelectorAll("[data-k]").forEach(el => {
 });
 document.querySelectorAll("#modi button").forEach(b => b.addEventListener("click", () => post({lp_modus: b.dataset.m}, b)));
 document.querySelectorAll("[data-bb]").forEach(b => b.addEventListener("click", () => post({bat_bron: b.dataset.bb}, b)));
+document.querySelectorAll("[data-nl]").forEach(b => b.addEventListener("click", () => post(
+  b.dataset.nl === "uit" ? {bat_netladen: false, bat_netladen_nu: false} : b.dataset.nl === "auto" ? {bat_netladen: true, bat_netladen_nu: false} : {bat_netladen_nu: true}, b)));
 const BB_UITLEG = {auto: "Kwartiermeester kiest: de batterij levert, behalve als hij spaart voor duurdere uren.",
   net: "De batterij levert niet: je huis draait op het net. Dreigt je kwartierpiek, dan helpt de batterij toch.",
   batterij: "De batterij levert altijd zolang ze kan, ook als het later duurder is."};
@@ -1350,8 +1412,12 @@ function render(s) {
   const bb = ins.bat_bron || "auto";
   document.querySelectorAll("[data-bb]").forEach(bt => bt.classList.toggle("on", bt.dataset.bb === bb));
   document.querySelectorAll("[data-bbuitleg]").forEach(el => el.textContent = BB_UITLEG[bb] || "");
-  document.querySelectorAll("[data-nluitleg]").forEach(el => el.textContent = !ins.bat_netladen ? "staat uit – de batterij laadt alleen met zon"
-    : s.netladen_actief ? "laadt nu van het net" : (s.bat_uitleg || "in de goedkope uren, volgens je instellingen bij Batterij"));
+  const nl_ = ins.bat_netladen_nu ? "nu" : ins.bat_netladen ? "auto" : "uit";
+  document.querySelectorAll("[data-nl]").forEach(bt => bt.classList.toggle("on", bt.dataset.nl === nl_));
+  document.querySelectorAll("[data-nluitleg]").forEach(el => el.textContent = nl_ === "uit"
+    ? "Uit: de batterij laadt alleen met zon." + (s.netladen_actief ? " (Stopt binnen een minuut.)" : "")
+    : nl_ === "nu" ? (s.bat_uitleg || `Laadt nu tot ${ins.bat_doel_soc} %, ongeacht de prijs.`) + " Daarna gaat hij terug naar Automatisch."
+    : "Automatisch: " + (s.bat_uitleg || "laadt in de goedkope uren, volgens je instellingen bij Batterij."));
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
   $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
   if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;
@@ -2436,6 +2502,7 @@ let start = "overzicht"; try { start = localStorage.getItem("km-tab") || start; 
 status().then(() => { laadEntiteiten(); toonTab(start); });
 let hertekenTimer; window.addEventListener("resize", () => { clearTimeout(hertekenTimer); hertekenTimer = setTimeout(grafieken, 250); });
 setInterval(status, 3000);
+setInterval(() => { if (tab === "logboek" && !document.hidden) logboek(); }, 15000);
 setInterval(grafieken, 60000);
 setInterval(() => { if (tab === "kosten") kosten(); }, 60000);
 setInterval(laadEntiteiten, 120000);

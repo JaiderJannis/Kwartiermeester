@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 5.10.0
+- **Batterij laden van het net: Uit / Automatisch / Nu laden** (onder "Huis gebruikt" en op het tabblad Batterij):
+  - **Uit:** de batterij laadt alleen met zon
+  - **Automatisch:** laadt in de goedkope uren, volgens je instellingen bij Batterij
+  - **Nu laden:** laadt meteen van het net, ongeacht de prijs, tot je *Laden tot*. Je kwartierpiek blijft beschermd. Is het doel bereikt, dan gaat hij terug naar Automatisch. Ook als schakelaar *Batterij nu laden van het net* in Home Assistant.
+- **Logboek als eigen tabblad:** alle gebeurtenissen van de laatste **90 dagen**, ook over een herstart heen, per dag. Je kunt filteren op batterij, airco, laadpaal, piek, instellingen en test, en zoeken. Het tabblad ververst elke 15 s. Vroeger bleven alleen de laatste 60 bewaard, en die waren na een herstart weg.
+
 ## 5.9.4
 - **Netladen aan/uit naast "Huis gebruikt":** in "Energie op dit moment" en op het tabblad Batterij zet je *Batterij laden van het net* met één schakelaar aan of uit. Eronder staat wanneer hij de volgende keer laadt en hoeveel. Het is dezelfde instelling als bij Instellingen → Batterij, en als schakelaar in Home Assistant.
 
