@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.9.4
+- **Netladen aan/uit naast "Huis gebruikt":** in "Energie op dit moment" en op het tabblad Batterij zet je *Batterij laden van het net* met één schakelaar aan of uit. Eronder staat wanneer hij de volgende keer laadt en hoeveel. Het is dezelfde instelling als bij Instellingen → Batterij, en als schakelaar in Home Assistant.
+
 ## 5.9.3
 - **Schattingen los van "Rest van huis":** een airco zonder meter staat in het stroomschema met de waarde die je ingaf (bv. ± 1.000 W). *Rest van huis* blijft het echte verbruik min de toestellen met een meter. Het verkleinen van schattingen uit 5.9.2 is weg.
 
