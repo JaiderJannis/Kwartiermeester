@@ -12,11 +12,13 @@ Energiebeheer voor Home Assistant zonder evcc:
 Enkel Python 3.9+ standaardbibliotheek nodig.
 """
 import hashlib
+import hmac
 import json
 import logging
 import math
 import os
 import re
+import secrets
 import signal
 import sqlite3
 import sys
@@ -26,13 +28,14 @@ import urllib.error
 import urllib.request
 from collections import deque
 from datetime import datetime, timedelta
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import analyse
 import zoeker
 
-VERSIE = "5.6.0"
+VERSIE = "5.6.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -46,6 +49,10 @@ PRIJS_URL = os.environ.get(
 PRIJS_URL_RESERVE = "https://api.energy-charts.info/price?bzn=BE"
 
 KWARTIER = 900
+# Gedwongen laden/ontladen van de Huawei-batterij gaat altijd met een duur. Kwartiermeester vernieuwt de
+# opdracht zolang hij ze wil. Valt hij weg (crash, herstart, mislukte stop), dan stopt de omvormer vanzelf.
+GEDWONGEN_DUUR_MIN = 30
+GEDWONGEN_VERNIEUW_S = 10 * 60
 analyse.PRIJS_URL = PRIJS_URL
 FLUVIUS_MINIMUM_W = 2500
 SPANNING = 230
@@ -525,8 +532,10 @@ class HomeAssistant:
     bij_droog = None           # callback(tekst) om te tonen wat er gestuurd zou worden
     DROOG_TOEGELATEN = ("notify", "persistent_notification", "automation")
 
-    def dienst(self, domein, dienst, data):
-        if self.droog and domein not in self.DROOG_TOEGELATEN:
+    def dienst(self, domein, dienst, data, veilig=False):
+        """veilig=True: een herstellende actie (stoppen, limiet terugzetten) die ook in testmodus doorgaat,
+        zodat testmodus nooit een lopende opdracht op de omvormer achterlaat."""
+        if self.droog and not veilig and domein not in self.DROOG_TOEGELATEN:
             if self.bij_droog:
                 doel = data.get("entity_id") or data.get("device_id") or ""
                 waarde = data.get("value", data.get("option", data.get("power", "")))
@@ -706,6 +715,11 @@ class Regelaar(analyse.AnalyseMixin):
         self.netladen_vermogen = 0
         self.netladen_laatst = 0.0
         self.batterij_device = None
+        self.verkopen_laatst = 0.0
+        self.bat_laad_reden = ""           # waarom netladen (voor het logboek)
+        self.gedwongen_stop_fout = 0.0     # laatste mislukte stop (opnieuw proberen na 60 s)
+        self.gedwongen_opgeruimd = False   # bij de start één keer een oude opdracht op de omvormer stoppen
+        self.stoppen = False               # SIGTERM ontvangen: niets nieuws meer starten
 
         # Laadpaal
         self.lp_doel_w = 0
@@ -826,6 +840,7 @@ class Regelaar(analyse.AnalyseMixin):
             self.q_wh = float(st.get("q_wh", 0))
         self.plan_geladen_wh = float(st.get("plan_geladen_wh", 0))
         self.netladen_actief = bool(st.get("netladen_actief", False))
+        self.verkopen_actief = bool(st.get("verkopen_actief", False))
         self.ontlaad_geblokkeerd = bool(st.get("ontlaad_geblokkeerd", False))
         self._spaar_bezig = bool(st.get("spaar_bezig", False))
         self.rapport_gestuurd = st.get("rapport_gestuurd")
@@ -846,6 +861,7 @@ class Regelaar(analyse.AnalyseMixin):
                 "q_start": self.q_start, "q_wh": self.q_wh, "t": time.time(),
                 "plan_geladen_wh": self.plan_geladen_wh,
                 "netladen_actief": self.netladen_actief,
+                "verkopen_actief": self.verkopen_actief,
                 "ontlaad_geblokkeerd": self.ontlaad_geblokkeerd,
                 "spaar_bezig": getattr(self, "_spaar_bezig", False),
                 "rapport_gestuurd": self.rapport_gestuurd,
@@ -1858,12 +1874,22 @@ class Regelaar(analyse.AnalyseMixin):
         nummer = self.ent.get("entiteit_batterij_max_laden")
         sturen = s["actief"] and s["batterij_sturen"]
         if not sturen:
-            if not self.batt_vrijgegeven:
+            if not self.batt_vrijgegeven and nu - getattr(self, "_vrijgeven_poging", 0.0) >= 60:
+                self._vrijgeven_poging = nu  # lukt het niet, dan een minuut later opnieuw
                 self.batterij_vrijgeven("sturing uitgeschakeld")
             return
         self.batt_vrijgegeven = False
         if not self.verbonden():
             return
+
+        # Bij de start: een opdracht die nog van een vorige run (of versie) op de omvormer staat, eerst stoppen.
+        # Wil Kwartiermeester nu laden of verkopen, dan start hij hieronder meteen een nieuwe opdracht met een duur.
+        if not self.gedwongen_opgeruimd and self.batterij_device:
+            if self._gedwongen_stoppen():
+                self.gedwongen_opgeruimd = True
+                self.netladen_actief = self.verkopen_actief = False
+                self.netladen_laatst = self.verkopen_laatst = 0.0
+                self.gebeurtenis("Opstart: eventuele oude laad- of ontlaadopdracht op de batterij gestopt")
 
         # 0. Verkopen: batterij bewust naar het net bij een hoge injectieprijs
         self._verkopen_sturen(nu)
@@ -1905,20 +1931,25 @@ class Regelaar(analyse.AnalyseMixin):
         doel_soc, _ = self.bat_doel_effectief(nu)
         wil_netladen = bool(
             s["bat_netladen"] and prijs is not None and kwartier_start(nu) in self.bat_laad_kwartieren(nu)
-            and self.soc is not None and self.soc < doel_soc and self.batterij_device)
+            and self.soc is not None and self.soc < doel_soc and self.batterij_device
+            and not self.verkopen_actief)  # nooit tegelijk: de ene opdracht annuleert de andere op de omvormer
         vermogen = int(toegestaan or 0)
         if self.netladen_max_w:  # nooit meer vragen dan de omvormer van het net kan laden
             vermogen = min(vermogen, self.netladen_max_w)
-        if wil_netladen and vermogen >= 300:
-            if (not self.netladen_actief or abs(vermogen - self.netladen_vermogen) >= 300) \
+        if wil_netladen and vermogen >= 300 and not self.stoppen:
+            vernieuwen = self.netladen_actief and nu - self.netladen_laatst >= GEDWONGEN_VERNIEUW_S
+            if (not self.netladen_actief or vernieuwen or abs(vermogen - self.netladen_vermogen) >= 300) \
                     and nu - self.netladen_laatst >= 60:
-                self.ha.dienst("huawei_solar", "forcible_charge_soc", {
-                    "device_id": self.batterij_device, "target_soc": int(doel_soc),
+                # Met een duur i.p.v. een SoC-doel: zonder vernieuwing stopt de omvormer zelf na GEDWONGEN_DUUR_MIN.
+                # Het doel bewaakt Kwartiermeester zelf (wil_netladen wordt onwaar zodra de SoC het doel haalt).
+                self.ha.dienst("huawei_solar", "forcible_charge", {
+                    "device_id": self.batterij_device, "duration": GEDWONGEN_DUUR_MIN,
                     "power": vermogen})
                 if not self.netladen_actief:
                     hervat = nu - (self.netladen_onderbroken or 0) < 15 * 60
                     self.netladen_onderbroken = None
-                    self.gebeurtenis(f"Batterij netladen {'hervat' if hervat else 'start'}: {vermogen} W (prijs {prijs:.3f})")
+                    self.gebeurtenis(f"Batterij netladen {'hervat' if hervat else 'start'}: {vermogen} W (prijs {prijs:.3f}, "
+                                     f"{self.bat_laad_reden or 'goedkoopste kwartieren'})")
                     if not hervat:  # na een herstart van de add-on niet opnieuw melden
                         self.melding("batterij", "🔋 Batterij laadt goedkoop",
                                      f"Laadt van het net tot {int(doel_soc)} % aan € {prijs:.3f}/kWh.".replace(".", ",", 1))
@@ -1949,22 +1980,26 @@ class Regelaar(analyse.AnalyseMixin):
                    and self.soc is not None and not self.netladen_actief and not self.lp_netladen
                    and inj - s.get("bat_slijtage", 0.0) >= s["bat_verkoop_drempel"]
                    and self.soc > s["bat_verkoop_min_soc"] + (0 if self.verkopen_actief else 2))
-        if wil and not self.verkopen_actief:
+        wil = wil and not self.stoppen
+        vernieuwen = self.verkopen_actief and nu - self.verkopen_laatst >= GEDWONGEN_VERNIEUW_S
+        if wil and (not self.verkopen_actief or vernieuwen):
             vermogen = int(min(self.ontlaad_max or 5000, 5000))
-            self.ha.dienst("huawei_solar", "forcible_discharge_soc", {
-                "device_id": self.batterij_device, "target_soc": int(s["bat_verkoop_min_soc"]), "power": vermogen})
-            self.verkopen_actief = True
-            tekst = (f"Injectieprijs € {inj:.3f}/kWh: de batterij levert tot {s['bat_verkoop_min_soc']} % aan het net "
-                     f"(nu {self.soc:.0f} %).").replace(".", ",", 1)
-            self.gebeurtenis("Batterij verkoopt: " + tekst)
-            self.melding("batterij", "💶 Batterij verkoopt aan het net", tekst, wacht_s=3600)
+            # Met een duur: valt Kwartiermeester weg, dan stopt de omvormer zelf. De ondergrens bewaakt
+            # Kwartiermeester (wil wordt onwaar zodra de SoC bij bat_verkoop_min_soc komt).
+            self.ha.dienst("huawei_solar", "forcible_discharge", {
+                "device_id": self.batterij_device, "duration": GEDWONGEN_DUUR_MIN, "power": vermogen})
+            self.verkopen_laatst = nu
+            if not self.verkopen_actief:
+                self.verkopen_actief = True
+                tekst = (f"Injectieprijs € {inj:.3f}/kWh: de batterij levert tot {s['bat_verkoop_min_soc']} % aan het net "
+                         f"(nu {self.soc:.0f} %).").replace(".", ",", 1)
+                self.gebeurtenis("Batterij verkoopt: " + tekst)
+                self.melding("batterij", "💶 Batterij verkoopt aan het net", tekst, wacht_s=3600)
         elif not wil and self.verkopen_actief:
-            try:
-                self.ha.dienst("huawei_solar", "stop_forcible_charge", {"device_id": self.batterij_device})
-            except Exception as e:  # noqa: BLE001
-                log.warning("Verkopen stoppen mislukt: %s", e)
-            self.verkopen_actief = False
-            self.gebeurtenis("Batterij verkoopt niet meer" + (f" (nu {self.soc:.0f} %)" if self.soc is not None else ""))
+            # Pas 'gestopt' als de omvormer de stop ook echt aanvaardde; anders opnieuw proberen.
+            if self._gedwongen_stoppen():
+                self.verkopen_actief = False
+                self.gebeurtenis("Batterij verkoopt niet meer" + (f" (nu {self.soc:.0f} %)" if self.soc is not None else ""))
 
     def huis_kwh_per_kwartier(self, nu):
         """Gemiddeld huisverbruik per kwartier (zonder auto) over de laatste 7 dagen."""
@@ -2322,10 +2357,30 @@ class Regelaar(analyse.AnalyseMixin):
                         kandidaten.append((p, q))
                 doel, _ = self.bat_doel_effectief(nu)
                 soc = self.soc if self.soc is not None else 0
-                nodig_kwh = max(doel - soc, 0) / 100 * s["batterij_capaciteit_kwh"] / 0.95
-                vermogen = max(min(s["batterij_max_w"], self.doel_w(nu) - s["marge_w"] - 1000), 500)
+                cap = s["batterij_capaciteit_kwh"]
+                ruimte_kwh = max(doel - soc, 0) / 100 * cap / 0.95
+                nodig_kwh = ruimte_kwh
+                reden = ""
+                if kandidaten:
+                    # Alleen bijladen wat je huis ook echt verbruikt in kwartieren die duur genoeg zijn om het
+                    # netladen te verantwoorden (één duur kwartier rechtvaardigt geen volle batterij).
+                    goedkoopst = min(p for p, _ in kandidaten)
+                    drempel = (goedkoopst + slijtage) / factor
+                    eerste = min(q for _, q in kandidaten)
+                    dure_kwh = sum(self.huis_kwh_op(q, nu) for q, p in reeks
+                                   if eerste < q <= eerste + 24 * 3600 and p >= drempel)
+                    in_batterij = max(soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
+                    nodig_kwh = min(ruimte_kwh, max(dure_kwh - in_batterij, 0) / 0.95)
+                    reden = (f"{nodig_kwh:.1f} kWh nodig voor de kwartieren vanaf {drempel:.3f} €/kWh "
+                             f"({dure_kwh:.1f} kWh verbruik, {in_batterij:.1f} kWh al in de batterij)")
+                # Het vermogen waarmee echt geladen kan worden: ook de grens van de omvormer voor laden van het net.
+                vermogen = min(s["batterij_max_w"], self.doel_w(nu) - s["marge_w"] - 1000)
+                if self.netladen_max_w:
+                    vermogen = min(vermogen, self.netladen_max_w)
+                vermogen = max(vermogen, 500)
                 aantal = math.ceil(nodig_kwh / (vermogen / 1000 * 0.25)) if nodig_kwh > 0.05 else 0
                 uit = {q for _, q in sorted(kandidaten)[:aantal]}
+                self.bat_laad_reden = reden if uit else ""
                 # Kleine gaten (max. 45 min) opvullen als die kwartieren nauwelijks duurder zijn,
                 # zodat de batterij in één blok laadt i.p.v. telkens te starten en te stoppen.
                 if uit:
@@ -2381,47 +2436,81 @@ class Regelaar(analyse.AnalyseMixin):
         return (f"Volgende laadmoment: {dag} {lokale_tijd(v['van'])}–{lokale_tijd(v['tot'])} "
                 f"(gem. € {prijs_txt}/kWh). Laadt dan tot {doel} %.")
 
-    def _netladen_stoppen(self, reden, soort="stop"):
-        """soort: doel (vol), prijs (goedkoop moment voorbij), piek (even pauze) of stop (add-on stopt/uit)."""
+    def _gedwongen_stoppen(self, opnieuw_na_s=60):
+        """Stopt een gedwongen laad- of ontlaadopdracht op de omvormer. Geeft True als de stop aanvaard is.
+        Gaat ook in testmodus door (herstellende actie). Na een mislukking pas na opnieuw_na_s weer proberen."""
+        if not self.batterij_device:
+            return True
+        nu = time.time()
+        if opnieuw_na_s and nu - self.gedwongen_stop_fout < opnieuw_na_s:
+            return False
         try:
-            if self.batterij_device:
-                self.ha.dienst("huawei_solar", "stop_forcible_charge", {"device_id": self.batterij_device})
-            self.gebeurtenis(f"Batterij netladen gestopt ({reden})")
-            niveau = f" Niveau nu {self.soc:.0f} %." if self.soc is not None else ""
-            if soort == "doel":
-                self.melding("batterij", "🔋 Batterij opgeladen", f"Goedkoop van het net geladen tot {self.soc:.0f} %."
-                             if self.soc is not None else "Goedkoop van het net geladen tot het doel.")
-            elif soort == "prijs":
-                self.melding("batterij", "🔋 Batterij stopt met netladen",
-                             "Het goedkope moment is voorbij." + niveau)
-            elif soort == "stop":
-                self.netladen_onderbroken = time.time()  # bij een herstart gaat het laden stil verder
+            self.ha.dienst("huawei_solar", "stop_forcible_charge", {"device_id": self.batterij_device}, veilig=True)
         except Exception as e:  # noqa: BLE001
-            log.warning("Netladen stoppen mislukt: %s", e)
+            if not self.gedwongen_stop_fout:
+                self.gebeurtenis(f"Batterij stoppen mislukt ({e}) – ik probeer het elke minuut opnieuw")
+            log.warning("stop_forcible_charge mislukt: %s", e)
+            self.gedwongen_stop_fout = nu
+            return False
+        if self.gedwongen_stop_fout:
+            self.gebeurtenis("Batterij stoppen gelukt na een eerdere mislukking")
+        self.gedwongen_stop_fout = 0.0
+        return True
+
+    def _netladen_stoppen(self, reden, soort="stop", opnieuw_na_s=60):
+        """soort: doel (vol), prijs (goedkoop moment voorbij), piek (even pauze) of stop (add-on stopt/uit).
+        Geeft True als de omvormer de stop aanvaardde. Lukt dat niet, dan blijft netladen_actief staan
+        zodat de volgende stap het opnieuw probeert (en vervalt de opdracht hoe dan ook na GEDWONGEN_DUUR_MIN)."""
+        if not self._gedwongen_stoppen(opnieuw_na_s):
+            return False
+        self.gebeurtenis(f"Batterij netladen gestopt ({reden})")
+        niveau = f" Niveau nu {self.soc:.0f} %." if self.soc is not None else ""
+        if soort == "doel":
+            self.melding("batterij", "🔋 Batterij opgeladen", f"Goedkoop van het net geladen tot {self.soc:.0f} %."
+                         if self.soc is not None else "Goedkoop van het net geladen tot het doel.")
+        elif soort == "prijs":
+            self.melding("batterij", "🔋 Batterij stopt met netladen",
+                         "Het goedkope moment is voorbij." + niveau)
+        elif soort == "stop":
+            self.netladen_onderbroken = time.time()  # bij een herstart gaat het laden stil verder
         self.netladen_actief = False
         self.netladen_vermogen = 0
         self.netladen_laatst = time.time()
+        return True
 
-    def batterij_vrijgeven(self, reden):
-        try:
-            nummer = self.ent.get("entiteit_batterij_max_laden")
-            if nummer:
-                self.ha.dienst("number", "set_value",
-                               {"entity_id": nummer, "value": self.settings["batterij_max_w"]})
-                self.batt_limiet_huidig = self.settings["batterij_max_w"]
-            ontl = self.ent.get("entiteit_batterij_max_ontladen")
-            if ontl and self.ontlaad_geblokkeerd:
-                self.ha.dienst("number", "set_value", {"entity_id": ontl, "value": self.ontlaad_max or 5000})
-                self.ontlaad_geblokkeerd = False
-            if self.netladen_actief:
-                self._netladen_stoppen(reden)
-            if self.verkopen_actief and self.batterij_device:
-                self.ha.dienst("huawei_solar", "stop_forcible_charge", {"device_id": self.batterij_device})
+    def batterij_vrijgeven(self, reden, opnieuw_na_s=60):
+        """Laat de batterij achter zoals zonder Kwartiermeester: geen gedwongen opdracht, limieten op het maximum.
+        Elke stap apart, zodat één fout de rest niet tegenhoudt. Pas 'vrijgegeven' als alles lukte."""
+        ok = True
+        # Eerst de gedwongen opdracht: die kost geld als ze blijft lopen.
+        if self.netladen_actief:
+            ok &= self._netladen_stoppen(reden, opnieuw_na_s=opnieuw_na_s)
+        if self.verkopen_actief:
+            if self._gedwongen_stoppen(opnieuw_na_s):
                 self.verkopen_actief = False
+            else:
+                ok = False
+        nummer = self.ent.get("entiteit_batterij_max_laden")
+        if nummer:
+            try:
+                self.ha.dienst("number", "set_value",
+                               {"entity_id": nummer, "value": self.settings["batterij_max_w"]}, veilig=True)
+                self.batt_limiet_huidig = self.settings["batterij_max_w"]
+            except Exception as e:  # noqa: BLE001
+                log.warning("Max. laadvermogen terugzetten mislukt: %s", e)
+                ok = False
+        ontl = self.ent.get("entiteit_batterij_max_ontladen")
+        if ontl and self.ontlaad_geblokkeerd:
+            try:
+                self.ha.dienst("number", "set_value", {"entity_id": ontl, "value": self.ontlaad_max or 5000}, veilig=True)
+                self.ontlaad_geblokkeerd = False
+            except Exception as e:  # noqa: BLE001
+                log.warning("Ontladen vrijgeven mislukt: %s", e)
+                ok = False
+        if ok:
             self.batt_vrijgegeven = True
             self.gebeurtenis(f"Batterij vrijgegeven ({reden})")
-        except Exception as e:  # noqa: BLE001
-            log.warning("Batterij vrijgeven mislukt: %s", e)
+        return ok
 
     # ------------------------------------------------------- waarschuwen
     def _waarschuwen(self, nu, ber):
@@ -3449,7 +3538,14 @@ class Regelaar(analyse.AnalyseMixin):
                 log.warning(self.fout)
             except Exception as e:  # noqa: BLE001
                 self.fout = f"Meting mislukt: {e}"
-            self.ha.droog = bool(self.settings.get("testmodus"))
+            droog = bool(self.settings.get("testmodus"))
+            if droog and not self.ha.droog:
+                # Testmodus gaat aan: eerst alles vrijgeven, anders blijft een lopende opdracht op de omvormer
+                # staan terwijl Kwartiermeester niets meer stuurt.
+                self.batterij_vrijgeven("testmodus aan", opnieuw_na_s=0)
+            self.ha.droog = droog
+            if self.stoppen:  # SIGTERM: niets meer sturen, afsluiten() ruimt op
+                return
             try:
                 self._contract_toepassen(nu)
             except Exception as e:  # noqa: BLE001
@@ -3466,6 +3562,8 @@ class Regelaar(analyse.AnalyseMixin):
             ber = self.berekenen(nu)
             self._negatief_bijwerken(nu)
             self.plan_berekenen(nu)
+            if self.stoppen:
+                return
             try:
                 doel, reden = self._laadpaal_beslissen(nu, ber)
                 self._laadpaal_sturen(nu, doel, reden)
@@ -3526,6 +3624,15 @@ class Regelaar(analyse.AnalyseMixin):
             self._bewaar_state()
 
     def afsluiten(self):
+        self.stoppen = True
+        with self.lock:
+            # Eerst de batterij: de Supervisor geeft maar beperkt tijd (zie timeout in config.yaml) en een
+            # opdracht die blijft lopen kost geld. Daarna pas MQTT, kosten en de rest.
+            try:
+                self.batterij_vrijgeven("add-on gestopt", opnieuw_na_s=0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Batterij vrijgeven bij afsluiten mislukt: %s", e)
+            self._bewaar_state()
         if self.mqtt:
             self.mqtt.sluiten()
         with self.lock:
@@ -3539,11 +3646,10 @@ class Regelaar(analyse.AnalyseMixin):
                 except Exception as e:  # noqa: BLE001
                     log.warning("Omvormer terugzetten mislukt: %s", e)
                 self._bewaar_state()
-            self.batterij_vrijgeven("add-on gestopt")
             if self.lp_aan and self.settings.get("lp_entiteit_stroom") and (self.lp_ingesteld_a or 0) > self.settings["lp_min_a"]:
                 try:  # niet op hoge stroom achterlaten terwijl niemand meer stuurt
                     self.ha.dienst("number", "set_value", {"entity_id": self.settings["lp_entiteit_stroom"],
-                                                           "value": self.settings["lp_min_a"]})
+                                                           "value": self.settings["lp_min_a"]}, veilig=True)
                     self.gebeurtenis(f"Laadpaal op {self.settings['lp_min_a']} A gezet (add-on stopt)")
                 except Exception as e:  # noqa: BLE001
                     log.warning("Laadpaal op minimum zetten mislukt: %s", e)
@@ -3610,8 +3716,14 @@ class Regelaar(analyse.AnalyseMixin):
                         continue
                     s[sleutel] = w
                 else:
+                    if sleutel not in GRENZEN:
+                        log.warning("Instelling %s heeft geen grenzen – genegeerd", sleutel)
+                        continue
                     lo, hi = GRENZEN[sleutel]
-                    v = min(max(float(waarde), lo), hi)
+                    v = float(waarde)
+                    if not math.isfinite(v):  # nan/inf (bv. via MQTT) nooit in de instellingen
+                        continue
+                    v = min(max(v, lo), hi)
                     s[sleutel] = int(v) if isinstance(std, int) else round(v, 4)
             ids = [v["id"] for v in s.get("voertuigen") or []]
             if s.get("actief_voertuig") not in ids:
@@ -3992,10 +4104,18 @@ class Mqtt:
                 break
         return bytes(uit) + inhoud
 
-    def _lees(self, n):
-        data = b""
+    def _lees(self, n, geduld=False):
+        """geduld=True: midden in een pakket bij een time-out blijven wachten (max. ± 30 s), anders raakt de
+        stroom uit de pas. Alleen de eerste byte van een pakket mag 'niets binnen' betekenen."""
+        data, pogingen = b"", 0
         while len(data) < n:
-            stuk = self.sock.recv(n - len(data))
+            try:
+                stuk = self.sock.recv(n - len(data))
+            except (TimeoutError, OSError) as e:
+                if geduld and (isinstance(e, TimeoutError) or "timed out" in str(e)) and pogingen < 6:
+                    pogingen += 1
+                    continue
+                raise
             if not stuk:
                 raise ConnectionError("verbinding gesloten")
             data += stuk
@@ -4005,12 +4125,12 @@ class Mqtt:
         kop = self._lees(1)[0]
         lengte, factor = 0, 1
         while True:
-            b = self._lees(1)[0]
+            b = self._lees(1, geduld=True)[0]
             lengte += (b & 0x7F) * factor
             factor *= 128
             if not b & 0x80:
                 break
-        return kop, self._lees(lengte) if lengte else b""
+        return kop, self._lees(lengte, geduld=True) if lengte else b""
 
     def _stuur(self, data):
         with self.lock:
@@ -4166,7 +4286,33 @@ MQTT_ENTITEITEN = [
 # ---------------------------------------------------------------------------
 #  Webserver
 # ---------------------------------------------------------------------------
+def geheim_laden():
+    """Willekeurig geheim voor de pincode-cookie, één keer aangemaakt en bewaard in de datamap."""
+    pad = os.path.join(DATA_DIR, "geheim.key")
+    try:
+        with open(pad, "rb") as f:
+            data = f.read()
+        if len(data) >= 32:
+            return data
+    except FileNotFoundError:
+        pass
+    data = secrets.token_bytes(32)
+    fd = os.open(pad + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(pad + ".tmp", pad)
+    return data
+
+
+# Instellingen die we in het logboek zetten als ze via het dashboard veranderen (wie zette wat aan?)
+LOG_INSTELLINGEN = ("actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
+                    "batterij_sturen", "doel_w")
+
+
 def maak_handler(regelaar):
+    geheim = geheim_laden()
+    mislukt = {}  # IP → tijdstippen van foute pincodes
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "Capaciteit/" + VERSIE
 
@@ -4191,13 +4337,42 @@ def maak_handler(regelaar):
             return bool(self.headers.get("X-Ingress-Path")) and self.client_address[0] == "172.30.32.2"
 
         def _pin_cookie(self, pin):
-            return hashlib.sha256(("kwartiermeester:" + pin).encode()).hexdigest()[:32]
+            # HMAC met een geheim dat alleen op deze installatie bestaat: zonder dat geheim kan niemand de
+            # cookie voor een pincode zelf uitrekenen (en zo de vertraging bij /login omzeilen).
+            return hmac.new(geheim, ("kwartiermeester:" + pin).encode(), hashlib.sha256).hexdigest()
 
         def _toegang(self):
             pin = regelaar.settings.get("toegang_pin") or ""
             if not pin or self._ingress():
                 return True
-            return f"km_pin={self._pin_cookie(pin)}" in (self.headers.get("Cookie") or "")
+            koekjes = SimpleCookie()
+            try:
+                koekjes.load(self.headers.get("Cookie") or "")
+            except CookieError:
+                return False
+            gegeven = koekjes["km_pin"].value if "km_pin" in koekjes else ""
+            return hmac.compare_digest(gegeven.encode(), self._pin_cookie(pin).encode())
+
+        def _vreemde_herkomst(self):
+            """CSRF: een POST vanaf een andere website (Origin ≠ Host) weigeren. Via ingress zit Home Assistant
+            ervoor (eigen login); daar is de Host intern en klopt die vergelijking niet."""
+            if self._ingress():
+                return False
+            herkomst = self.headers.get("Origin")
+            if not herkomst:
+                return False
+            # Achter een reverse proxy kan de Host intern zijn; dan telt X-Forwarded-Host.
+            hosts = {(self.headers.get(h) or "").split(",")[0].strip().lower() for h in ("Host", "X-Forwarded-Host")}
+            return urlparse(herkomst).netloc.lower() not in hosts - {""}
+
+        def _ip(self):
+            return self.client_address[0]
+
+        def _geblokkeerd(self):
+            nu = time.time()
+            pogingen = [t for t in mislukt.get(self._ip(), []) if nu - t < 15 * 60]
+            mislukt[self._ip()] = pogingen
+            return len(pogingen) >= 10
 
         def _login(self, fout=""):
             body = LOGIN_HTML.replace("__FOUT__", f'<div class="f">{fout}</div>' if fout else "").encode()
@@ -4233,9 +4408,7 @@ def maak_handler(regelaar):
             if url.path in ("/manifest.json", "/icon-180.png", "/icon-192.png", "/icon-512.png"):
                 naam = url.path.lstrip("/")
                 return self._bestand(naam, self._bestand_type(naam))
-            if url.path == "/api/evcc/maxpower":
-                pass  # blijft open (oude evcc-koppeling)
-            elif not self._toegang():
+            if not self._toegang():
                 if url.path.startswith("/api/"):
                     return self._json({"fout": "pincode nodig"}, 401)
                 return self._login()
@@ -4288,20 +4461,32 @@ def maak_handler(regelaar):
 
         def do_POST(self):  # noqa: N802
             pad = urlparse(self.path).path
+            if self._vreemde_herkomst():
+                return self._json({"fout": "verzoek van een andere website geweigerd"}, 403)
             if pad == "/login":
+                if self._geblokkeerd():
+                    time.sleep(1.5)
+                    return self._login("Te veel foute pogingen. Probeer het over een kwartier opnieuw.")
                 lengte = int(self.headers.get("Content-Length", 0))
                 pin = (parse_qs(self.rfile.read(lengte).decode()).get("pin") or [""])[0].strip()
                 juist = regelaar.settings.get("toegang_pin") or ""
-                if juist and pin == juist:
+                if juist and hmac.compare_digest(pin.encode(), juist.encode()):
+                    mislukt.pop(self._ip(), None)
                     self.send_response(303)
                     self.send_header("Set-Cookie", f"km_pin={self._pin_cookie(juist)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly")
                     self.send_header("Location", "./")
                     self.end_headers()
                     return None
+                mislukt.setdefault(self._ip(), []).append(time.time())
                 time.sleep(1.5)  # vertraagt raden
                 return self._login("Verkeerde pincode")
             if not self._toegang():
                 return self._json({"fout": "pincode nodig"}, 401)
+            # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
+            # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
+            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen") and \
+                    not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+                return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
                 try:
                     lengte = int(self.headers.get("Content-Length", 0))
@@ -4349,8 +4534,14 @@ def maak_handler(regelaar):
             try:
                 lengte = int(self.headers.get("Content-Length", 0))
                 data = json.loads(self.rfile.read(lengte) or b"{}")
-                return self._json(regelaar.instellingen_bijwerken(data))
-            except (ValueError, TypeError) as e:
+                if not isinstance(data, dict):
+                    raise ValueError("verwacht een object met instellingen")
+                uit = regelaar.instellingen_bijwerken(data)
+                for k in LOG_INSTELLINGEN:
+                    if k in data:
+                        regelaar.gebeurtenis(f"Via dashboard: {k} → {data[k]}")
+                return self._json(uit)
+            except (ValueError, TypeError, KeyError) as e:
                 return self._json({"fout": str(e)}, 400)
 
     return Handler
@@ -4455,8 +4646,12 @@ def main():
     )
 
     stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
+
+    def bij_stop(*_):
+        regelaar.stoppen = True  # de lopende stap stuurt niets nieuws meer, zodat afsluiten() snel aan bod komt
+        stop.set()
+    signal.signal(signal.SIGTERM, bij_stop)
+    signal.signal(signal.SIGINT, bij_stop)
 
     def prijzen_lus():
         while not stop.is_set():

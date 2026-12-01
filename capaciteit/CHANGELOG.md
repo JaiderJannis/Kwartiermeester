@@ -1,5 +1,18 @@
 # Wijzigingen
 
+## 5.6.1
+- **Batterij kan niet meer blijven doorladen:** netladen en verkopen gebruiken nu een opdracht met een duur van 30 minuten, die Kwartiermeester elke 10 minuten vernieuwt. Valt Kwartiermeester weg (crash, herstart, mislukte stop), dan stopt de omvormer vanzelf binnen het half uur. Vroeger liep de opdracht door tot het doel van 90 %.
+- **Een mislukte stop wordt opnieuw geprobeerd** (elke minuut) in plaats van vergeten. Netladen telt pas als gestopt als de omvormer de stop aanvaardt.
+- **Testmodus laat niets meer achter:** bij het aanzetten geeft Kwartiermeester eerst de batterij vrij, en stoppen en limieten terugzetten gaan ook in testmodus altijd door.
+- **Bij het opstarten** wordt een oude laad- of ontlaadopdracht op de omvormer eerst gestopt.
+- **Bij het stoppen van de add-on** komt de batterij als eerste aan bod, en de add-on krijgt 30 s in plaats van 10 s.
+- Verkopen aan het net wordt bewaard over een herstart heen. Netladen en verkopen lopen nooit meer tegelijk.
+- **Netladen rekent zuiniger:** de batterij laadt alleen nog wat je huis echt verbruikt in de dure kwartieren, min wat er al in zit, in plaats van altijd tot het doel. Ook de grens van de omvormer voor laden van het net (bv. 3 kW) telt mee. Het logboek toont waarom hij laadt.
+- **Pincode veiliger:** de cookie gebruikt nu een geheim dat alleen op jouw installatie bestaat, en na 10 foute pogingen wacht de login een kwartier. Je moet één keer opnieuw je pincode ingeven.
+- **Bescherming tegen andere websites:** verzoeken die van een andere website komen, worden geweigerd.
+- **Fluvius-import:** het uur dat bij de overgang naar wintertijd twee keer voorkomt, wordt niet meer opgeteld (dat gaf een te hoge waarde). Grote bestanden worden in de browser eerst kleiner gemaakt, en bij een fout zie je de echte reden.
+- Wijzigingen aan belangrijke schakelaars via het dashboard staan nu in het logboek. Kleinere oplossingen: geen `nan` meer in instellingen via MQTT, en een stabielere MQTT-verbinding.
+
 ## 5.6.0
 - **Gas en buitentemperatuur** (tab Verbruik):
   - je gasverbruik per dag uitgezet tegen de buitentemperatuur

@@ -68,7 +68,8 @@ def _getal(tekst):
         return None
 
 
-def _datum_tijd(datum, tijd):
+def _datum_tijd(datum, tijd, fold=0):
+    """fold=1: het tweede exemplaar van een uur dat bij de overgang naar wintertijd twee keer voorkomt."""
     datum = str(datum or "").strip()
     tijd = (str(tijd or "").strip() or "00:00:00")[:8]
     for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d.%m.%Y"):
@@ -83,7 +84,7 @@ def _datum_tijd(datum, tijd):
         delen = [int(x) for x in tijd.split(":")]
     except ValueError:
         return None
-    return d.replace(hour=delen[0], minute=delen[1] if len(delen) > 1 else 0).timestamp()
+    return d.replace(hour=delen[0], minute=delen[1] if len(delen) > 1 else 0, fold=fold).timestamp()
 
 
 class AnalyseMixin:
@@ -336,18 +337,30 @@ class AnalyseMixin:
         k_vd, k_vt = kolom("van", "datum"), kolom("van", "tijd")
         k_td, k_tt = kolom("tot", "datum"), kolom("tot", "tijd")
         k_reg, k_vol = kolom("register"), kolom("volume")
+        k_ean = kolom("ean")
         if k_vd is None or k_vol is None:
             raise ValueError("Dit lijkt geen Fluvius-bestand. Kies in Mijn Fluvius bij Verbruikshistoriek "
                              "'Kwartiertotalen' en download als CSV.")
         afname, injectie = {}, {}
         lang = 0
+        gezien = set()  # (datum, tijd, register): bij wintertijd komt 02:00–03:00 twee keer voor
         for rij in lezer:
             if len(rij) <= max(k_vd, k_vol):
                 continue
-            t0 = _datum_tijd(rij[k_vd], rij[k_vt] if k_vt is not None else "")
             vol = _getal(rij[k_vol])
-            if t0 is None or vol is None:
+            if vol is None:
                 continue
+            tijd_txt = rij[k_vt] if k_vt is not None else ""
+            reg_txt = rij[k_reg].lower() if k_reg is not None and len(rij) > k_reg else "afname"
+            ean = rij[k_ean].strip() if k_ean is not None and len(rij) > k_ean else ""
+            sleutel = (rij[k_vd].strip(), tijd_txt.strip(), reg_txt.strip(), ean)
+            herhaald = sleutel in gezien
+            gezien.add(sleutel)
+            t0 = _datum_tijd(rij[k_vd], tijd_txt, fold=1 if herhaald else 0)
+            if t0 is None:
+                continue
+            if herhaald and t0 == _datum_tijd(rij[k_vd], tijd_txt):
+                continue  # echt dubbele regel (geen zomer/wintertijd): niet twee keer optellen
             if k_td is not None and k_tt is not None:
                 t1 = _datum_tijd(rij[k_td], rij[k_tt])
                 if t1 is not None and t1 - t0 > KWARTIER * 1.5:
