@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.9.4"
+VERSIE = "5.10.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -52,6 +52,7 @@ KWARTIER = 900
 # Gedwongen laden/ontladen van de Huawei-batterij gaat altijd met een duur. Kwartiermeester vernieuwt de
 # opdracht zolang hij ze wil. Valt hij weg (crash, herstart, mislukte stop), dan stopt de omvormer vanzelf.
 GEDWONGEN_DUUR_MIN = 30
+LOGBOEK_DAGEN = 90  # zo lang blijven gebeurtenissen bewaard
 GEDWONGEN_VERNIEUW_S = 10 * 60
 analyse.PRIJS_URL = PRIJS_URL
 FLUVIUS_MINIMUM_W = 2500
@@ -207,6 +208,7 @@ DEFAULT_SETTINGS = {
     "maanddoel_max_w": 8000,
     # Batterij sparen voor de dure uren
     "bat_sparen": True,
+    "bat_netladen_nu": False,  # nu laden van het net, ongeacht de prijs (tot bat_doel_soc, binnen het piekbudget)
     "bat_bron": "auto",        # huis van: auto (Kwartiermeester kiest) | net (batterij levert niet) | batterij
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
@@ -390,7 +392,34 @@ class Database:
         self.conn.execute("CREATE TABLE IF NOT EXISTS kosten (dag TEXT PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS sessies (start INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS detail (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS gebeurtenis (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, "
+                          "soort TEXT NOT NULL, tekst TEXT NOT NULL)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS gebeurtenis_ts ON gebeurtenis (ts)")
         self.conn.commit()
+
+    def gebeurtenis_opslaan(self, ts, soort, tekst):
+        with self.lock:
+            self.conn.execute("INSERT INTO gebeurtenis (ts, soort, tekst) VALUES (?, ?, ?)", (ts, soort, tekst[:500]))
+            self.conn.commit()
+
+    def gebeurtenissen(self, sinds_ts, soort="", zoek="", limiet=2000):
+        sql, args = "SELECT ts, soort, tekst FROM gebeurtenis WHERE ts >= ?", [sinds_ts]
+        if soort:
+            sql += " AND soort = ?"
+            args.append(soort)
+        if zoek:
+            sql += " AND tekst LIKE ? ESCAPE '\\'"
+            args.append("%" + zoek.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        sql += " ORDER BY ts DESC, id DESC LIMIT ?"
+        args.append(int(limiet))
+        with self.lock:
+            rows = self.conn.execute(sql, args).fetchall()
+        return [{"ts": r[0], "soort": r[1], "tekst": r[2]} for r in rows]
+
+    def gebeurtenissen_opruimen(self, voor_ts):
+        with self.lock:
+            self.conn.execute("DELETE FROM gebeurtenis WHERE ts < ?", (voor_ts,))
+            self.conn.commit()
 
     def detail_opslaan(self, ts, data):
         with self.lock:
@@ -820,6 +849,11 @@ class Regelaar(analyse.AnalyseMixin):
         self.over_sinds = None
         self.gewaarschuwd_q = None
         self.gebeurtenissen = deque(maxlen=60)
+        try:  # de laatste gebeurtenissen van vóór een herstart terugzetten
+            for g in reversed(self.db.gebeurtenissen(time.time() - LOGBOEK_DAGEN * 86400, limiet=60)):
+                self.gebeurtenissen.appendleft(g)
+        except Exception as e:  # noqa: BLE001
+            log.info("Gebeurtenissen inlezen: %s", e)
         self.ent = {k: cfg.get(k) or "" for k in ENTITEIT_PATRONEN}
         for k in ("entiteit_batterij_max_laden", "entiteit_batterij_max_ontladen"):
             if self.ent[k] and not self.ent[k].startswith("number."):
@@ -838,9 +872,37 @@ class Regelaar(analyse.AnalyseMixin):
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
+    @staticmethod
+    def gebeurtenis_soort(tekst):
+        t = tekst.lower()
+        if "test" in t and ("zou" in t or "testmodus" in t):
+            return "test"
+        if t.startswith("via dashboard") or t.startswith("via home assistant") or "instellingen" in t:
+            return "instelling"
+        if "airco" in t:
+            return "airco"
+        if "batterij" in t or "netladen" in t or "verkoop" in t:
+            return "batterij"
+        if "laadpaal" in t or "laden" in t and "auto" in t or "fase" in t or "wagen" in t or "sessie" in t:
+            return "laadpaal"
+        if "piek" in t or "kwartier" in t:
+            return "piek"
+        return "algemeen"
+
     def gebeurtenis(self, tekst):
         log.info(tekst)
-        self.gebeurtenissen.appendleft({"ts": time.time(), "tekst": tekst})
+        nu = time.time()
+        soort = self.gebeurtenis_soort(tekst)
+        self.gebeurtenissen.appendleft({"ts": nu, "tekst": tekst, "soort": soort})
+        db = getattr(self, "db", None)
+        if db is not None:  # bewaard (90 dagen), ook over een herstart heen
+            try:
+                db.gebeurtenis_opslaan(nu, soort, tekst)
+                if nu - getattr(self, "_log_opgeruimd", 0) > 24 * 3600:
+                    self._log_opgeruimd = nu
+                    db.gebeurtenissen_opruimen(nu - LOGBOEK_DAGEN * 86400)
+            except Exception as e:  # noqa: BLE001
+                log.debug("Gebeurtenis bewaren mislukt: %s", e)
 
     def _herstel_state(self):
         st = self.state_bestand.laden()
@@ -2166,8 +2228,17 @@ class Regelaar(analyse.AnalyseMixin):
         # 2. Goedkoop netladen (Huawei forcible charge)
         prijs = self.prijs_nu(nu)
         doel_soc, _ = self.bat_doel_effectief(nu)
+        nu_laden = bool(s.get("bat_netladen_nu"))
+        if nu_laden:
+            # Zelf gekozen: nu laden, ongeacht de prijs, tot 'Laden tot' (zonder verlaging door de zon).
+            doel_soc = s["bat_doel_soc"]
+            if self.soc is not None and self.soc >= doel_soc - 0.5:
+                s["bat_netladen_nu"] = nu_laden = False
+                self.settings_bestand.bewaren(s)
+                self.gebeurtenis(f"Batterij nu laden klaar: {self.soc:.0f} % bereikt")
+                self.melding("batterij", "🔋 Batterij opgeladen", f"Van het net geladen tot {self.soc:.0f} %, zoals gevraagd.")
         wil_netladen = bool(
-            s["bat_netladen"] and prijs is not None and kwartier_start(nu) in self.bat_laad_kwartieren(nu)
+            (nu_laden or (s["bat_netladen"] and prijs is not None and kwartier_start(nu) in self.bat_laad_kwartieren(nu)))
             and self.soc is not None and self.soc < doel_soc and self.batterij_device
             and not self.verkopen_actief)  # nooit tegelijk: de ene opdracht annuleert de andere op de omvormer
         vermogen = int(toegestaan or 0)
@@ -2185,11 +2256,16 @@ class Regelaar(analyse.AnalyseMixin):
                 if not self.netladen_actief:
                     hervat = nu - (self.netladen_onderbroken or 0) < 15 * 60
                     self.netladen_onderbroken = None
-                    self.gebeurtenis(f"Batterij netladen {'hervat' if hervat else 'start'}: {vermogen} W (prijs {prijs:.3f}, "
-                                     f"{self.bat_laad_reden or 'goedkoopste kwartieren'})")
+                    waarom = "zelf gekozen: nu laden" if nu_laden else (self.bat_laad_reden or "goedkoopste kwartieren")
+                    prijs_txt = f"prijs {prijs:.3f}, " if prijs is not None else ""
+                    self.gebeurtenis(f"Batterij netladen {'hervat' if hervat else 'start'}: {vermogen} W ({prijs_txt}{waarom})")
                     if not hervat:  # na een herstart van de add-on niet opnieuw melden
-                        self.melding("batterij", "🔋 Batterij laadt goedkoop",
-                                     f"Laadt van het net tot ± {self.bat_laad_tot(nu)} % aan € {prijs:.3f}/kWh.".replace(".", ",", 1))
+                        if nu_laden:
+                            self.melding("batterij", "🔋 Batterij laadt van het net",
+                                         f"Zoals gevraagd: laadt nu tot {int(doel_soc)} %, binnen je piekbudget.")
+                        else:
+                            self.melding("batterij", "🔋 Batterij laadt goedkoop",
+                                         f"Laadt van het net tot ± {self.bat_laad_tot(nu)} % aan € {prijs:.3f}/kWh.".replace(".", ",", 1))
                 self.netladen_actief, self.netladen_vermogen, self.netladen_laatst = True, vermogen, nu
         elif self.netladen_actief and (not wil_netladen or nu - self.netladen_laatst >= 60):
             if wil_netladen:
@@ -2659,6 +2735,9 @@ class Regelaar(analyse.AnalyseMixin):
 
     def bat_uitleg(self, nu):
         s = self.settings
+        if s.get("bat_netladen_nu"):
+            return (f"Laadt nu van het net tot {s['bat_doel_soc']} %, ongeacht de prijs (binnen je piekbudget)."
+                    if self.netladen_actief else f"Nu laden gevraagd tot {s['bat_doel_soc']} % – start binnen een minuut.")
         if not s.get("bat_netladen"):
             return "Goedkoop laden van het net staat uit."
         if not self.batterij_device:
@@ -2685,6 +2764,8 @@ class Regelaar(analyse.AnalyseMixin):
     def bat_laad_tot(self, nu):
         """Tot welk niveau netladen naar verwachting gaat: met 'slim' alleen wat de dure uren nodig hebben."""
         self.bat_laad_kwartieren(nu)  # werkt bat_laad_plan bij (max. 1× per minuut)
+        if self.settings.get("bat_netladen_nu"):
+            return int(self.settings["bat_doel_soc"])
         plan = getattr(self, "bat_laad_plan", None)
         return plan["tot"] if plan else self.bat_doel_effectief(nu)[0]
 
@@ -3650,7 +3731,7 @@ class Regelaar(analyse.AnalyseMixin):
             if not modus:
                 return
             nieuw = {"lp_modus": modus}
-        elif sleutel in ("actief", "bat_sparen", "bat_netladen", "maanddoel_slim", "neg_actief", "testmodus", "vakantie"):
+        elif sleutel in ("actief", "bat_sparen", "bat_netladen", "bat_netladen_nu", "maanddoel_slim", "neg_actief", "testmodus", "vakantie"):
             nieuw = {sleutel: waarde.upper() in ("ON", "1", "TRUE")}
         elif sleutel == "doel_w":
             nieuw = {"doel_w": float(waarde)}
@@ -3686,7 +3767,7 @@ class Regelaar(analyse.AnalyseMixin):
             "negatieve_prijs": self.neg_nu, "piek_dreigt": ber["prognose_w"] > self.doel_w(nu),
             "lp_modus_naam": MQTT_MODI.get(s["lp_modus"], s["lp_modus"]),
             "bat_bron_naam": {"auto": "Automatisch", "net": "Net", "batterij": "Batterij"}.get(s.get("bat_bron", "auto"), "Automatisch"),
-            "actief": s["actief"], "bat_sparen": s.get("bat_sparen"), "bat_netladen": s.get("bat_netladen"),
+            "actief": s["actief"], "bat_sparen": s.get("bat_sparen"), "bat_netladen": s.get("bat_netladen"), "bat_netladen_nu": bool(s.get("bat_netladen_nu")),
             "maanddoel_slim": s.get("maanddoel_slim"), "neg_actief": s.get("neg_actief"), "doel_w": s["doel_w"],
             "vakantie": bool(s.get("vakantie")),
             "update": (self.update_beschikbaar or {}).get("versie") or "geen",
@@ -4575,6 +4656,7 @@ MQTT_ENTITEITEN = [
     ("switch", "actief", "Beheer actief", {"icon": "mdi:shield-check"}),
     ("switch", "bat_sparen", "Batterij sparen voor dure uren", {"icon": "mdi:battery-clock"}),
     ("switch", "bat_netladen", "Batterij goedkoop netladen", {"icon": "mdi:battery-charging-high"}),
+    ("switch", "bat_netladen_nu", "Batterij nu laden van het net", {"icon": "mdi:battery-arrow-up"}),
     ("switch", "maanddoel_slim", "Slim maanddoel", {"icon": "mdi:calendar-month"}),
     ("switch", "neg_actief", "Bescherming negatieve prijzen", {"icon": "mdi:cash-minus"}),
     ("switch", "vakantie", "Vakantiemodus", {"icon": "mdi:palm-tree"}),
@@ -4605,7 +4687,7 @@ def geheim_laden():
 
 
 # Instellingen die we in het logboek zetten als ze via het dashboard veranderen (wie zette wat aan?)
-LOG_INSTELLINGEN = ("bat_bron", "actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
+LOG_INSTELLINGEN = ("bat_netladen_nu", "bat_bron", "actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
                     "batterij_sturen", "doel_w")
 
 
@@ -4752,6 +4834,14 @@ def maak_handler(regelaar):
             if url.path == "/api/dashboard.yaml":
                 return self._download(regelaar.dashboard_yaml().encode("utf-8"), "text/yaml; charset=utf-8",
                                       "kwartiermeester-dashboard.yaml")
+            if url.path == "/api/gebeurtenissen":
+                q = parse_qs(url.query)
+                dagen = min(max(float((q.get("dagen") or ["7"])[0]), 0.01), LOGBOEK_DAGEN)
+                soort = (q.get("soort") or [""])[0]
+                soort = soort if soort in ("batterij", "airco", "laadpaal", "piek", "instelling", "test", "algemeen") else ""
+                zoek = (q.get("zoek") or [""])[0][:60]
+                return self._json({"dagen_bewaard": LOGBOEK_DAGEN,
+                                   "items": regelaar.db.gebeurtenissen(time.time() - dagen * 86400, soort, zoek)})
             if url.path == "/api/batterij":
                 return self._json(regelaar.batterij_gezondheid())
             if url.path == "/api/backup":
