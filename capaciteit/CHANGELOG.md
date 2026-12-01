@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.9.3
+- **Schattingen los van "Rest van huis":** een airco zonder meter staat in het stroomschema met de waarde die je ingaf (bv. ± 1.000 W). *Rest van huis* blijft het echte verbruik min de toestellen met een meter. Het verkleinen van schattingen uit 5.9.2 is weg.
+
 ## 5.9.2
 - **Geschat verbruik nooit hoger dan het echte:** gebruikt je huis minder dan de som van de schattingen (bv. 628 W tegenover een airco die op ± 1.000 W geschat is), dan maakt het stroomschema de schattingen evenredig kleiner zodat ze passen.
 

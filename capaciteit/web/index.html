@@ -1079,20 +1079,15 @@ function tekenStroom(s) {
     /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
   // Rechts: waar de stroom naartoe gaat
   // Airco's alleen tonen als ze iets verbruiken (aan), elk apart
-  let toestellen = (sv.toestellen || []).filter(t => !t.airco || t.w > 30).map(t => ({...t}));
-  // Schattingen (toestellen zonder meter) kunnen nooit meer zijn dan wat het huis echt verbruikt:
-  // te hoog geschat → evenredig verkleinen tot ze passen naast de gemeten toestellen.
-  const gemeten = toestellen.filter(t => !t.geschat).reduce((s, t) => s + t.w, 0);
-  const geschat = toestellen.filter(t => t.geschat).reduce((s, t) => s + t.w, 0);
-  const ruimte = Math.max((sv.huis || 0) - gemeten, 0);
-  if (geschat > ruimte) toestellen.forEach(t => { if (t.geschat) t.w = Math.round(t.w * ruimte / geschat); });
-  toestellen = toestellen.filter(t => !t.airco || t.w > 30).sort((a, b) => b.w - a.w);
+  // Schattingen (toestellen zonder meter) tonen we zoals ingegeven, maar ze gaan niet af van "Rest van huis":
+  // dat blijft het echte verbruik min de gemeten toestellen.
+  let toestellen = (sv.toestellen || []).filter(t => !t.airco || t.w > 30).sort((a, b) => b.w - a.w);
   if (toestellen.length > 6) {  // de vijf grootste apart, de rest samen – met hun namen erbij
     const rest = toestellen.slice(5);
     const namen = rest.map(x => x.naam).join(", ");
-    toestellen = [...toestellen.slice(0, 5), {naam: namen.length > 22 ? `${rest.length} andere: ${namen.slice(0, 18)}…` : namen, w: rest.reduce((t, x) => t + x.w, 0), ic: "🔌", alle: namen}];
+    toestellen = [...toestellen.slice(0, 5), {naam: namen.length > 22 ? `${rest.length} andere: ${namen.slice(0, 18)}…` : namen, w: rest.reduce((t, x) => t + x.w, 0), gemeten_w: rest.filter(x => !x.geschat).reduce((t, x) => t + x.w, 0), geschat: rest.some(x => x.geschat), ic: "🔌", alle: namen}];
   }
-  const somToestellen = toestellen.reduce((t, x) => t + x.w, 0);
+  const somToestellen = toestellen.reduce((t, x) => t + (x.gemeten_w ?? (x.geschat ? 0 : x.w)), 0);
   const verbruikers = [
     {ic: "🚗", naam: "Auto", w: sv.auto, kleur: "var(--sun)", leeg: "laadt niet"},
     ...toestellen.map(t => ({ic: t.ic || (t.airco ? "❄️" : ICOON(t.naam)), naam: t.naam, alle: t.alle, w: t.w, geschat: t.geschat, kleur: "var(--taak)", leeg: "uit"})),
