@@ -367,6 +367,7 @@
           <div class="label" style="margin-top:12px">Huis gebruikt</div>
           <div class="seg seg3" data-bbseg><button data-bb="auto">Automatisch</button><button data-bb="net">Net</button><button data-bb="batterij">Batterij</button></div>
           <div class="sub" data-bbuitleg>&nbsp;</div>
+          <div class="switch" style="margin-top:8px"><label>Batterij laden van het net <span class="hint" data-nluitleg>in de goedkope uren, volgens je instellingen bij Batterij</span></label><label class="toggle"><input type="checkbox" data-k="bat_netladen" aria-label="Batterij laden van het net"><span></span></label></div>
         </div>
       </div>
     </div>
@@ -455,6 +456,7 @@
         <div class="label" style="margin-top:10px">Huis gebruikt</div>
           <div class="seg seg3" data-bbseg><button data-bb="auto">Automatisch</button><button data-bb="net">Net</button><button data-bb="batterij">Batterij</button></div>
           <div class="sub" data-bbuitleg>&nbsp;</div>
+          <div class="switch" style="margin-top:8px"><label>Batterij laden van het net <span class="hint" data-nluitleg>in de goedkope uren, volgens je instellingen bij Batterij</span></label><label class="toggle"><input type="checkbox" data-k="bat_netladen" aria-label="Batterij laden van het net"><span></span></label></div>
         <div class="status" id="bat-status">–</div>
         <h3>Wanneer laadt de batterij van het net?</h3>
         <div class="status" id="bat-plan">–</div>
@@ -1348,6 +1350,8 @@ function render(s) {
   const bb = ins.bat_bron || "auto";
   document.querySelectorAll("[data-bb]").forEach(bt => bt.classList.toggle("on", bt.dataset.bb === bb));
   document.querySelectorAll("[data-bbuitleg]").forEach(el => el.textContent = BB_UITLEG[bb] || "");
+  document.querySelectorAll("[data-nluitleg]").forEach(el => el.textContent = !ins.bat_netladen ? "staat uit – de batterij laadt alleen met zon"
+    : s.netladen_actief ? "laadt nu van het net" : (s.bat_uitleg || "in de goedkope uren, volgens je instellingen bij Batterij"));
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
   $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
   if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;
