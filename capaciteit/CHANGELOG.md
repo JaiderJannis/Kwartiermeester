@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.7.0
+- **Airco's (en andere toestellen) zonder meter tonen:** bij *Verbruikers → Alleen meten* kies je met **+ Airco zonder meter** je airco uit Home Assistant (climate) en geef je een geschat vermogen in. Verwarmt of koelt hij, dan verschijnt hij in "Energie op dit moment" als "± 500 W". Staat hij aan maar wacht hij (hvac_action idle), dan telt hij voor 15 %. Uit is 0 W. Het geschatte vermogen gaat af van "Rest van huis". Kies je later een vermogensensor, dan krijgt die voorrang. Het sturen verandert niet: de kwartierpiek en het netladen werken altijd met wat de netmeter meet.
+
 ## 5.6.5
 - **Netladen kijkt 24 uur vooruit** in plaats van 12 uur. Vanuit de nacht ziet hij nu ook de avondpiek van de volgende dag. Zo herkent *Slim* goedkope nachtkwartieren beter als ze lonen.
 

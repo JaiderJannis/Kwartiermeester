@@ -786,10 +786,11 @@
       </div>
       <div class="card" style="margin-top:14px">
         <h2>📊 Alleen meten <span class="saved" id="mp-saved">Opgeslagen ✓</span></h2>
-        <div class="sub">Toestellen die je alleen wil zien in "Energie op dit moment", bv. een Shelly-stekker achter een stopcontact. Kwartiermeester stuurt ze niet en stuurt er geen meldingen over.</div>
+        <div class="sub">Toestellen die je alleen wil zien in "Energie op dit moment", bv. een Shelly-stekker achter een stopcontact of een airco. Kwartiermeester stuurt ze niet en stuurt er geen meldingen over. Geen meter? Kies dan de airco (of schakelaar) en een geschat vermogen: staat hij aan, dan telt dat als schatting.</div>
         <div id="mp-lijst"></div>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
           <button type="button" class="btn2" id="mp-nieuw">+ Meetpunt toevoegen</button>
+          <button type="button" class="btn2" id="mp-airco">+ Airco zonder meter</button>
           <button type="button" class="btn" id="mp-opslaan">Opslaan</button>
         </div>
       </div>
@@ -1002,7 +1003,7 @@ function tekenStroom(s) {
   const somToestellen = toestellen.reduce((t, x) => t + x.w, 0);
   const verbruikers = [
     {ic: "🚗", naam: "Auto", w: sv.auto, kleur: "var(--sun)", leeg: "laadt niet"},
-    ...toestellen.map(t => ({ic: t.ic || ICOON(t.naam), naam: t.naam, alle: t.alle, w: t.w, kleur: "var(--taak)", leeg: "uit"})),
+    ...toestellen.map(t => ({ic: t.ic || (t.airco ? "❄️" : ICOON(t.naam)), naam: t.naam, alle: t.alle, w: t.w, geschat: t.geschat, kleur: "var(--taak)", leeg: "uit"})),
     {ic: "💡", naam: toestellen.length ? "Rest van huis" : "Huis", w: Math.max(sv.huis - somToestellen, 0), kleur: "var(--accent)", leeg: "–"},
   ];
   const bronnen = [
@@ -1017,7 +1018,7 @@ function tekenStroom(s) {
   const yVan = (i, n) => H / 2 + (i - (n - 1) / 2) * rij;
   const hub = {x: 210, y: H / 2}, XL = 112, XR = 308, R = 21;
   bronnen.forEach((k, i) => { k.x = XL; k.y = yVan(i, bronnen.length); });
-  verbruikers.forEach((k, i) => { k.x = XR; k.y = yVan(i, verbruikers.length); k.uit = k.w > 30; k.in = false; k.tekst = k.uit ? kw(k.w) : k.leeg; });
+  verbruikers.forEach((k, i) => { k.x = XR; k.y = yVan(i, verbruikers.length); k.uit = k.w > 30; k.in = false; k.tekst = k.uit ? (k.geschat ? "± " : "") + kw(k.w) : k.leeg; });
   const lijn = (k, kant) => {
     const actief = k.in || k.uit, dikte = actief ? Math.min(2 + Math.abs(k.w) / 900, 8) : 1.5;
     const x1 = k.x + (kant === "l" ? R : -R);
@@ -2014,24 +2015,31 @@ function renderMp(herlaad) {
   if (!S) return;
   if (herlaad && !mpBewerkt) mpLijst = JSON.parse(JSON.stringify(S.instellingen.meetpunten || []));
   const sensoren = filterDom("sensor-w");
+  const aanUit = [...((E && E.climate) || []), ...((E && E.switch) || [])];
   $("mp-lijst").innerHTML = mpLijst.length ? mpLijst.map((m, i) => `<div class="vb">
       <div class="vb-kop"><input class="vb-naam" data-m="${i}" data-v="naam" value="${esc(m.naam)}" aria-label="Naam"></div>
-      <div class="f wide"><label>Vermogensensor <span class="hint">in W, bv. van je Shelly</span></label><select data-m="${i}" data-v="sensor">${opties(sensoren, m.sensor)}</select></div>
+      <div class="f wide"><label>Vermogensensor <span class="hint">in W, bv. van je Shelly – heeft voorrang op de schatting</span></label><select data-m="${i}" data-v="sensor">${opties(sensoren, m.sensor)}</select></div>
+      <div class="f wide"><label>Zonder meter: aan/uit <span class="hint">airco (climate) of schakelaar</span></label><select data-m="${i}" data-v="aan_entiteit">${opties(aanUit, m.aan_entiteit)}</select></div>
+      <div class="f"><label>Geschat vermogen als hij aan staat <span class="hint">W – airco 2,5 kW: ± 500, 5 kW: ± 1.000</span></label><input type="number" step="50" data-m="${i}" data-v="schatting_w" data-num="1" value="${m.schatting_w || ""}"></div>
       <button type="button" class="btn-weg" data-mweg="${i}">Verwijderen</button></div>`).join("")
     : `<div class="sub" style="padding:10px 0">Nog geen meetpunten.</div>`;
-  $("mp-lijst").querySelectorAll("[data-m]").forEach(el => el.addEventListener("change", () => { mpLijst[+el.dataset.m][el.dataset.v] = el.value; mpBewerkt = true; }));
+  $("mp-lijst").querySelectorAll("[data-m]").forEach(el => el.addEventListener("change", () => { mpLijst[+el.dataset.m][el.dataset.v] = el.dataset.num ? Number(el.value) : el.value; mpBewerkt = true; }));
   $("mp-lijst").querySelectorAll("[data-mweg]").forEach(b => b.addEventListener("click", () => { mpLijst.splice(+b.dataset.mweg, 1); mpBewerkt = true; renderMp(false); }));
 }
 $("mp-nieuw").addEventListener("click", () => {
   const shelly = filterDom("sensor-w").find(e => /shelly|stekker|plug|stopcontact/i.test(e.id + e.naam) && !mpLijst.some(m => m.sensor === e.id));
   mpLijst.push({naam: "Stopcontact", sensor: shelly ? shelly.id : ""}); mpBewerkt = true; renderMp(false);
 });
+$("mp-airco").addEventListener("click", () => {
+  const vrij = ((E && E.climate) || []).find(e => !mpLijst.some(m => m.aan_entiteit === e.id));
+  mpLijst.push({naam: vrij ? vrij.naam.slice(0, 30) : "Airco", sensor: "", aan_entiteit: vrij ? vrij.id : "", schatting_w: 500}); mpBewerkt = true; renderMp(false);
+});
 $("mp-opslaan").addEventListener("click", async () => { if (await post({meetpunten: mpLijst}, $("mp-opslaan"))) { mpBewerkt = false; renderMp(true); } });
 function meetpuntenOverzicht(s) {
   const mp = s.meetpunten || [];
   $("mp-kaart").style.display = mp.length ? "" : "none";
-  $("mp-overzicht").innerHTML = mp.map(m => `<div class="vb-rij"><span class="ic">🔌</span><div><b>${esc(m.naam)}</b><div class="sub">${esc(m.sensor)}</div></div>
-    <span class="st ${m.w > 5 ? "ok-t" : ""}">${m.w == null ? '<span class="bad-t">?</span>' : fmtW(m.w) + " W"}</span></div>`).join("");
+  $("mp-overzicht").innerHTML = mp.map(m => `<div class="vb-rij"><span class="ic">${(m.aan_entiteit || "").startsWith("climate.") ? "❄️" : "🔌"}</span><div><b>${esc(m.naam)}</b><div class="sub">${esc(m.sensor || m.aan_entiteit)}${m.geschat ? " · schatting" : ""}</div></div>
+    <span class="st ${m.w > 5 ? "ok-t" : ""}">${m.w == null ? '<span class="bad-t">?</span>' : (m.geschat ? "± " : "") + fmtW(m.w) + " W"}</span></div>`).join("");
 }
 
 // ---------- energiecontracten ----------
