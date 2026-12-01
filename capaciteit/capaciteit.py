@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.6.4"
+VERSIE = "5.6.5"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -157,7 +157,7 @@ DEFAULT_SETTINGS = {
     "bat_prijsgrens": 0.15,
     "bat_doel_soc": 90,
     "bat_slim": True,          # alleen de goedkoopste kwartieren, als het verschil groot genoeg is
-    "bat_min_verschil": 25,    # % goedkoper dan de duurste prijs in de 12 uur erna
+    "bat_min_verschil": 25,    # % goedkoper dan de duurste prijs in de 24 uur erna
     "batterij_capaciteit_kwh": 10.0,
     # Zonnevoorspelling
     "zon_entiteit_vandaag_rest": "",
@@ -2359,7 +2359,7 @@ class Regelaar(analyse.AnalyseMixin):
                 slijtage = s.get("bat_slijtage", 0.0)
                 kandidaten = []
                 for i, (q, p) in enumerate(reeks):
-                    later = [pp for qq, pp in reeks[i + 1:] if qq <= q + 12 * 3600]
+                    later = [pp for qq, pp in reeks[i + 1:] if qq <= q + 24 * 3600]  # 24 u: vanuit de nacht ook de avondpiek van de volgende dag
                     if later and p + slijtage <= max(later) * factor and p <= s["bat_prijsgrens"] \
                             and q not in set(self.plan_kwartieren):  # auto-laadplan gaat voor
                         kandidaten.append((p, q))
