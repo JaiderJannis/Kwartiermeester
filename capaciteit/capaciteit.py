@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.3.1"
+VERSIE = "5.3.2"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -1963,14 +1963,18 @@ class Regelaar:
                     eerste = uit["dure"][0]
                     if q0 in uit["dure"]:
                         uit["uitleg"] = f"Nu een duur kwartier ({p_nu:.3f} €/kWh): de batterij levert.".replace(".", ",", 1)
-                    elif p_nu <= grens * (1 - s["bat_spaar_verschil"] / 100):
+                    elif (p_nu <= grens * (1 - s["bat_spaar_verschil"] / 100)
+                          or (getattr(self, "_spaar_bezig", False) and p_nu < grens)):
+                        # Eenmaal aan het sparen blijft het sparen tot het eerste dure kwartier,
+                        # ook als de prijs intussen wat stijgt (anders gaat het in- en uit).
                         uit["blokkeren"] = True
                         komma = lambda x: f"{x:.3f}".replace(".", ",")
-                        uit["uitleg"] = (f"Spaart de batterij ({self.soc:.0f} %) voor de dure uren vanaf "
-                                         f"{lokale_tijd(eerste, '%H:%M')}: nu kost stroom {komma(p_nu)}, dan "
-                                         f"{komma(grens)} €/kWh of meer.")
+                        uit["uitleg"] = (f"Spaart de batterij ({self.soc:.0f} %) tot "
+                                         f"{lokale_tijd(eerste, '%H:%M')}, dan begint de dure periode: nu kost stroom "
+                                         f"{komma(p_nu)}, dan {komma(grens)} €/kWh of meer.")
                     else:
                         uit["uitleg"] = "Prijs nu ligt dicht bij de dure uren: de batterij levert gewoon."
+        self._spaar_bezig = bool(uit.get("blokkeren"))
         self._spaar_cache = (nu, uit)
         self.spaar_info = uit
         return uit

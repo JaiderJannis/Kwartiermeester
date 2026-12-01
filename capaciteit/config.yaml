@@ -1,5 +1,5 @@
 name: "Kwartiermeester – Slim laden & piekbeheer"
-version: "5.3.1"
+version: "5.3.2"
 slug: capaciteit
 description: Laadt je auto en Huawei-batterij met zon en goedkope EPEX-stroom, zonder dat je kwartierpiek (capaciteitstarief) boven je doel gaat
 arch:

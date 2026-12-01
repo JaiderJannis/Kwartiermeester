@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.3.2
+- Batterij sparen houdt nu vol: eenmaal aan het sparen blijft de batterij dicht tot het eerste dure kwartier, ook als de prijs intussen wat stijgt. Voorheen liet ze los zodra de prijs boven de 20 %-marge kwam, waardoor de batterij toch leegliep.
+- De uitleg zegt nu tot hoe laat de batterij spaart.
+
 ## 5.3.1
 - Planning onder de prijsgrafiek: duidelijkere namen ("Batterij laadt van net", "Batterij voor dure uren") en leesbare labels boven de balkjes.
 
