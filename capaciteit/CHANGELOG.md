@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.6.5
+- **Netladen kijkt 24 uur vooruit** in plaats van 12 uur. Vanuit de nacht ziet hij nu ook de avondpiek van de volgende dag. Zo herkent *Slim* goedkope nachtkwartieren beter als ze lonen.
+
 ## 5.6.4
 - **Netladen: duidelijke uitleg.** Met *Slim* laadt de batterij sinds 5.6.1 alleen wat je huis in de dure uren nodig heeft. De uitleg toonde toch nog "Laadt dan tot 92 %", ook als er maar één kwartier gepland was. Nu staat er hoeveel hij laadt en tot welk niveau, bv. "± 0,6 kWh, tot ± 22 %". Dat geldt ook voor de batterijkaart, de planning en de melding.
 
