@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.10.3
+- Bij het opstarten stuurt Kwartiermeester alleen nog een stop naar de batterij als er vóór de herstart echt een laad- of verkoopopdracht liep. Een stop zonder lopende opdracht kan sommige Huawei-batterijen in *Standby* zetten. Een opdracht die toch bleef hangen, vervalt sowieso na 30 minuten.
+
 ## 5.10.2
 - **Batterij levert weer als ze mag:** Kwartiermeester leest elke minuut het maximale ontlaadvermogen op de omvormer na. Stond dat nog op 0 W terwijl ontladen mocht, door een herstart, een mislukte opdracht, testmodus of een wijziging in FusionSolar, dan zet hij het recht en zet hij het in het logboek. Vroeger bleef de batterij dan stilstaan en kwam alles van het net.
 - **Testmodus uit:** de omvormer wordt eerst in een gekende toestand gezet. Wat in testmodus "zou" gebeuren, telde vroeger al als gedaan, waardoor een blokkering of netladen na testmodus soms niet echt verstuurd werd.

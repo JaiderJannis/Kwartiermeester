@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.10.2"
+VERSIE = "5.10.3"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2178,6 +2178,8 @@ class Regelaar(analyse.AnalyseMixin):
 
         # Bij de start: een opdracht die nog van een vorige run (of versie) op de omvormer staat, eerst stoppen.
         # Wil Kwartiermeester nu laden of verkopen, dan start hij hieronder meteen een nieuwe opdracht met een duur.
+        if not self.gedwongen_opgeruimd and self.batterij_device and not (self.netladen_actief or self.verkopen_actief):
+            self.gedwongen_opgeruimd = True  # er liep niets: geen onnodige stop sturen (die zet sommige batterijen in standby)
         if not self.gedwongen_opgeruimd and self.batterij_device:
             if self._gedwongen_stoppen():
                 self.gedwongen_opgeruimd = True
