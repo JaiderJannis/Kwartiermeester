@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.6.2
+- **App op je gsm:** de kolom met de pincode schoof uit de kaart door de lange link van de gezinsweergave. Lange links breken nu af.
+- **Gezinsweergave:** de link gebruikt nu de eigen poort (bv. `http://192.168.0.224:8096/gezin`) in plaats van de ingress-link van Home Assistant. Die bevat een tijdelijke sleutel en werkte later of op een ander toestel niet meer.
+
 ## 5.6.1
 - **Batterij kan niet meer blijven doorladen:** netladen en verkopen gebruiken nu een opdracht met een duur van 30 minuten, die Kwartiermeester elke 10 minuten vernieuwt. Valt Kwartiermeester weg (crash, herstart, mislukte stop), dan stopt de omvormer vanzelf binnen het half uur. Vroeger liep de opdracht door tot het doel van 90 %.
 - **Een mislukte stop wordt opnieuw geprobeerd** (elke minuut) in plaats van vergeten. Netladen telt pas als gestopt als de omvormer de stop aanvaardt.

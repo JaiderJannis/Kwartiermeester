@@ -41,6 +41,9 @@
   .big small { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 3px; }
   .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  /* Lange links (bv. de gezinsweergave) mogen een kolom niet breder duwen dan de helft van de kaart */
+  .two > *, .hero > * { min-width: 0; }
+  .status a, #app-link, #gezin-link { overflow-wrap: anywhere; }
   .hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
   @media (max-width: 860px) { .two, .hero { grid-template-columns: 1fr; } }
   .meter { position: relative; height: 22px; border-radius: 8px; background: var(--soft); overflow: hidden; margin: 14px 0 6px; }
@@ -1167,7 +1170,11 @@ function render(s) {
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
   $("versie").textContent = "versie " + s.versie;
-  if ($("gezin-link")) $("gezin-link").textContent = location.href.replace(/[#?].*$/, "").replace(/index\.html$/, "").replace(/\/?$/, "/") + "gezin";
+  // Gezinsweergave: via de eigen poort een vaste link. De ingress-link bevat een tijdelijke sleutel van
+  // Home Assistant en werkt later of op een ander toestel niet meer.
+  if ($("gezin-link")) $("gezin-link").textContent = (s.addon && s.poort)
+    ? `http://${s.lan_ip || "IP-van-Home-Assistant"}:${s.poort}/gezin`
+    : location.href.replace(/[#?].*$/, "").replace(/index\.html$/, "").replace(/\/?$/, "/") + "gezin";
   const zc = s.zon_correctie;
   $("zon-corr").innerHTML = zc ? `De laatste ${zc.dagen} dagen: voorspeld ${nl(zc.voorspeld_kwh, 0)} kWh, echt ${nl(zc.echt_kwh, 0)} kWh. ` +
       (s.instellingen.zon_correctie ? `Kwartiermeester rekent met <b>${nl(zc.factor * 100, 0)} %</b> van de voorspelling.` : "Bijstellen staat uit.")
