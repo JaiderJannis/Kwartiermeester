@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.9.2
+- **Geschat verbruik nooit hoger dan het echte:** gebruikt je huis minder dan de som van de schattingen (bv. 628 W tegenover een airco die op ± 1.000 W geschat is), dan maakt het stroomschema de schattingen evenredig kleiner zodat ze passen.
+
 ## 5.9.1
 - **Airco's in een eigen tabblad.** Het tabblad verschijnt zodra je een airco toevoegt.
 - **Energie op dit moment:** elke airco die aan staat, heeft een eigen bolletje met ❄️. Airco's die uit staan, worden niet getoond. Er passen nu 5 toestellen apart in het schema voor de rest samen gaat, en lange namen passen beter.
