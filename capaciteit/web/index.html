@@ -321,6 +321,7 @@
   <button data-tab="laadpaal">Laadpaal</button>
   <button data-tab="batterij">Batterij</button>
   <button data-tab="verbruikers">Verbruikers</button>
+  <button data-tab="airco" id="tab-airco" hidden>Airco's</button>
   <button data-tab="kosten">Verbruik</button>
   <button data-tab="analyse">Analyse</button>
 </nav>
@@ -368,10 +369,6 @@
           <div class="sub" data-bbuitleg>&nbsp;</div>
         </div>
       </div>
-    </div>
-    <div class="card" id="airco-kaart" style="margin-top:14px;display:none">
-      <h2>❄️ Airco's <span class="sub" id="airco-fout" style="font-weight:400"></span></h2>
-      <div id="airco-lijst"></div>
     </div>
     <div class="grid tegels" style="margin-top:14px">
       <div class="card klik" data-ga="laadpaal"><div class="label">🚗 Laadpaal · <span id="ov-modus">–</span></div><div class="big" id="ov-lp">–<small>W</small></div><div class="sub" id="ov-lp-sub">&nbsp;</div></div>
@@ -435,6 +432,15 @@
       <h3>Laatste sessies</h3>
       <div style="overflow-x:auto"><table class="tabel" id="sessies-lijst"></table></div>
     </div>
+  </section>
+
+  <!-- ===================== AIRCO'S ===================== -->
+  <section class="tab" data-tab="airco" hidden>
+    <div class="card" id="airco-kaart" >
+      <h2>❄️ Airco's <span class="sub" id="airco-fout" style="font-weight:400"></span></h2>
+      <div id="airco-lijst"></div>
+    </div>
+    <div class="sub" id="airco-leeg" style="padding:14px 4px">Nog geen airco's. Voeg ze toe bij <b>Instellingen → Verbruikers → Alleen meten → + Airco zonder meter</b>.</div>
   </section>
 
   <!-- ===================== BATTERIJ ===================== -->
@@ -1013,7 +1019,9 @@ const AC_MODI = {off: "Uit", heat: "Verwarmen", cool: "Koelen", auto: "Auto", he
 let acBezig = 0;
 function tekenAirco(s) {
   const lijst = s.aircos || [], kaart = $("airco-kaart");
+  $("tab-airco").hidden = !lijst.length;
   kaart.style.display = lijst.length ? "" : "none";
+  $("airco-leeg").style.display = lijst.length ? "none" : "";
   if (!lijst.length || Date.now() < acBezig || kaart.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
   const graden = v => v == null ? "–" : nl(v, Number.isInteger(v) ? 0 : 1) + " °C";
   $("airco-lijst").innerHTML = lijst.map(a => {
@@ -1070,11 +1078,12 @@ function tekenStroom(s) {
   const ICOON = n => /was/i.test(n) ? "🧺" : /droog|dryer/i.test(n) ? "🌀" : /vaat|afwas/i.test(n) ? "🍽️" : /boiler|water/i.test(n) ? "🚿" :
     /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
   // Rechts: waar de stroom naartoe gaat
-  let toestellen = (sv.toestellen || []).slice().sort((a, b) => b.w - a.w);
-  if (toestellen.length > 4) {  // de vier grootste apart, de rest samen – met hun namen erbij
-    const rest = toestellen.slice(3);
+  // Airco's alleen tonen als ze iets verbruiken (aan), elk apart
+  let toestellen = (sv.toestellen || []).filter(t => !t.airco || t.w > 30).slice().sort((a, b) => b.w - a.w);
+  if (toestellen.length > 6) {  // de vijf grootste apart, de rest samen – met hun namen erbij
+    const rest = toestellen.slice(5);
     const namen = rest.map(x => x.naam).join(", ");
-    toestellen = [...toestellen.slice(0, 3), {naam: namen.length > 22 ? `${rest.length} andere: ${namen.slice(0, 18)}…` : namen, w: rest.reduce((t, x) => t + x.w, 0), ic: "🔌", alle: namen}];
+    toestellen = [...toestellen.slice(0, 5), {naam: namen.length > 22 ? `${rest.length} andere: ${namen.slice(0, 18)}…` : namen, w: rest.reduce((t, x) => t + x.w, 0), ic: "🔌", alle: namen}];
   }
   const somToestellen = toestellen.reduce((t, x) => t + x.w, 0);
   const verbruikers = [
@@ -1090,7 +1099,7 @@ function tekenStroom(s) {
      in: sv.batterij < -30, uit: sv.batterij > 30, kleur: "var(--bat)"},
   ];
   const rij = 64, H = Math.max(bronnen.length, verbruikers.length) * rij + 20;
-  svg.setAttribute("viewBox", `-16 0 436 ${H}`);
+  svg.setAttribute("viewBox", `-16 0 476 ${H}`);  // rechts ruimte voor namen als "Woonkamer airco"
   const yVan = (i, n) => H / 2 + (i - (n - 1) / 2) * rij;
   const hub = {x: 210, y: H / 2}, XL = 112, XR = 308, R = 21;
   bronnen.forEach((k, i) => { k.x = XL; k.y = yVan(i, bronnen.length); });
@@ -1120,7 +1129,7 @@ function tekenStroom(s) {
     const actief = k.in || k.uit, tx = kant === "l" ? k.x - R - 9 : k.x + R + 9, anker = kant === "l" ? "end" : "start";
     return `<circle cx="${k.x}" cy="${k.y}" r="${R}" fill="var(--card)" stroke="${actief ? k.kleur : "var(--line)"}" stroke-width="2.5"/>
       <text x="${k.x}" y="${k.y + 6}" text-anchor="middle" style="font-size:17px">${k.ic}</text>
-      <text x="${tx}" y="${k.y - 3}" text-anchor="${anker}" style="font-size:11px;fill:var(--muted)">${esc(k.naam)}${k.alle ? `<title>${esc(k.alle)}</title>` : ""}</text>
+      <text x="${tx}" y="${k.y - 3}" text-anchor="${anker}" style="font-size:11px;fill:var(--muted)">${esc(k.naam.length > 20 ? k.naam.slice(0, 19) + "…" : k.naam)}${k.alle || k.naam.length > 20 ? `<title>${esc(k.alle || k.naam)}</title>` : ""}</text>
       <text x="${tx}" y="${k.y + 12}" text-anchor="${anker}" style="font-size:12.5px;font-weight:700;fill:${actief ? "var(--ink)" : "var(--muted)"}">${k.tekst}</text>`;
   };
   let out = bronnen.map(k => lijn(k, "l")).join("") + verbruikers.map(k => lijn(k, "r")).join("");

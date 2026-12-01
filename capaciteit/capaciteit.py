@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.9.0"
+VERSIE = "5.9.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -1484,6 +1484,12 @@ class Regelaar(analyse.AnalyseMixin):
                 "swing_h": a.get("swing_horizontal_mode"), "swing_h_standen": list(a.get("swing_horizontal_modes") or []),
                 "extra": self._airco_extra(m),
                 "actie": a.get("hvac_action")}
+        # Geeft de airco zelf al swingstanden, dan de dubbele keuzelijsten van hetzelfde toestel weglaten
+        def dubbel(x):
+            tekst = (x["entiteit"] + " " + x["naam"]).lower()
+            return (info["swing_v_standen"] and re.search(r"vert|up|down|boven|onder", tekst)) or \
+                (info["swing_h_standen"] and re.search(r"horiz|left|right|links|rechts", tekst))
+        info["extra"] = [x for x in info["extra"] if not dubbel(x)]
         self.airco_info[m["id"]] = info
         return info
 

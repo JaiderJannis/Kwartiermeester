@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.9.1
+- **Airco's in een eigen tabblad.** Het tabblad verschijnt zodra je een airco toevoegt.
+- **Energie op dit moment:** elke airco die aan staat, heeft een eigen bolletje met ❄️. Airco's die uit staan, worden niet getoond. Er passen nu 5 toestellen apart in het schema voor de rest samen gaat, en lange namen passen beter.
+- **Swingen niet meer dubbel:** geeft de airco zelf al swingstanden (zoals bij Panasonic), dan verdwijnen de dubbele keuzelijsten.
+
 ## 5.9.0
 - **Kies zelf: net of batterij.** Met de schakelaar *Huis gebruikt* (in "Energie op dit moment" en op het tabblad Batterij, ook als keuzelijst in Home Assistant):
   - **Automatisch:** zoals vroeger, Kwartiermeester beslist (sparen voor dure uren, minimumniveau…)
