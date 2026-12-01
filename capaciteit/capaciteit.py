@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.6.5"
+VERSIE = "5.7.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -1193,8 +1193,13 @@ class Regelaar(analyse.AnalyseMixin):
                 if w is not None:
                     self.toestel_w[t["id"]] = max(w, 0.0)
         self.meet_w = {}
+        self.meet_geschat = set()
         for m in s.get("meetpunten") or []:
             w = self._getal_of_none(m.get("sensor"))
+            if w is None and m.get("aan_entiteit") and m.get("schatting_w"):
+                w = self._schatting_w(m)  # geen meter: schatting op basis van aan/uit (bv. een airco)
+                if w is not None:
+                    self.meet_geschat.add(m["id"])
             if w is not None:
                 self.meet_w[m["id"]] = max(w, 0.0)
         self._voertuig_herkennen()
@@ -1440,7 +1445,9 @@ class Regelaar(analyse.AnalyseMixin):
                 if k & gezien:
                     continue
                 gezien |= k
-                uit.append({"naam": m["naam"], "w": round(self.meet_w[m["id"]]), "soort": "meten"})
+                uit.append({"naam": m["naam"], "w": round(self.meet_w[m["id"]]), "soort": "meten",
+                            "geschat": m["id"] in getattr(self, "meet_geschat", set()),
+                            "airco": (m.get("aan_entiteit") or "").startswith("climate.")})
         for v in self.settings.get("verbruikers") or []:
             toestand = self.vb_toestand.get(v["id"], {})
             if v.get("vermogen_sensor") and toestand.get("w") is not None:
@@ -1450,6 +1457,25 @@ class Regelaar(analyse.AnalyseMixin):
                 gezien |= k
                 uit.append({"naam": v["naam"], "w": round(max(toestand["w"], 0)), "soort": "verbruiker"})
         return uit
+
+    def _schatting_w(self, m):
+        """Geschat vermogen van een toestel zonder meter. Een airco (climate) die aan staat maar niets doet
+        (hvac_action idle) telt voor 15 %; uit = 0 W. None als de toestand niet te lezen is."""
+        try:
+            st = self.ha.toestand(m["aan_entiteit"])
+        except Exception:  # noqa: BLE001
+            return None
+        toestand = str(st.get("state") or "").lower()
+        if toestand in ("unavailable", "unknown", ""):
+            return None
+        if toestand in ("off", "uit", "false", "idle", "standby"):
+            return 0.0
+        actie = str((st.get("attributes") or {}).get("hvac_action") or "").lower()
+        if actie in ("off",):
+            return 0.0
+        if actie in ("idle",):
+            return m["schatting_w"] * 0.15
+        return float(m["schatting_w"])
 
     def _getal_of_none(self, entiteit):
         if not entiteit:
@@ -3810,8 +3836,16 @@ class Regelaar(analyse.AnalyseMixin):
         for i, v in enumerate(lijst if isinstance(lijst, list) else []):
             if not isinstance(v, dict):
                 continue
+            try:
+                schatting = int(min(max(float(v.get("schatting_w") or 0), 0), 15000))
+            except (TypeError, ValueError):
+                schatting = 0
+            aan = str(v.get("aan_entiteit") or "")
             uit.append({"id": str(v.get("id") or f"meet{int(time.time() * 1000)}{i}"),
-                        "naam": str(v.get("naam") or "Stopcontact")[:30], "sensor": str(v.get("sensor") or "")})
+                        "naam": str(v.get("naam") or "Stopcontact")[:30], "sensor": str(v.get("sensor") or ""),
+                        # zonder meter: aan/uit-entiteit (climate, switch…) + geschat vermogen als hij aan staat
+                        "aan_entiteit": aan if re.match(r"^(climate|switch|input_boolean|binary_sensor|fan)\.[\w-]+$", aan) else "",
+                        "schatting_w": schatting})
         return uit[:12]
 
     @staticmethod
@@ -4014,7 +4048,8 @@ class Regelaar(analyse.AnalyseMixin):
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
-                "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]])}
+                "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
+                                "geschat": m["id"] in getattr(self, "meet_geschat", set())}
                                for m in self.settings.get("meetpunten") or []],
                 "verkopen_actief": self.verkopen_actief,
                 "maanden_gemeten": len(reeks),
