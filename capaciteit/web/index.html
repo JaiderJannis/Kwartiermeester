@@ -431,12 +431,15 @@
         <div class="status" id="bat-plan">–</div>
         <h3>Sparen voor de dure uren</h3>
         <div class="status" id="spaar-status">–</div>
+        <div class="sub" id="profiel-info" style="margin-top:6px"></div>
         <button type="button" class="btn2" data-inst="batterij" style="margin-top:12px">⚙️ Batterij instellen</button>
       </div>
       <div class="card">
         <h2>☀️ Zonnevoorspelling <span class="saved">Opgeslagen ✓</span></h2>
         <div class="sub">Verwacht je veel zon, dan laadt de batterij minder van het net. Werkt met Forecast.Solar of Solcast in Home Assistant.</div>
         <div class="status" id="zon-status">–</div>
+        <div class="switch" style="margin-top:10px"><label>Voorspelling bijstellen <span class="hint">vergelijkt elke dag de voorspelling met wat je panelen echt opbrachten</span></label><label class="toggle"><input type="checkbox" data-k="zon_correctie"><span></span></label></div>
+        <div class="status" id="zon-corr">–</div>
       </div>
     </div>
     <div class="card" style="margin-top:14px">
@@ -578,6 +581,12 @@
       <div class="sub" style="margin-top:6px">Zoekt je laadpaal, wagens, prijssensor en zonnevoorspelling in Home Assistant en vult lege velden in. Wat je zelf koos, blijft staan.</div>
       <div class="status zoek-rapport" style="display:none"></div>
     </div>
+      <div class="card" style="margin-top:14px">
+        <h2>🩺 Zelfcontrole</h2>
+        <div class="sub">Kijkt na of alle sensoren nog werken, de tellers doorlopen, de batterijcapaciteit klopt en de zonnevoorspelling niet te ver afwijkt. Gebeurt ook elke 1e van de maand vanzelf; je krijgt dan alleen een melding als er iets niet in orde is.</div>
+        <button type="button" class="btn2" id="zc-nu" style="margin-top:10px">Nu controleren</button>
+        <div id="zc-res" class="status" style="display:none"></div>
+      </div>
       <div class="card" style="margin-top:14px">
         <h2>🏝️ Vakantiemodus <span class="saved">Opgeslagen ✓</span></h2>
         <div class="sub">Op reis? Dan zet Kwartiermeester geen grootverbruikers (boiler…) meer aan, stuurt hij geen tips over de wasmachine en krijg je alleen meldingen over problemen. De piekbewaking en de batterij werken gewoon verder.</div>
@@ -813,6 +822,9 @@
         <div class="switch"><label>📅 Dagoverzicht <span class="hint">elke avond om 21.30 u</span></label><label class="toggle"><input type="checkbox" data-k="m_dagrapport"><span></span></label></div>
         <div class="switch"><label>📊 Maandrapport <span class="hint">de 1e van de maand om 9 u</span></label><label class="toggle"><input type="checkbox" data-k="rapport_maand"><span></span></label></div>
         <div class="switch"><label>💡 Stroomprijzen van morgen <span class="hint">elke middag zodra ze bekend zijn: goedkoopste en duurste uren</span></label><label class="toggle"><input type="checkbox" data-k="m_prijzen"><span></span></label></div>
+        <div class="switch"><label>💰 Prijsalarm <span class="hint">als de stroom onder je grens zakt – handig voor toestellen die je zelf start</span></label><label class="toggle"><input type="checkbox" data-k="m_prijsalarm"><span></span></label></div>
+        <div class="f"><label>Grens prijsalarm <span class="hint">€/kWh all-in – 0 = uit</span></label><input type="number" data-k="prijs_alarm" step="0.01" min="0"></div>
+        <div class="switch"><label>🗓️ Weekrapport <span class="hint">maandagochtend: piek, kosten en besparing van de week ervoor</span></label><label class="toggle"><input type="checkbox" data-k="m_weekrapport"><span></span></label></div>
         <div class="switch"><label>⚠️ Problemen <span class="hint">geen metingen of geen prijzen</span></label><label class="toggle"><input type="checkbox" data-k="m_problemen"><span></span></label></div>
         <div class="switch"><label>⬆️ Nieuwe versie van Kwartiermeester</label><label class="toggle"><input type="checkbox" data-k="m_update"><span></span></label></div>
         <h3>Stille uren</h3>
@@ -827,6 +839,10 @@
         <h2>Home Assistant <span class="saved">Opgeslagen ✓</span></h2>
         <div class="status" id="mqtt-status">–</div>
         <div class="sub" style="margin:6px 0 10px">💡 <b>Energie-dashboard:</b> kies bij Instellingen → Dashboards → Energie → je netverbruik → "Gebruik een entiteit met de huidige prijs" de sensor <b>Kwartiermeester Stroomprijs all-in</b>, en bij teruglevering <b>Kwartiermeester Injectieprijs</b>.</div>
+        <h3>Kant-en-klaar dashboard</h3>
+        <div class="sub">Een dashboard met de kwartiermeter, prijs, laadmodus, batterij en schakelaars, om in Home Assistant te plakken. In Home Assistant: Instellingen → Dashboards → <b>Dashboard toevoegen</b> → Nieuw dashboard. Open het, dan ⋮ → Bewerken → ⋮ → <b>Raw-configuratie-editor</b>, en vervang alles door deze tekst. Werkt met het Kwartiermeester-apparaat via MQTT.</div>
+        <textarea id="db-yaml" readonly rows="8" style="width:100%;margin-top:8px;font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--soft);color:var(--ink)"></textarea>
+        <div style="display:flex;gap:8px;margin:8px 0 14px;flex-wrap:wrap"><button type="button" class="btn2" id="db-kopie">Kopiëren</button><a class="btn2" href="api/dashboard.yaml" download>Downloaden</a><span class="sub" id="db-res"></span></div>
         <div id="zonder-mqtt">
         <div class="switch"><label>Losse sensoren in Home Assistant <span class="hint">als er geen MQTT is: elke 30 s bijgewerkt</span></label><label class="toggle"><input type="checkbox" data-k="ha_sensoren"><span></span></label></div>
         <h3>Laadmodus vanuit Home Assistant</h3>
@@ -875,6 +891,10 @@
         <label class="btn2" style="cursor:pointer">Back-up terugzetten<input type="file" id="herstel" accept=".json,application/json" hidden></label>
         <span class="sub" id="herstel-res"></span>
       </div>
+      <h3>Automatische back-up</h3>
+      <div class="switch"><label>Elke week een back-up bewaren <span class="hint">in de map share/kwartiermeester van Home Assistant (de laatste 8). Die map gaat mee in je gewone Home Assistant-back-ups.</span></label><label class="toggle"><input type="checkbox" data-k="auto_backup"><span></span></label></div>
+      <div class="status" id="bk-status">–</div>
+      <button type="button" class="btn2" id="bk-nu" style="margin:10px 0 14px">Nu een back-up bewaren</button>
       <div class="sub">Export voor Excel (puntkomma en komma, zoals Excel in België verwacht):</div>
       <div class="knoppen">
         <a class="btn2" href="api/export.csv?soort=dagen" download>Verbruik en kosten per dag</a>
@@ -944,6 +964,7 @@ function toonSec(k) {
   document.querySelectorAll("#inst-nav button").forEach(b => b.classList.toggle("on", b.dataset.sec === k));
   if (k === "meldingen" && S) tekenGsms(S);
   if (k === "prijzen" && S) { renderCt(true); toonContractKosten(); renderLev(true); }
+  if (k === "ha") laadDashboard();
 }
 document.querySelectorAll("#inst-nav button").forEach(b => b.addEventListener("click", () => { toonSec(b.dataset.sec); window.scrollTo({top: 0}); }));
 $("tandwiel").addEventListener("click", () => toonTab(tab === "instellingen" ? (vorigeTab || "overzicht") : "instellingen"));
@@ -1135,6 +1156,15 @@ function render(s) {
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
   $("versie").textContent = "versie " + s.versie;
+  const zc = s.zon_correctie;
+  $("zon-corr").innerHTML = zc ? `De laatste ${zc.dagen} dagen: voorspeld ${nl(zc.voorspeld_kwh, 0)} kWh, echt ${nl(zc.echt_kwh, 0)} kWh. ` +
+      (s.instellingen.zon_correctie ? `Kwartiermeester rekent met <b>${nl(zc.factor * 100, 0)} %</b> van de voorspelling.` : "Bijstellen staat uit.")
+    : "Nog te weinig dagen om de voorspelling te vergelijken (minstens 5, met een zonneteller).";
+  const bk = s.backup_laatst;
+  $("bk-status").textContent = bk ? `Laatste back-up: ${new Date(bk.ts * 1000).toLocaleString("nl-BE")} – ${bk.pad}` : "Nog geen automatische back-up.";
+  const pr = s.profiel;
+  $("profiel-info").textContent = pr ? `Rekent met je eigen verbruik per uur: het meest rond ${pr.hoogste_uur} u (${nl(pr.uren[pr.hoogste_uur])} W), het minst rond ${pr.laagste_uur} u (${nl(pr.uren[pr.laagste_uur])} W).`
+    : "Rekent met je gemiddelde verbruik. Na een week metingen leert Kwartiermeester je verbruik per uur van de dag.";
   const up = s.update;
   $("pill-update").style.display = up ? "" : "none";
   if (up) { $("pill-update").className = "pill upd"; $("pill-update").querySelector("span:last-child").textContent = "Versie " + up.versie; }
@@ -2139,6 +2169,24 @@ $("lev-opslaan").addEventListener("click", async () => {
   if (await post({leveranciers: levLijst}, $("lev-opslaan"))) { levBewerkt = false; renderLev(true); }
 });
 $("pill-update").addEventListener("click", () => { toonTab("instellingen"); toonSec("app"); setTimeout(() => $("upd-kaart").scrollIntoView({behavior: "smooth"}), 50); });
+$("zc-nu").addEventListener("click", async () => {
+  $("zc-res").style.display = "block"; $("zc-res").textContent = "Controleren…";
+  try {
+    const r = await (await fetch("api/zelfcontrole")).json();
+    $("zc-res").innerHTML = (r.punten.length ? `<b>${r.punten.length} aandachtspunt${r.punten.length > 1 ? "en" : ""}</b><ul style="margin:6px 0 6px 18px;padding:0">${r.punten.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "<b>✅ Alles in orde.</b>") +
+      (r.goed.length ? `<div class="sub">${r.goed.map(esc).join(" ")}</div>` : "");
+  } catch { $("zc-res").textContent = "Controle mislukt."; }
+});
+$("bk-nu").addEventListener("click", async () => {
+  $("bk-status").textContent = "Bewaren…";
+  try { const r = await (await fetch("api/backup_nu", {method: "POST"})).json(); $("bk-status").textContent = r.fout ? "Mislukt: " + r.fout : "Bewaard: " + r.pad; }
+  catch { $("bk-status").textContent = "Bewaren mislukt."; }
+});
+async function laadDashboard() { try { $("db-yaml").value = await (await fetch("api/dashboard.yaml")).text(); } catch {} }
+$("db-kopie").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("db-yaml").value); $("db-res").textContent = "Gekopieerd ✓"; }
+  catch { $("db-yaml").select(); document.execCommand("copy"); $("db-res").textContent = "Gekopieerd ✓"; }
+});
 $("upd-nu").addEventListener("click", async () => {
   $("upd-status").textContent = "Zoeken…";
   try { const r = await (await fetch("api/update", {method: "POST"})).json(); if (r.fout) $("upd-status").textContent = r.fout; else await status(); }

@@ -108,3 +108,8 @@ injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, mel
 - **Controle met Fluvius:** download in Mijn Fluvius → Verbruikshistoriek de *kwartiertotalen* als CSV en kies dat bestand bij Analyse.
 - **Wat als:** de simulatie gebruikt een eenvoudige batterij die alleen eigen zonnestroom opslaat. Netladen, sparen en piekbeheer zitten er niet in.
 - **Updates:** de add-on kijkt elke 6 uur op GitHub of er een nieuwe versie is. Uitzetten kan bij Instellingen → App en pincode.
+
+## 5.5
+
+- **Automatische back-up:** de add-on heeft nu toegang tot de map `share`. Daarom vraagt Home Assistant bij het bijwerken misschien om de add-on opnieuw op te bouwen. De back-ups staan in `share/kwartiermeester`.
+- **Dashboard:** het dashboard gebruikt de entiteiten van het MQTT-apparaat Kwartiermeester. Zonder MQTT werkt het niet.

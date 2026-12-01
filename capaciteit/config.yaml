@@ -1,5 +1,5 @@
 name: "Kwartiermeester – Slim laden & piekbeheer"
-version: "5.4.0"
+version: "5.5.0"
 slug: capaciteit
 description: Laadt je auto en Huawei-batterij met zon en goedkope EPEX-stroom, zonder dat je kwartierpiek (capaciteitstarief) boven je doel gaat
 arch:
@@ -15,6 +15,8 @@ services:
   - mqtt:want
 map:
   - type: homeassistant_config
+    read_only: false
+  - type: share
     read_only: false
 ingress: true
 ingress_port: 8095

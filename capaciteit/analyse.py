@@ -93,14 +93,29 @@ class AnalyseMixin:
         self._update_gemeld = None
         self._morgen_gemeld = None
         self._det = None
+        self.zon_voorspeld = {}
+        self._alarm_bezig = False
+        self._week_gemeld = None
+        self.backup_laatst = None
+        self._zelfcontrole_gedaan = None
+        self._profiel_cache = (0.0, None)
+        self._zonf_cache = (0.0, 1.0, None)
 
     def _analyse_state(self):
-        return {"update_gemeld": self._update_gemeld, "morgen_gemeld": self._morgen_gemeld}
+        return {"update_gemeld": self._update_gemeld, "morgen_gemeld": self._morgen_gemeld,
+                "zon_voorspeld": self.zon_voorspeld, "alarm_bezig": self._alarm_bezig,
+                "week_gemeld": self._week_gemeld, "backup_laatst": self.backup_laatst,
+                "zelfcontrole_maand": self._zelfcontrole_gedaan}
 
     def _analyse_herstel(self, st):
         st = st or {}
         self._update_gemeld = st.get("update_gemeld")
         self._morgen_gemeld = st.get("morgen_gemeld")
+        self.zon_voorspeld = st.get("zon_voorspeld") or {}
+        self._alarm_bezig = bool(st.get("alarm_bezig"))
+        self._week_gemeld = st.get("week_gemeld")
+        self.backup_laatst = st.get("backup_laatst")
+        self._zelfcontrole_gedaan = st.get("zelfcontrole_maand")
 
     def _data_map(self):
         return os.path.dirname(os.path.abspath(self.settings_bestand.pad))
@@ -123,7 +138,7 @@ class AnalyseMixin:
                     self._detail_afsluiten(d, stand)
                 except Exception as e:  # noqa: BLE001
                     log.info("Kwartierdetail bewaren: %s", e)
-            self._det = {"q": q, "t": nu, "a": 0.0, "i": 0.0, "bl": 0.0, "bo": 0.0, "z": 0.0,
+            self._det = {"q": q, "t": nu, "a": 0.0, "i": 0.0, "bl": 0.0, "bo": 0.0, "z": 0.0, "lp": 0.0,
                          "soc0": self.soc, "tellers": stand}
             return
         dt = min(max(nu - d["t"], 0.0), 60.0)
@@ -137,9 +152,13 @@ class AnalyseMixin:
         d["bl"] += max(batt, 0.0) * dt / 3.6e6
         d["bo"] += max(-batt, 0.0) * dt / 3.6e6
         d["z"] += max(self.pv_w or 0.0, 0.0) * dt / 3.6e6
+        try:
+            d["lp"] += max(self._lp_vermogen_schatting() or 0.0, 0.0) * dt / 3.6e6
+        except Exception:  # noqa: BLE001
+            pass
 
     def _detail_afsluiten(self, d, stand):
-        rij = {k: round(d[k], 4) for k in ("a", "i", "bl", "bo", "z")}
+        rij = {k: round(d.get(k, 0.0), 4) for k in ("a", "i", "bl", "bo", "z", "lp")}
         if self.batt_w is None and not self.ent.get("entiteit_batterij"):
             rij.pop("bl"), rij.pop("bo")
         if self.pv_w is None and not self.settings.get("entiteit_pv"):
@@ -605,7 +624,358 @@ class AnalyseMixin:
             self.gebeurtenis(f"Nieuwe versie {nieuw} beschikbaar")
             self.melding("update", f"⬆️ Kwartiermeester {nieuw} is uit", tekst, wacht_s=3600)
 
+    # ------------------------------------------------------------- verbruiksprofiel
+    def _profiel(self, nu):
+        """Mediaan van het huisverbruik (zonder auto) per uur van de dag, laatste 28 dagen, in kWh per kwartier."""
+        t, prof = self._profiel_cache
+        if prof is not None and nu - t < 3 * 3600:
+            return prof
+        per_uur = {}
+        for r in self.db.details(nu - 28 * 86400):
+            if "z" not in r:
+                continue  # zonder zonnemeting kennen we het huisverbruik niet
+            huis = r["a"] - r.get("i", 0.0) + r["z"] - r.get("bl", 0.0) + r.get("bo", 0.0) - r.get("lp", 0.0)
+            if huis < 0 or huis > 4:
+                continue
+            per_uur.setdefault(datetime.fromtimestamp(r["ts"]).hour, []).append(huis)
+        prof = {}
+        for uur, l in per_uur.items():
+            if len(l) >= 7 * 4:  # minstens een week aan kwartieren voor dit uur
+                l.sort()
+                prof[uur] = l[len(l) // 2]
+        if len(prof) < 20:
+            prof = {}
+        self._profiel_cache = (nu, prof)
+        return prof
+
+    def huis_kwh_op(self, q, nu):
+        prof = self._profiel(nu)
+        w = prof.get(datetime.fromtimestamp(q).hour)
+        if w is None:
+            return self.huis_kwh_per_kwartier(nu)
+        return min(max(w, 0.02), 1.5)
+
+    def huis_profiel_info(self):
+        prof = self._profiel(time.time())
+        if not prof:
+            return None
+        return {"uren": {str(u): round(w * 4000) for u, w in sorted(prof.items())},
+                "hoogste_uur": max(prof, key=prof.get), "laagste_uur": min(prof, key=prof.get)}
+
+    # ------------------------------------------------------------- zonnevoorspelling bijstellen
+    def _zon_bijhouden(self, nu):
+        """Bewaart elke avond de voorspelling voor morgen (en 's ochtends voor vandaag, als die nog ontbreekt)."""
+        d = datetime.fromtimestamp(nu)
+        if d.hour >= 20 and getattr(self, "zon_morgen_ruw", None) is not None:
+            morgen = (d + timedelta(days=1)).strftime("%Y-%m-%d")
+            if morgen not in self.zon_voorspeld:
+                self.zon_voorspeld[morgen] = round(self.zon_morgen_ruw, 2)
+        if d.hour < 7 and getattr(self, "zon_vandaag_rest_ruw", None) is not None:
+            vandaag = d.strftime("%Y-%m-%d")
+            self.zon_voorspeld.setdefault(vandaag, round(self.zon_vandaag_rest_ruw, 2))
+        grens = (d - timedelta(days=60)).strftime("%Y-%m-%d")
+        self.zon_voorspeld = {k: v for k, v in self.zon_voorspeld.items() if k >= grens}
+
+    def zon_correctie_info(self):
+        nu = time.time()
+        t, f, info = self._zonf_cache
+        if nu - t < 3600:
+            return info
+        dagen = {d["dag"]: d for d in self.db.kosten_dagen((datetime.fromtimestamp(nu) - timedelta(days=21)).strftime("%Y-%m-%d"))}
+        vandaag = datetime.fromtimestamp(nu).strftime("%Y-%m-%d")
+        paren = [(v, dagen[k]["zon_kwh"]) for k, v in self.zon_voorspeld.items()
+                 if k != vandaag and k in dagen and dagen[k].get("zon_kwh") is not None and v >= 1]
+        info = None
+        if len(paren) >= 5:
+            voorspeld, echt = sum(p[0] for p in paren), sum(p[1] for p in paren)
+            ruw = echt / voorspeld if voorspeld else 1.0
+            info = {"dagen": len(paren), "voorspeld_kwh": round(voorspeld, 1), "echt_kwh": round(echt, 1),
+                    "verhouding": round(ruw, 3), "factor": round(min(max(ruw, 0.5), 1.5), 3)}
+        self._zonf_cache = (nu, (info or {}).get("factor", 1.0), info)
+        return info
+
+    def zon_factor(self):
+        if not self.settings.get("zon_correctie", True):
+            return 1.0
+        info = self.zon_correctie_info()
+        return info["factor"] if info else 1.0
+
+    # ------------------------------------------------------------- prijsalarm
+    def _prijsalarm(self, nu):
+        s = self.settings
+        grens = s.get("prijs_alarm") or 0.0
+        prijs = self.prijs_nu(nu)
+        if not grens or prijs is None:
+            self._alarm_bezig = False
+            return
+        if prijs <= grens and not self._alarm_bezig:
+            self._alarm_bezig = True
+            q = (int(nu) // KWARTIER) * KWARTIER
+            tot = q
+            while True:
+                e = self.prijzen.epex_op(tot + KWARTIER)
+                if e is None or self.allin(e) > grens:
+                    break
+                tot += KWARTIER
+            tekst = (f"Stroom kost nu € {_komma(prijs, 3)}/kWh, onder je grens van € {_komma(grens, 3)}, "
+                     f"tot ± {datetime.fromtimestamp(tot + KWARTIER):%H:%M}. Goed moment voor de vaatwasser of de oven.")
+            self.gebeurtenis("Prijsalarm: " + tekst)
+            self.melding("prijsalarm", "💰 Stroom is nu goedkoop", tekst, wacht_s=2 * 3600)
+        elif prijs > grens * 1.03:
+            self._alarm_bezig = False
+
+    # ------------------------------------------------------------- weekrapport
+    def _weekrapport(self, nu):
+        s = self.settings
+        d = datetime.fromtimestamp(nu)
+        if not s.get("m_weekrapport") or d.weekday() != 0 or d.hour < 8:
+            return
+        maandag = (d - timedelta(days=7)).strftime("%Y-%m-%d")
+        if self._week_gemeld == maandag:
+            return
+        self._week_gemeld = maandag
+        zondag = (d - timedelta(days=1)).strftime("%Y-%m-%d")
+        vorige = (d - timedelta(days=14)).strftime("%Y-%m-%d")
+        alle = self.db.kosten_dagen(vorige)
+        deze = [x for x in alle if maandag <= x["dag"] <= zondag]
+        ervoor = [x for x in alle if x["dag"] < maandag]
+        if not deze:
+            return
+        a, b = self._optellen(deze), self._optellen(ervoor) if ervoor else None
+        begin = datetime.strptime(maandag, "%Y-%m-%d").timestamp()
+        kw = [r["gem_w"] for r in self.db.kwartieren(begin) if r["ts"] < begin + 7 * 86400]
+        piek = max(kw) if kw else None
+
+        def vgl(x, y, eenheid="€"):
+            if y is None:
+                return ""
+            v = x - y
+            return f" ({'+' if v >= 0 else '−'}{eenheid} {_komma(abs(v), 2) if eenheid == '€' else _komma(abs(v), 0)} t.o.v. vorige week)"
+        tekst = (f"Hoogste kwartier: {_komma(piek / 1000, 2)} kW" if piek else "Geen kwartieren gemeten") + \
+            f"\nVan het net: {_komma(a['afname_kwh'], 0)} kWh – netto € {_komma(a['netto_eur'], 2)}" + \
+            vgl(a["netto_eur"], b["netto_eur"] if b else None) + \
+            f"\nOpgeleverd door zon, batterij en slim laden: € {_komma(a['besparing_eur'], 2)}" + \
+            (f"\nAuto: {_komma(a['auto_kwh'], 0)} kWh geladen" if a.get("auto_kwh") else "")
+        self.melding("weekrapport", f"🗓️ Week van {datetime.strptime(maandag, '%Y-%m-%d'):%d/%m}", tekst, wacht_s=3600)
+
+    # ------------------------------------------------------------- automatische back-up
+    def backup_bewaren(self):
+        map_ = os.path.join(os.environ.get("CAP_SHARE", "/share"), "kwartiermeester")
+        os.makedirs(map_, exist_ok=True)
+        naam = f"kwartiermeester-backup-{datetime.now():%Y%m%d}.json"
+        pad = os.path.join(map_, naam)
+        with open(pad + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(self.backup(), f, ensure_ascii=False)
+        os.replace(pad + ".tmp", pad)
+        oud = sorted(x for x in os.listdir(map_) if x.startswith("kwartiermeester-backup-") and x.endswith(".json"))
+        for x in oud[:-8]:  # de laatste 8 houden
+            try:
+                os.remove(os.path.join(map_, x))
+            except OSError:
+                pass
+        self.backup_laatst = {"ts": time.time(), "pad": pad}
+        self.gebeurtenis(f"Back-up bewaard: {pad}")
+        return pad
+
+    def _auto_backup(self, nu):
+        if not self.settings.get("auto_backup", True):
+            return
+        laatst = (self.backup_laatst or {}).get("ts") or 0
+        if nu - laatst < 7 * 86400 or datetime.fromtimestamp(nu).hour < 3:
+            return
+        if nu - getattr(self, "_backup_poging", 0) < 6 * 3600:
+            return
+        self._backup_poging = nu
+        try:
+            self.backup_bewaren()
+        except Exception as e:  # noqa: BLE001
+            self.gebeurtenis(f"Automatische back-up mislukt: {e}")
+            self.melding("problemen", "⚠️ Back-up mislukt", f"De wekelijkse back-up kon niet bewaard worden: {e}",
+                         wacht_s=7 * 86400)
+
+    # ------------------------------------------------------------- zelfcontrole
+    def zelfcontrole(self):
+        s, nu = self.settings, time.time()
+        punten, goed = [], []
+        velden = {k: v for k, v in s.items() if isinstance(v, str) and v and re.match(r"^(sensor|number|switch|binary_sensor|select)\.", v)
+                  and (k.startswith(("entiteit_", "teller_", "lp_entiteit_", "zon_entiteit_")) or k == "prijs_entiteit")}
+        for k, v in (self.ent or {}).items():
+            if isinstance(v, str) and v and k.startswith("entiteit_"):
+                velden.setdefault(k, v)
+        try:
+            alle = {x["entity_id"]: x for x in self.ha.alle_toestanden()}
+        except Exception as e:  # noqa: BLE001
+            return {"punten": [f"Home Assistant niet bereikbaar: {e}"], "goed": [], "ts": nu}
+        weg, onbeschikbaar = [], []
+        for k, ent in sorted(velden.items()):
+            st = alle.get(ent)
+            if st is None:
+                weg.append(ent)
+            elif str(st.get("state")).lower() in ("unavailable", "unknown", "none", ""):
+                onbeschikbaar.append(ent)
+        if weg:
+            punten.append("Bestaan niet meer in Home Assistant: " + ", ".join(sorted(set(weg))))
+        if onbeschikbaar:
+            punten.append("Geven geen waarde (unavailable): " + ", ".join(sorted(set(onbeschikbaar))))
+        if not weg and not onbeschikbaar:
+            goed.append(f"Alle {len(set(velden.values()))} gekoppelde entiteiten werken.")
+        gisteren = (datetime.fromtimestamp(nu) - timedelta(days=1)).strftime("%Y-%m-%d")
+        rij = self.db.kosten_dag(gisteren) or {}
+        if self.tellers_actief().get("afname"):
+            if (rij.get("afname_kwh") or 0) <= 0.05 and (rij.get("injectie_kwh") or 0) <= 0.05:
+                punten.append("De energietellers telden gisteren niets: kijk Instellingen → Meters na.")
+            else:
+                goed.append("De energietellers lopen door.")
+        kw = self.db.details(nu - 7 * 86400)
+        dekking = len(kw) / (7 * 96)
+        if dekking < 0.9:
+            punten.append(f"Van de laatste 7 dagen is maar {_komma(dekking * 100, 0)} % van de kwartieren gemeten "
+                          "(de add-on stond stil of had geen metingen).")
+        else:
+            goed.append(f"{_komma(dekking * 100, 0)} % van de kwartieren van de laatste week is gemeten.")
+        try:
+            g = self.batterij_gezondheid()
+            if g.get("rendement") is not None and g["rendement"] < 80:
+                punten.append(f"Het rendement van de batterij is maar {_komma(g['rendement'], 1)} % (normaal 85–92 %).")
+            if g.get("capaciteit_geschat_kwh") and g.get("capaciteit_kwh"):
+                afw = g["capaciteit_geschat_kwh"] / g["capaciteit_kwh"] - 1
+                if abs(afw) > 0.15:
+                    punten.append(f"De batterij lijkt {_komma(g['capaciteit_geschat_kwh'], 1)} kWh groot, ingesteld is "
+                                  f"{_komma(g['capaciteit_kwh'], 1)} kWh. Pas dat aan bij Instellingen → Batterij.")
+                else:
+                    goed.append("De batterijcapaciteit klopt met wat er gemeten wordt.")
+        except Exception:  # noqa: BLE001
+            pass
+        zi = self.zon_correctie_info()
+        if zi and abs(zi["verhouding"] - 1) > 0.3:
+            punten.append(f"De zonnevoorspelling zat de laatste {zi['dagen']} dagen {_komma(abs(zi['verhouding'] - 1) * 100, 0)} % "
+                          f"{'te hoog' if zi['verhouding'] < 1 else 'te laag'}. Kwartiermeester corrigeert dat, maar kijk "
+                          "de instellingen van je panelen in Solcast of Forecast.Solar eens na.")
+        if self.prijzen.fout:
+            punten.append(self.prijzen.fout)
+        if not self._gsms():
+            punten.append("Er is geen gsm gekozen voor meldingen.")
+        return {"punten": punten, "goed": goed, "ts": nu}
+
+    def _zelfcontrole_maand(self, nu):
+        d = datetime.fromtimestamp(nu)
+        maand = d.strftime("%Y-%m")
+        if d.day != 1 or d.hour < 10 or self._zelfcontrole_gedaan == maand:
+            return
+        self._zelfcontrole_gedaan = maand
+        r = self.zelfcontrole()
+        if r["punten"]:
+            self.gebeurtenis(f"Zelfcontrole: {len(r['punten'])} aandachtspunten")
+            self.melding("problemen", f"🩺 Zelfcontrole: {len(r['punten'])} aandachtspunt{'en' if len(r['punten']) > 1 else ''}",
+                         "\n".join("• " + p for p in r["punten"][:5]), wacht_s=3600)
+        else:
+            self.gebeurtenis("Zelfcontrole: alles in orde")
+
+    # ------------------------------------------------------------- dashboard voor Home Assistant
+    def dashboard_yaml(self):
+        s = self.settings
+        doel = int(s.get("doel_w") or 5000)
+        e = lambda k, d="sensor": f"{d}.kwartiermeester_{k}"
+        soc = (self.ent or {}).get("entiteit_batterij_soc") or ""
+        regels = [
+            "# Kwartiermeester – dashboard voor Home Assistant",
+            "# Instellingen → Dashboards → Dashboard toevoegen → Nieuw dashboard → openen →",
+            "# ⋮ → Dashboard bewerken → ⋮ → Raw-configuratie-editor → alles vervangen door deze tekst.",
+            "title: Kwartiermeester",
+            "views:",
+            "  - title: Energie",
+            "    path: kwartiermeester",
+            "    icon: mdi:transmission-tower",
+            "    type: sections",
+            "    sections:",
+            "      - type: grid",
+            "        cards:",
+            "          - type: heading",
+            "            heading: Dit kwartier",
+            "          - type: gauge",
+            f"            entity: {e('prognose')}",
+            "            name: Verwacht kwartiergemiddelde",
+            "            min: 0",
+            f"            max: {doel + 2000}",
+            "            needle: true",
+            "            severity:",
+            "              green: 0",
+            f"              yellow: {int(doel * 0.85)}",
+            f"              red: {doel}",
+            "          - type: tile",
+            f"            entity: {e('maandpiek')}",
+            "            name: Maandpiek",
+            "          - type: tile",
+            f"            entity: {e('net')}",
+            "            name: Net nu",
+            "          - type: tile",
+            f"            entity: {e('prijs')}",
+            "            name: Stroomprijs nu",
+            "          - type: tile",
+            f"            entity: {e('injectieprijs')}",
+            "            name: Injectieprijs nu",
+            "      - type: grid",
+            "        cards:",
+            "          - type: heading",
+            "            heading: Laden en batterij",
+            "          - type: tile",
+            f"            entity: {e('lp_modus', 'select')}",
+            "            name: Laadmodus",
+            "            features_position: bottom",
+            "            features:",
+            "              - type: select-options",
+            "          - type: tile",
+            f"            entity: {e('laadpaal')}",
+            "            name: Laadpaal",
+            "          - type: tile",
+            f"            entity: {e('laadvermogen')}",
+            "            name: Laadvermogen",
+            "          - type: tile",
+            f"            entity: {e('batterij')}",
+            "            name: Batterij",
+        ]
+        if soc:
+            regels += ["          - type: tile", f"            entity: {soc}", "            name: Batterijniveau"]
+        regels += [
+            "      - type: grid",
+            "        cards:",
+            "          - type: heading",
+            "            heading: Schakelaars",
+            "          - type: tile",
+            f"            entity: {e('actief', 'switch')}",
+            "            name: Beheer actief",
+            "          - type: tile",
+            f"            entity: {e('vakantie', 'switch')}",
+            "            name: Vakantiemodus",
+            "          - type: tile",
+            f"            entity: {e('bat_sparen', 'switch')}",
+            "            name: Batterij sparen",
+            "          - type: tile",
+            f"            entity: {e('bat_netladen', 'switch')}",
+            "            name: Batterij netladen",
+            "          - type: tile",
+            f"            entity: {e('besparing_maand')}",
+            "            name: Opgeleverd deze maand",
+            "      - type: grid",
+            "        column_span: 2",
+            "        cards:",
+            "          - type: history-graph",
+            "            title: Laatste 24 uur",
+            "            hours_to_show: 24",
+            "            entities:",
+            f"              - entity: {e('net')}",
+            f"              - entity: {e('prognose')}",
+            f"              - entity: {e('laadvermogen')}",
+            "          - type: history-graph",
+            "            title: Stroomprijs",
+            "            hours_to_show: 48",
+            "            entities:",
+            f"              - entity: {e('prijs')}",
+        ]
+        return "\n".join(regels) + "\n"
+
     def analyse_status(self):
         s = self.settings
         return {"vakantie": bool(s.get("vakantie")), "vakantie_tot": s.get("vakantie_tot") or "",
-                "update": self.update_beschikbaar}
+                "update": self.update_beschikbaar, "zon_correctie": self.zon_correctie_info(),
+                "backup_laatst": self.backup_laatst, "profiel": self.huis_profiel_info()}

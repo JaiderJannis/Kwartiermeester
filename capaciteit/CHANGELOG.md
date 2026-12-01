@@ -1,5 +1,15 @@
 # Wijzigingen
 
+## 5.5.0
+- **Verbruiksprofiel per uur:** het sparen van de batterij rekent met je eigen verbruik per uur van de dag (mediaan van de laatste 4 weken, zonder de auto), niet meer met één daggemiddelde. Het profiel staat bij Batterij → Sparen.
+- **Zonnevoorspelling bijstellen:** elke dag wordt de voorspelling vergeleken met wat je panelen echt opbrachten. Na 5 dagen rekent Kwartiermeester met die verhouding (tussen 50 en 150 %). Dat geldt voor het netladen en voor het sparen. Uitzetten kan bij Batterij → Zonnevoorspelling.
+- **Prijsalarm:** een melding als de stroom onder je eigen grens zakt (Instellingen → Meldingen).
+- **Weekrapport:** maandagochtend je piek, je kosten en de besparing van de week ervoor, met een vergelijking met de week daarvoor.
+- **Automatische back-up:** elke week in share/kwartiermeester, waar Home Assistant hem in zijn eigen back-ups opneemt. De laatste 8 blijven bewaard.
+- **Zelfcontrole:** elke 1e van de maand worden sensoren, tellers, gemeten kwartieren, batterijrendement, batterijcapaciteit en zonnevoorspelling nagekeken. Je krijgt alleen een melding als er iets mis is. Bij Controle kan het ook meteen.
+- **Kant-en-klaar dashboard voor Home Assistant** (Instellingen → Home Assistant): kopiëren en plakken in de Raw-configuratie-editor.
+- Kwartiermeester houdt per kwartier ook het verbruik van de laadpaal bij.
+
 ## 5.4.0
 - Nieuw tabblad **Analyse**:
   - **Wat zou je elders betalen?** Je eigen kwartierverbruik doorgerekend met de formules van ENGIE, TotalEnergies, Eneco en Ecopower. Je kunt ze aanpassen bij Instellingen → Prijzen.

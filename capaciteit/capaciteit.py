@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.4.0"
+VERSIE = "5.5.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -217,6 +217,11 @@ DEFAULT_SETTINGS = {
     "vakantie_tot": "",        # JJJJ-MM-DD, leeg = tot je het uitzet
     "leveranciers": [dict(x) for x in analyse.LEVERANCIERS_STANDAARD],
     "detail_historiek_gedaan": False,
+    "m_prijsalarm": True,
+    "prijs_alarm": 0.0,        # €/kWh all-in; melding als de prijs daaronder zakt (0 = uit)
+    "m_weekrapport": True,     # maandagochtend: de week ervoor
+    "auto_backup": True,       # elke week een back-up in /share/kwartiermeester
+    "zon_correctie": True,     # zonnevoorspelling bijstellen met wat je panelen echt opbrachten
     # Veiligheid
     "testmodus": False,             # niets sturen, alleen tonen wat hij zou doen
     "lp_entiteit_veilige_stroom": "",  # Alfen: 'veilige stroom' als Kwartiermeester niets meer stuurt
@@ -247,6 +252,7 @@ DEFAULT_SETTINGS = {
 }
 
 GRENZEN = {
+    "prijs_alarm": (0, 1),
     "doel_w": (2500, 20000), "marge_w": (0, 2000), "max_boost_w": (0, 5000),
     "prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), "prijs_btw": (0, 30),
     "lp_prijsgrens": (-1, 2), "lp_plan_kwh": (0, 150), "lp_zon_batterij_soc": (0, 101),
@@ -1168,8 +1174,11 @@ class Regelaar(analyse.AnalyseMixin):
         self._voertuig_herkennen()
         wagen = self.voertuig()
         self.auto_soc = self._getal_of_none(wagen.get("soc_entiteit")) if wagen else None
-        self.zon_vandaag_rest = self._kwh_of_none(s.get("zon_entiteit_vandaag_rest"))
-        self.zon_morgen = self._kwh_of_none(s.get("zon_entiteit_morgen"))
+        self.zon_vandaag_rest_ruw = self._kwh_of_none(s.get("zon_entiteit_vandaag_rest"))
+        self.zon_morgen_ruw = self._kwh_of_none(s.get("zon_entiteit_morgen"))
+        f = self.zon_factor()  # bijgesteld met wat je panelen echt opbrachten
+        self.zon_vandaag_rest = None if self.zon_vandaag_rest_ruw is None else self.zon_vandaag_rest_ruw * f
+        self.zon_morgen = None if self.zon_morgen_ruw is None else self.zon_morgen_ruw * f
         if s.get("lp_entiteit_fasen") and not self.fasen_gelezen:
             self._fasen_lezen()
         for v in s.get("verbruikers") or []:
@@ -1997,8 +2006,16 @@ class Regelaar(analyse.AnalyseMixin):
                 except Exception:  # noqa: BLE001
                     zon = 0.0
                 beschikbaar += (zon or 0.0) * s["zon_aandeel_batterij"] / 100
-                per_q = self.huis_kwh_per_kwartier(nu)
-                n = int(beschikbaar / per_q)
+                # Verbruik per kwartier volgens je eigen profiel per uur van de dag (of het daggemiddelde)
+                nodig = {q: self.huis_kwh_op(q, nu) for q, _ in reeks}
+                dure, rest = [], beschikbaar
+                for q, p in sorted(reeks, key=lambda x: -x[1]):
+                    if rest < nodig[q] * 0.5:
+                        break
+                    dure.append((q, p))
+                    rest -= nodig[q]
+                n = len(dure)
+                uit["profiel"] = self.huis_profiel_info()
                 if n >= len(reeks):
                     uit["uitleg"] = "Genoeg in de batterij voor alle uren tot de volgende laadbeurt: niet sparen."
                 elif n <= 0:
@@ -2007,7 +2024,6 @@ class Regelaar(analyse.AnalyseMixin):
                     uit["uitleg"] = (f"Batterij op het minimum ({self.soc:.0f} %, ingesteld {s['bat_min_soc']:.0f} %): "
                                      "de rest blijft als reserve voor een dreigende kwartierpiek.")
                 else:
-                    dure = sorted(reeks, key=lambda x: -x[1])[:n]
                     grens = min(p for _, p in dure)
                     p_nu = reeks[0][1]
                     uit["dure"] = sorted(q for q, _ in dure)
@@ -2061,7 +2077,7 @@ class Regelaar(analyse.AnalyseMixin):
                 a, b = max(t0, van), min(t1, tot)
                 if b > a:
                     kwh += w0 * (b - a) / 3600 / 1000
-            return kwh
+            return kwh * self.zon_factor()
         # Geen detail: dagtotaal verdelen over een boog van 8 tot 18 u
         def deel(dag_ts, totaal_kwh, a, b):
             begin = datetime.fromtimestamp(dag_ts).replace(hour=8, minute=0, second=0).timestamp()
@@ -3496,10 +3512,12 @@ class Regelaar(analyse.AnalyseMixin):
                 self._maandrapport(nu)
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
-            try:
-                self._morgen_melden(nu)
-            except Exception as e:  # noqa: BLE001
-                log.info("Prijzen morgen melden: %s", e)
+            for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
+                         self._auto_backup, self._zelfcontrole_maand):
+                try:
+                    taak(nu)
+                except Exception as e:  # noqa: BLE001
+                    log.info("%s: %s", taak.__name__, e)
             self._bewaar_state()
 
     def afsluiten(self):
@@ -4242,6 +4260,11 @@ def maak_handler(regelaar):
                                   else regelaar.wat_als(dagen))
             if url.path == "/api/fluvius":
                 return self._json(regelaar.fluvius_vergelijken())
+            if url.path == "/api/zelfcontrole":
+                return self._json(regelaar.zelfcontrole())
+            if url.path == "/api/dashboard.yaml":
+                return self._download(regelaar.dashboard_yaml().encode("utf-8"), "text/yaml; charset=utf-8",
+                                      "kwartiermeester-dashboard.yaml")
             if url.path == "/api/batterij":
                 return self._json(regelaar.batterij_gezondheid())
             if url.path == "/api/backup":
@@ -4288,6 +4311,11 @@ def maak_handler(regelaar):
                     return self._json(regelaar.fluvius_inlezen(tekst))
                 except (ValueError, TypeError) as e:
                     return self._json({"fout": str(e)}, 400)
+            if pad == "/api/backup_nu":
+                try:
+                    return self._json({"ok": True, "pad": regelaar.backup_bewaren()})
+                except Exception as e:  # noqa: BLE001
+                    return self._json({"fout": str(e)}, 500)
             if pad == "/api/update":
                 try:
                     regelaar.update_controleren()
