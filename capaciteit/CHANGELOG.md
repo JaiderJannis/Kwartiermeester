@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.3.4
+- "Batterij levert tot" is nu een echte ondergrens: zakt de batterij tot dat niveau, dan houdt Kwartiermeester de rest achter. Alleen bij een dreigende kwartierpiek levert ze nog. Ze komt pas vrij als ze 2 % hoger staat. Zet op 0 om uit te schakelen.
+- Netmeting: een afname-sensor die lang niets meldt (bv. Niko die alleen bij een verandering meldt, terwijl de afname 0 W blijft) telt niet meer als bevroren zolang de netmeter hetzelfde zegt. Dat gaf onterechte meldingen "Netmeting via reserve".
+- De spaarstand van de batterij blijft bewaard over een herstart van de add-on.
+
 ## 5.3.3
 - Batterij sparen kijkt verder vooruit: als er geen laadbeurt van het net gepland is, bekijkt het alle bekende prijzen (tot 48 u) in plaats van 24 u. Is morgenavond duurder dan vanavond, dan spaart de batterij daarvoor.
 - De verwachte zon tot dan (ook van morgen) telt mee als extra energie in de batterij.

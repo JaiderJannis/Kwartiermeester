@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 
 import zoeker
 
-VERSIE = "5.3.3"
+VERSIE = "5.3.4"
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -785,6 +785,7 @@ class Regelaar:
         self.plan_geladen_wh = float(st.get("plan_geladen_wh", 0))
         self.netladen_actief = bool(st.get("netladen_actief", False))
         self.ontlaad_geblokkeerd = bool(st.get("ontlaad_geblokkeerd", False))
+        self._spaar_bezig = bool(st.get("spaar_bezig", False))
         self.rapport_gestuurd = st.get("rapport_gestuurd")
         # Stond de omvormer nog op 'geen teruglevering' (bv. na een crash)? Dan zet de eerste stap hem terug.
         self.omvormer_beperkt = bool(st.get("omvormer_beperkt", False))
@@ -803,6 +804,7 @@ class Regelaar:
                 "plan_geladen_wh": self.plan_geladen_wh,
                 "netladen_actief": self.netladen_actief,
                 "ontlaad_geblokkeerd": self.ontlaad_geblokkeerd,
+                "spaar_bezig": getattr(self, "_spaar_bezig", False),
                 "rapport_gestuurd": self.rapport_gestuurd,
                 "fasen_actief": self.fasen_actief,
                 "omvormer_beperkt": self.omvormer_beperkt, "omvormer_oud": self.omvormer_oud,
@@ -1047,15 +1049,6 @@ class Regelaar:
         s, nu = self.settings, time.time()
         if not s.get("net_controle", True) or not self.ent.get("entiteit_net"):
             return ""
-        # 1. bevroren: Home Assistant kreeg al minuten geen nieuwe meting meer
-        tijd = st.get("last_reported") or st.get("last_updated")
-        if tijd:
-            try:
-                oud = nu - datetime.fromisoformat(tijd.replace("Z", "+00:00")).timestamp()
-                if oud > 300:
-                    return f"geen nieuwe meting sinds {int(oud // 60)} min"
-            except ValueError:
-                pass
         # 2. afwijking met de netmeter (HomeWizard), elke 15 s vergeleken
         if nu - self.net_vergelijk_t >= 15:
             self.net_vergelijk_t = nu
@@ -1064,6 +1057,17 @@ class Regelaar:
                 self.net_reserve_w = -r if self.cfg["net_omkeren"] else r
             except Exception:  # noqa: BLE001
                 self.net_reserve_w = None
+        # 1. bevroren: al minuten geen nieuwe meting. Sommige sensoren (Niko) melden alleen bij een
+        # verandering, bv. afname die urenlang 0 W blijft terwijl de zon levert. Dus alleen als de
+        # netmeter iets anders zegt (of er geen netmeter-waarde is).
+        tijd = st.get("last_reported") or st.get("last_updated")
+        if tijd:
+            try:
+                oud = nu - datetime.fromisoformat(tijd.replace("Z", "+00:00")).timestamp()
+                if oud > 300 and (self.net_reserve_w is None or abs(net - self.net_reserve_w) > 500):
+                    return f"geen nieuwe meting sinds {int(oud // 60)} min"
+            except ValueError:
+                pass
         if self.net_reserve_w is None:
             return ""
         if abs(net - self.net_reserve_w) > s.get("net_max_afwijking_w", 1500):
@@ -1825,6 +1829,10 @@ class Regelaar:
         if self.verkopen_actief:
             redenen = []
         elif not piek_dreigt:
+            # Ondergrens: onder 'Batterij levert tot' blijft de rest als reserve voor een piek (2 % marge tegen pendelen).
+            grens_soc = s["bat_min_soc"] + (2 if self.ontlaad_reden.startswith("batterij op minimum") else 0)
+            if self.soc is not None and s["bat_min_soc"] > 0 and self.soc <= grens_soc:
+                redenen.append(f"batterij op minimum ({s['bat_min_soc']:.0f} %)")
             if self.neg_nu:
                 redenen.append("negatieve prijs: stroom van het net is nu het goedkoopst")
             elif sparen["blokkeren"]:
@@ -1958,7 +1966,10 @@ class Regelaar:
                 if n >= len(reeks):
                     uit["uitleg"] = "Genoeg in de batterij voor alle uren tot de volgende laadbeurt: niet sparen."
                 elif n <= 0:
-                    uit["uitleg"] = "Batterij zo goed als leeg."
+                    # Op of onder het ingestelde minimum: de rest blijft achter (alleen bij een dreigende piek levert ze).
+                    uit["blokkeren"] = True
+                    uit["uitleg"] = (f"Batterij op het minimum ({self.soc:.0f} %, ingesteld {s['bat_min_soc']:.0f} %): "
+                                     "de rest blijft als reserve voor een dreigende kwartierpiek.")
                 else:
                     dure = sorted(reeks, key=lambda x: -x[1])[:n]
                     grens = min(p for _, p in dure)
