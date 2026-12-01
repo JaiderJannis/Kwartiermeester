@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 5.6.0
+- **Gas en buitentemperatuur** (tab Verbruik):
+  - je gasverbruik per dag uitgezet tegen de buitentemperatuur
+  - verbruik per graaddag, en hoeveel gas je zonder verwarming nodig hebt (warm water en koken)
+  - per maand de vergelijking tussen wat je stookte en wat normaal is bij dat weer
+  - kies je buitentemperatuur (sensor of weerbericht) bij Instellingen → Meters; Kwartiermeester vult de laatste 60 dagen aan uit Home Assistant
+- **Gezinsweergave** ("Stroom nu"): een eenvoudige pagina voor de rest van het gezin. Ze toont of het nu een goed moment is om grote toestellen aan te zetten, hoeveel er nog bij kan, het beste moment in de komende uren, de prijs per uur, de zon, de batterij en de auto. Je opent ze via Instellingen → App en pincode en kunt ze op het beginscherm zetten.
+
 ## 5.5.0
 - **Verbruiksprofiel per uur:** het sparen van de batterij rekent met je eigen verbruik per uur van de dag (mediaan van de laatste 4 weken, zonder de auto), niet meer met één daggemiddelde. Het profiel staat bij Batterij → Sparen.
 - **Zonnevoorspelling bijstellen:** elke dag wordt de voorspelling vergeleken met wat je panelen echt opbrachten. Na 5 dagen rekent Kwartiermeester met die verhouding (tussen 50 en 150 %). Dat geldt voor het netladen en voor het sparen. Uitzetten kan bij Batterij → Zonnevoorspelling.

@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.5.0"
+VERSIE = "5.6.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -183,6 +183,8 @@ DEFAULT_SETTINGS = {
     "entiteit_net_afname": "",     # bv. Niko Home Control: power_from_grid (W, altijd ≥ 0)
     "entiteit_net_injectie": "",   # bv. Niko Home Control: power_to_grid (W, altijd ≥ 0)
     "entiteit_gas": "",
+    "entiteit_buitentemp": "",   # sensor in °C of een weather-entiteit
+    "gas_historiek_gedaan": False,
     # Energietellers (kWh, lopen altijd door): exact verbruik, ook als de add-on even stilligt
     "teller_afname": "",
     "teller_injectie": "",
@@ -1006,7 +1008,8 @@ class Regelaar(analyse.AnalyseMixin):
             maxi = (per_id[ontl].get("attributes") or {}).get("max")
             self.ontlaad_max = int(float(maxi)) if maxi else 5000
         # Keuzelijsten voor het koppelen van de laadpaal
-        opties = {"number": [], "switch": [], "sensor": [], "binary_sensor": [], "select": [], "climate": [], "button": []}
+        opties = {"number": [], "switch": [], "sensor": [], "binary_sensor": [], "select": [], "climate": [], "button": [],
+                  "weather": []}
         for i in ids:
             dom = i.split(".", 1)[0]
             if dom in opties:
@@ -1015,7 +1018,7 @@ class Regelaar(analyse.AnalyseMixin):
                 naam = naam if isinstance(naam, str) else i
                 eenheid = attr.get("unit_of_measurement")
                 eenheid = eenheid if isinstance(eenheid, str) else ""  # sommige integraties zetten hier iets vreemds
-                if dom == "sensor" and eenheid not in ("W", "kW", "%", "kWh", "Wh", "m³", "m3", "km", "mi") and "/kwh" not in eenheid.lower() \
+                if dom == "sensor" and eenheid not in ("W", "kW", "%", "kWh", "Wh", "m³", "m3", "km", "mi", "°C") and "/kwh" not in eenheid.lower() \
                         and "/mwh" not in eenheid.lower() and not re.search(
                         r"(_status|_state|_toestand|_plug|_connector|_cable|_kabel)$", i):
                     continue
@@ -1160,6 +1163,7 @@ class Regelaar(analyse.AnalyseMixin):
                 self.gas_m3 = float(st["state"])
             except Exception:  # noqa: BLE001
                 pass
+        self._temp_lezen(time.time())
         self.toestel_w = {}
         for t in s.get("taken") or []:
             if t.get("vermogen_sensor"):
@@ -2862,6 +2866,7 @@ class Regelaar(analyse.AnalyseMixin):
                 zon_huis = max(sv["van"]["zon"] - max(lp - lp_net, 0.0), 0.0)
                 k["zon_eur"] += zon_huis * h * prijs
                 k["batt_huis_eur"] += sv["van"]["batterij"] * h * prijs
+        self._temp_bijhouden(k)
         if self.gas_m3 is not None:
             if k.get("gas_start") is None or self.gas_m3 < k["gas_start"]:
                 k["gas_start"] = self.gas_m3 - k.get("gas_m3", 0.0)
@@ -3623,6 +3628,9 @@ class Regelaar(analyse.AnalyseMixin):
             self._bat_cache = None
             self.lp_laatst_geschreven = 0  # meteen toepassen
             self._wagens_cache = None
+            if nieuw.get("entiteit_buitentemp") or nieuw.get("entiteit_gas"):
+                s["gas_historiek_gedaan"] = False
+                threading.Thread(target=self.gas_historiek, daemon=True).start()
             if "teller_afname" in nieuw and nieuw.get("teller_afname"):
                 threading.Thread(target=self.historiek_ophalen, daemon=True).start()
             self.contract_id = None
@@ -4233,6 +4241,12 @@ def maak_handler(regelaar):
                 return self._login()
             if url.path in ("/", "/index.html"):
                 return self._bestand("index.html", "text/html; charset=utf-8")
+            if url.path in ("/gezin", "/gezin.html"):
+                return self._bestand("gezin.html", "text/html; charset=utf-8")
+            if url.path == "/api/gezin":
+                return self._json(regelaar.gezin())
+            if url.path == "/api/gas":
+                return self._json(regelaar.gas_overzicht())
             if url.path == "/api/status":
                 return self._json({**regelaar.status(), **regelaar.analyse_status()})
             if url.path == "/api/prijzen":
@@ -4472,6 +4486,10 @@ def main():
             regelaar.detail_historiek()
         except Exception as e:  # noqa: BLE001
             log.info("Kwartierdetails aanvullen: %s", e)
+        try:
+            regelaar.gas_historiek()
+        except Exception as e:  # noqa: BLE001
+            log.info("Gas aanvullen: %s", e)
     threading.Thread(target=detail_start, daemon=True).start()
 
     def update_lus():

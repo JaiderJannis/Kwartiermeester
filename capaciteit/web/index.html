@@ -485,6 +485,11 @@
       </div>
       <div class="sub" id="v-uitleg">Verbruik wordt bijgehouden vanaf de installatie van Kwartiermeester 3.9.</div>
     </div>
+    <div class="card" style="margin-top:14px" id="gas-kaart">
+      <h2>🔥 Gas en buitentemperatuur</h2>
+      <div class="sub">Hoeveel gas je per dag stookt, naast hoe koud het was. Kwartiermeester rekent met graaddagen (16,5 °C min de gemiddelde buitentemperatuur): zo zie je of je zuiniger stookt dan vorige maand, los van het weer.</div>
+      <div id="gas-res" class="status">Laden…</div>
+    </div>
     <div class="card" style="margin-top:14px">
       <div class="periode-kop">
         <h2 style="margin:0">💰 Wat Kwartiermeester je opleverde</h2>
@@ -662,6 +667,7 @@
         <div class="sub" id="net-bron" style="margin:-2px 0 10px">Laat je deze leeg, dan gebruikt Kwartiermeester de netmeter uit de add-on-configuratie.</div>
         <div class="f wide"><label>Zonnepanelen nu <span class="hint">sensor in W, bv. het ingangsvermogen van je omvormer</span></label><select data-k="entiteit_pv" data-dom="sensor-w"></select></div>
         <div class="f wide"><label>Gasmeter <span class="hint">totaalstand in m³, bv. van je HomeWizard P1-meter</span></label><select data-k="entiteit_gas" data-dom="sensor-gas"></select></div>
+        <div class="f wide"><label>Buitentemperatuur <span class="hint">sensor in °C of je weerbericht (weather.…) – om je gasverbruik te vergelijken met hoe koud het was</span></label><select data-k="entiteit_buitentemp" data-dom="temp"></select></div>
         <h3>Energietellers</h3>
         <div class="sub">Totaaltellers in kWh die altijd doorlopen. Daarmee klopt je verbruik tot op de kWh met je meter, ook als Kwartiermeester even stillag (update, herstart). Bij het koppelen haalt hij de afgelopen dagen ook uit de geschiedenis van Home Assistant.</div>
         <div class="f wide"><label>Afname van het net <span class="hint">totaal kWh, bv. HomeWizard “Energie-import”</span></label><select data-k="teller_afname" data-dom="sensor-kwh"></select></div>
@@ -866,6 +872,10 @@
             <li><b>Android:</b> open de link in Chrome → menu <b>⋮</b> → <b>Toevoegen aan startscherm</b>.</li>
           </ol>
           <div class="sub">Het eigen icoon werkt thuis, en onderweg als de Tailscale-app (of een andere VPN naar huis) aan staat.</div>
+          <h3>Gezinsweergave</h3>
+          <div class="sub" style="font-size:14px">Een eenvoudige pagina voor de rest van het gezin: is het nu een goed moment voor de wasmachine of de oven? Zonder instellingen of grafieken. Open ze en zet ze op het beginscherm, net als hierboven.</div>
+          <a class="btn2" href="gezin" target="_blank" style="display:inline-block;margin-top:8px">👨‍👩‍👧 Gezinsweergave openen</a>
+          <div class="status" id="gezin-link" style="margin-top:8px">–</div>
         </div>
         <div>
           <h3 style="margin-top:0">Pincode</h3>
@@ -945,7 +955,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") kosten();
+  if (t === "kosten") { kosten(); gasOverzicht(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
@@ -1109,6 +1119,7 @@ function filterDom(dom) {
     case "sensor-pct": return sens.filter(e => e.eenheid === "%").sort((a, b) => /(soc|battery|batterij|accu)/i.test(b.id) - /(soc|battery|batterij|accu)/i.test(a.id));
     case "sensor-kwh": return sens.filter(e => ["kWh", "Wh"].includes(e.eenheid)).sort((a, b) => /(forecast|solcast|production|voorspel|remaining|tomorrow|morgen)/i.test(b.id) - /(forecast|solcast|production|voorspel|remaining|tomorrow|morgen)/i.test(a.id));
     case "verbonden": return [...(E.binary_sensor || []), ...sens.filter(e => !["W", "kW", "%", "kWh", "Wh"].includes(e.eenheid))];
+    case "temp": return [...sens.filter(e => e.eenheid === "°C"), ...(E.weather || [])].sort((a, b) => /(buiten|outdoor|outside|weather|weer|temperatuur_buiten|exterieur)/i.test(b.id + b.naam) - /(buiten|outdoor|outside|weather|weer|temperatuur_buiten|exterieur)/i.test(a.id + a.naam));
     case "sensor-gas": return sens.filter(e => ["m³", "m3"].includes(e.eenheid) || /gas/i.test(e.id));
     case "sensor-prijs": return sens.filter(e => /\/(k|m)wh/i.test(e.eenheid) || /(price|prijs|epex|nordpool|nord_pool|tarief|entsoe)/i.test(e.id));
     case "fasen": return [...(E.select || []), ...(E.switch || [])].sort((a, b) => /(phase|fase)/i.test(b.id) - /(phase|fase)/i.test(a.id));
@@ -1156,6 +1167,7 @@ function render(s) {
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
   $("versie").textContent = "versie " + s.versie;
+  if ($("gezin-link")) $("gezin-link").textContent = location.href.replace(/[#?].*$/, "").replace(/index\.html$/, "").replace(/\/?$/, "/") + "gezin";
   const zc = s.zon_correctie;
   $("zon-corr").innerHTML = zc ? `De laatste ${zc.dagen} dagen: voorspeld ${nl(zc.voorspeld_kwh, 0)} kWh, echt ${nl(zc.echt_kwh, 0)} kWh. ` +
       (s.instellingen.zon_correctie ? `Kwartiermeester rekent met <b>${nl(zc.factor * 100, 0)} %</b> van de voorspelling.` : "Bijstellen staat uit.")
@@ -2077,6 +2089,36 @@ async function toonContractKosten() {
 }
 
 
+
+// ---------- gas ----------
+async function gasOverzicht() {
+  let g; try { g = await (await fetch("api/gas")).json(); } catch { return; }
+  if (g.leeg) { $("gas-res").textContent = S && S.instellingen.entiteit_gas ? "Nog geen gasverbruik gemeten." : "Koppel je gasmeter bij Instellingen → Meters."; return; }
+  const f = g.fit, pt = g.punten.filter(p => p.temp != null);
+  const tegel = (l, w, sub) => `<div><div class="label">${l}</div><div class="big" style="font-size:24px">${w}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  let h = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">` +
+    tegel("Buiten nu", g.temp_nu != null ? nl(g.temp_nu, 1) + "<small>°C</small>" : "–", g.heeft_temp ? "" : "koppel een buitentemperatuur") +
+    tegel("Per graaddag", f ? nl(f.per_graaddag_m3, 2) + "<small>m³</small>" : "–", f ? "extra gas per graad kouder" : "nog minstens 10 dagen met temperatuur nodig") +
+    tegel("Zonder verwarming", f ? nl(f.basis_m3, 2) + "<small>m³/dag</small>" : "–", f ? "warm water en koken" : "") +
+    tegel("Hoe goed past het?", f ? nl(f.r2 * 100, 0) + "<small>%</small>" : "–", f ? "van je verbruik volgt de temperatuur" : "") + `</div>`;
+  if (pt.length >= 3) {
+    const W = 1000, H = 230, L = 50, B = 30, tmin = Math.floor(Math.min(...pt.map(p => p.temp)) - 1), tmax = Math.ceil(Math.max(...pt.map(p => p.temp)) + 1);
+    const mmax = Math.max(...pt.map(p => p.m3), 1) * 1.1;
+    const x = v => L + (v - tmin) / (tmax - tmin) * (W - L - 10), y = v => H - B - v / mmax * (H - B - 10);
+    let svg = "";
+    for (let v = 0; v <= mmax; v += Math.max(1, Math.round(mmax / 4))) svg += `<line x1="${L}" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${v}</text>`;
+    for (let v = Math.ceil(tmin / 5) * 5; v <= tmax; v += 5) svg += `<text x="${x(v)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${v} °C</text>`;
+    if (f) { const t1 = tmin, t2 = Math.min(tmax, g.basis_temp); const lijn = t => f.basis_m3 + f.per_graaddag_m3 * Math.max(g.basis_temp - t, 0);
+      svg += `<polyline fill="none" stroke="#d0567c" stroke-width="2" stroke-dasharray="6 4" points="${x(t1)},${y(lijn(t1))} ${x(t2)},${y(lijn(t2))} ${x(tmax)},${y(lijn(tmax))}"/>`; }
+    const recent = pt.slice(-7).map(p => p.dag);
+    svg += pt.map(p => `<circle cx="${x(p.temp).toFixed(1)}" cy="${y(p.m3).toFixed(1)}" r="${recent.includes(p.dag) ? 6 : 4.5}" fill="${recent.includes(p.dag) ? "#d0567c" : "#e9a6bb"}" opacity=".9"><title>${p.dag.split("-").reverse().join("/")}: ${nl(p.m3, 1)} m³ bij ${nl(p.temp, 1)} °C</title></circle>`).join("");
+    h += `<h3>Gas per dag tegenover de buitentemperatuur <span class="legend" style="font-weight:500"><span><i style="background:#d0567c"></i>laatste 7 dagen</span><span><i style="background:#e9a6bb"></i>eerder</span></span></h3><svg class="chart" viewBox="0 0 ${W} ${H}" style="height:230px">${svg}</svg>`;
+  }
+  h += `<div style="overflow-x:auto;margin-top:8px"><table class="tabel"><thead><tr><th>Maand</th><th>Gas</th><th>Kost</th><th>Graaddagen</th><th>m³ per graaddag</th><th>Verwacht bij dit weer</th></tr></thead><tbody>` +
+    g.maanden.slice().reverse().map(m => `<tr><td>${m.maand.split("-").reverse().join("/")}</td><td>${nl(m.m3, 0)} m³</td><td>${euro(m.eur, 0)}</td><td>${m.graaddagen != null ? nl(m.graaddagen) : "–"}</td><td>${m.m3_per_gd != null ? nl(m.m3_per_gd, 2) : "–"}</td><td>${m.verwacht_m3 != null ? nl(m.verwacht_m3, 0) + " m³" + (m.m3 < m.verwacht_m3 * 0.95 ? " ✅" : m.m3 > m.verwacht_m3 * 1.05 ? " ⚠️" : "") : "–"}</td></tr>`).join("") +
+    `</tbody></table></div><div class="sub" style="margin-top:6px">"Verwacht" is wat je normaal zou stoken bij de temperaturen van die maand. ✅ = zuiniger dan normaal, ⚠️ = meer dan normaal.</div>`;
+  $("gas-res").innerHTML = h;
+}
 // ---------- analyse ----------
 let anDagen = 30;
 document.querySelectorAll("#an-periode button").forEach(b => b.addEventListener("click", () => {

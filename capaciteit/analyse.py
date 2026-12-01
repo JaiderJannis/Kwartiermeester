@@ -974,6 +974,195 @@ class AnalyseMixin:
         ]
         return "\n".join(regels) + "\n"
 
+    # ------------------------------------------------------------- gas en buitentemperatuur
+    def _temp_lezen(self, nu):
+        ent = self.settings.get("entiteit_buitentemp")
+        if not ent or nu - getattr(self, "_temp_t", 0) < 120:
+            return
+        self._temp_t = nu
+        try:
+            st = self.ha.toestand(ent)
+            if ent.startswith("weather."):
+                w = (st.get("attributes") or {}).get("temperature")
+            else:
+                w = st.get("state")
+            w = float(w)
+            self.buiten_temp = w if -40 < w < 50 else None
+        except Exception:  # noqa: BLE001
+            self.buiten_temp = None
+
+    def _temp_bijhouden(self, k):
+        t = getattr(self, "buiten_temp", None)
+        if t is None:
+            return
+        k["temp_som"] = k.get("temp_som", 0.0) + t
+        k["temp_n"] = k.get("temp_n", 0) + 1
+        k["temp_gem"] = round(k["temp_som"] / k["temp_n"], 2)
+
+    def gas_historiek(self, dagen=60):
+        """Eenmalig: gas per dag en de gemiddelde buitentemperatuur per dag uit de geschiedenis van Home Assistant."""
+        s = self.settings
+        if s.get("gas_historiek_gedaan") or not (s.get("entiteit_gas") or s.get("entiteit_buitentemp")):
+            return
+        nu = time.time()
+        vandaag = datetime.fromtimestamp(nu).replace(hour=0, minute=0, second=0, microsecond=0)
+        begin = (vandaag - timedelta(days=dagen)).timestamp()
+
+        def reeks(ent):
+            pad = (f"/api/history/period/{quote(_iso(begin - 6 * 3600))}?filter_entity_id={ent}"
+                   f"&end_time={quote(_iso(vandaag.timestamp()))}&minimal_response"
+                   + ("" if ent.startswith("weather.") else "&no_attributes"))
+            data = self.ha._req("GET", pad) or []
+            uit = []
+            for st in (data[0] if data else []):
+                try:
+                    w = (st.get("attributes") or {}).get("temperature") if ent.startswith("weather.") else st["state"]
+                    uit.append((_tijd(st.get("last_changed") or st.get("last_updated")), float(w)))
+                except (KeyError, ValueError, TypeError):
+                    continue
+            return sorted(uit)
+        gas, temp = {}, {}
+        if s.get("entiteit_gas"):
+            try:
+                p = reeks(s["entiteit_gas"])
+                for i in range(dagen):
+                    d0 = (vandaag - timedelta(days=dagen - i)).timestamp()
+                    d1 = d0 + 86400
+                    v0 = [v for tt, v in p if tt <= d0]
+                    v1 = [v for tt, v in p if tt <= d1]
+                    if v0 and v1 and 0 <= v1[-1] - v0[-1] < 60:
+                        gas[datetime.fromtimestamp(d0).strftime("%Y-%m-%d")] = round(v1[-1] - v0[-1], 3)
+            except Exception as e:  # noqa: BLE001
+                log.info("Gasgeschiedenis: %s", e)
+        if s.get("entiteit_buitentemp"):
+            try:
+                p = reeks(s["entiteit_buitentemp"])
+                per_dag = {}
+                for i, (tt, v) in enumerate(p):  # tijdgewogen gemiddelde per dag
+                    volgende = p[i + 1][0] if i + 1 < len(p) else min(tt + 3600, vandaag.timestamp())
+                    if -40 < v < 50 and volgende > tt:
+                        x = per_dag.setdefault(datetime.fromtimestamp(tt).strftime("%Y-%m-%d"), [0.0, 0.0])
+                        duur = min(volgende - tt, 6 * 3600)
+                        x[0] += v * duur
+                        x[1] += duur
+                temp = {d: round(a / b, 2) for d, (a, b) in per_dag.items() if b >= 12 * 3600}
+            except Exception as e:  # noqa: BLE001
+                log.info("Temperatuurgeschiedenis: %s", e)
+        prijs = s.get("gas_prijs", 1.15)
+        n = 0
+        with self.lock:
+            for dag in sorted(set(gas) | set(temp)):
+                rij = self.db.kosten_dag(dag) or {}
+                gewijzigd = False
+                if dag in gas and not rij.get("gas_m3"):
+                    rij["gas_m3"], rij["gas_eur"] = gas[dag], gas[dag] * prijs
+                    gewijzigd = True
+                if dag in temp and rij.get("temp_gem") is None:
+                    rij["temp_gem"] = temp[dag]
+                    gewijzigd = True
+                if gewijzigd:
+                    self.db.kosten_opslaan(dag, {k: v for k, v in rij.items() if k != "dag"})
+                    n += 1
+        s["gas_historiek_gedaan"] = True
+        self.settings_bestand.bewaren(s)
+        if n:
+            self.gebeurtenis(f"Gas en buitentemperatuur aangevuld voor {n} dagen")
+
+    def gas_overzicht(self):
+        nu = time.time()
+        vandaag = datetime.fromtimestamp(nu).strftime("%Y-%m-%d")
+        dagen = [d for d in self.db.kosten_dagen((datetime.fromtimestamp(nu) - timedelta(days=400)).strftime("%Y-%m-%d"))
+                 if d["dag"] != vandaag]
+        met_gas = [d for d in dagen if d.get("gas_m3") is not None and d.get("gas_m3", 0) >= 0]
+        if not any((d.get("gas_m3") or 0) > 0 for d in met_gas):
+            return {"leeg": True}
+        basis = 16.5  # graaddagen zoals in België gebruikelijk (16,5 °C)
+        punten = [{"dag": d["dag"], "m3": round(d["gas_m3"], 2), "temp": d.get("temp_gem"),
+                   "gd": None if d.get("temp_gem") is None else round(max(basis - d["temp_gem"], 0), 1)}
+                  for d in met_gas[-90:]]
+        fit = None
+        xy = [(p["gd"], p["m3"]) for p in punten if p["gd"] is not None]
+        if len(xy) >= 10:
+            n = len(xy)
+            mx, my = sum(x for x, _ in xy) / n, sum(y for _, y in xy) / n
+            sxx = sum((x - mx) ** 2 for x, _ in xy)
+            if sxx > 1:
+                b = sum((x - mx) * (y - my) for x, y in xy) / sxx
+                a = my - b * mx
+                ss_tot = sum((y - my) ** 2 for _, y in xy) or 1
+                r2 = 1 - sum((y - (a + b * x)) ** 2 for x, y in xy) / ss_tot
+                fit = {"basis_m3": round(max(a, 0), 2), "per_graaddag_m3": round(b, 3), "r2": round(r2, 2), "dagen": n}
+        maanden = {}
+        for d in met_gas:
+            m = maanden.setdefault(d["dag"][:7], {"maand": d["dag"][:7], "m3": 0.0, "eur": 0.0, "gd": 0.0, "dagen_temp": 0, "dagen": 0})
+            m["m3"] += d.get("gas_m3") or 0.0
+            m["eur"] += d.get("gas_eur") or 0.0
+            m["dagen"] += 1
+            if d.get("temp_gem") is not None:
+                m["gd"] += max(basis - d["temp_gem"], 0)
+                m["dagen_temp"] += 1
+        lijst = []
+        for m in sorted(maanden):
+            x = maanden[m]
+            verwacht = (fit["basis_m3"] * x["dagen"] + fit["per_graaddag_m3"] * x["gd"]) if fit and x["dagen_temp"] == x["dagen"] else None
+            lijst.append({"maand": m, "dagen": x["dagen"], "m3": round(x["m3"], 1), "eur": round(x["eur"], 2),
+                          "graaddagen": round(x["gd"]) if x["dagen_temp"] else None,
+                          "m3_per_gd": round(x["m3"] / x["gd"], 3) if x["gd"] > 20 else None,
+                          "verwacht_m3": None if verwacht is None else round(verwacht, 1)})
+        return {"punten": punten, "fit": fit, "maanden": lijst[-13:], "basis_temp": basis,
+                "prijs": self.settings.get("gas_prijs"), "temp_nu": getattr(self, "buiten_temp", None),
+                "heeft_temp": bool(self.settings.get("entiteit_buitentemp"))}
+
+    # ------------------------------------------------------------- gezinsweergave
+    def gezin(self):
+        """Eenvoudig: is het nu een goed moment om stroom te gebruiken?"""
+        with self.lock:
+            nu = time.time()
+            s = self.settings
+            ber = self.berekenen(nu)
+            prijs = self.prijs_nu(nu)
+            q0 = (int(nu) // KWARTIER) * KWARTIER
+            reeks = [(q, self.allin(e)) for q, e in self.prijzen.reeks(q0, q0 + 24 * 3600) if e is not None]
+            prijzen = sorted(p for _, p in reeks)
+            laag = prijzen[len(prijzen) // 4] if prijzen else None
+            hoog = prijzen[len(prijzen) * 3 // 4] if prijzen else None
+            net = self.net_w or 0.0
+            overschot = max(-net, 0.0)
+            ruimte = max(int(self._ruimte(ber["budget_w"]) // 100 * 100), 0) if self.verbonden() else None
+            piek = ber["prognose_w"] > self.doel_w(nu) - s["marge_w"]
+            if piek:
+                oordeel, titel = "slecht", "Even wachten"
+                uitleg = "Het huis verbruikt nu veel. Zet geen grote toestellen aan tot het volgende kwartier."
+            elif self.neg_nu:
+                oordeel, titel, uitleg = "goed", "Nu gebruiken!", "De stroomprijs is negatief: verbruiken levert geld op."
+            elif overschot >= 800:
+                oordeel, titel = "goed", "Goed moment"
+                uitleg = f"De zon levert {_komma(overschot / 1000, 1)} kW meer dan het huis gebruikt."
+            elif prijs is not None and laag is not None and prijs <= laag:
+                oordeel, titel, uitleg = "goed", "Goed moment", "De stroom is nu goedkoop."
+            elif prijs is not None and hoog is not None and prijs >= hoog:
+                oordeel, titel, uitleg = "slecht", "Liever later", "De stroom is nu duur."
+            else:
+                oordeel, titel, uitleg = "matig", "Kan, maar het kan goedkoper", "De prijs zit in het midden van vandaag."
+            beste = None
+            if len(reeks) >= 8:
+                kandidaten = [(sum(p for _, p in reeks[i:i + 8]) / 8, reeks[i][0]) for i in range(0, min(len(reeks), 64) - 7)]
+                if kandidaten:
+                    p, t0 = min(kandidaten)
+                    beste = {"van": t0, "tot": t0 + 7200, "prijs": round(p, 3), "nu": t0 <= q0}
+            uren = []
+            for i in range(0, min(len(reeks), 48), 4):
+                blok = reeks[i:i + 4]
+                uren.append({"t": blok[0][0], "prijs": round(sum(p for _, p in blok) / len(blok), 3)})
+            wagen = self.voertuig() if hasattr(self, "voertuig") else None
+            return {"oordeel": oordeel, "titel": titel, "uitleg": uitleg, "prijs": None if prijs is None else round(prijs, 3),
+                    "ruimte_w": None if piek else ruimte, "zon_w": round(self.pv_w) if self.pv_w is not None else None,
+                    "overschot_w": round(overschot), "beste": beste, "uren": uren, "laag": laag, "hoog": hoog,
+                    "batterij": None if self.soc is None else round(self.soc),
+                    "auto": {"naam": wagen.get("naam"), "soc": None if self.auto_soc is None else round(self.auto_soc),
+                             "laadt": bool(self.lp_aan) and (self._lp_vermogen_schatting() or 0) > 300} if wagen else None,
+                    "vakantie": bool(s.get("vakantie")), "ts": nu}
+
     def analyse_status(self):
         s = self.settings
         return {"vakantie": bool(s.get("vakantie")), "vakantie_tot": s.get("vakantie_tot") or "",
