@@ -1021,6 +1021,9 @@ function tekenAirco(s) {
       <div class="ac-knoppen">
         <select data-aca="modus" aria-label="Modus">${(a.modi || []).map(m => `<option value="${esc(m)}" ${m === a.modus ? "selected" : ""}>${AC_MODI[m] || esc(m)}</option>`).join("")}</select>
         ${(a.ventilatoren || []).length ? `<select data-aca="ventilator" aria-label="Ventilator">${a.ventilatoren.map(f => `<option value="${esc(f)}" ${f === a.ventilator ? "selected" : ""}>Ventilator: ${esc(f)}</option>`).join("")}</select>` : ""}
+        ${(a.swing_v_standen || []).length ? `<select data-aca="swing_v" aria-label="Verticaal swingen">${a.swing_v_standen.map(f => `<option value="${esc(f)}" ${f === a.swing_v ? "selected" : ""}>↕ ${esc(acStand(f))}</option>`).join("")}</select>` : ""}
+        ${(a.swing_h_standen || []).length ? `<select data-aca="swing_h" aria-label="Horizontaal swingen">${a.swing_h_standen.map(f => `<option value="${esc(f)}" ${f === a.swing_h ? "selected" : ""}>↔ ${esc(acStand(f))}</option>`).join("")}</select>` : ""}
+        ${(a.extra || []).map(x => `<select data-aca="extra" data-ent="${esc(x.entiteit)}" aria-label="${esc(x.naam)}">${x.opties.map(o => `<option value="${esc(o)}" ${o === x.waarde ? "selected" : ""}>${acExtraIc(x)} ${esc(acStand(o))}</option>`).join("")}</select>`).join("")}
         <label class="switch" style="gap:8px;margin:0"><span class="sub">Slim</span><label class="toggle"><input type="checkbox" data-aca="slim" ${a.slim ? "checked" : ""}><span></span></label></label>
       </div></div>`;
   }).join("");
@@ -1034,13 +1037,19 @@ function tekenAirco(s) {
   }));
   $("airco-lijst").querySelectorAll("[data-aca]").forEach(el => el.addEventListener("change", () => {
     const id = el.closest("[data-ac]").dataset.ac;
-    acPost(id, el.dataset.aca, el.type === "checkbox" ? el.checked : el.value);
+    acPost(id, el.dataset.aca, el.type === "checkbox" ? el.checked : el.value, el.dataset.ent);
   }));
 }
-async function acPost(id, actie, waarde) {
+// Swingstanden leesbaar maken (Home Assistant en integraties gebruiken Engelse namen)
+const AC_STAND = {auto: "auto", on: "swingen", off: "vast", swing: "swingen", both: "beide", vertical: "verticaal", horizontal: "horizontaal",
+  up: "boven", down: "onder", mid: "midden", middle: "midden", "up-mid": "boven-midden", "down-mid": "onder-midden", left: "links", right: "rechts",
+  "left-mid": "links-midden", "right-mid": "rechts-midden", low: "laag", high: "hoog", medium: "midden", quiet: "stil", powerful: "krachtig"};
+const acStand = v => AC_STAND[String(v).toLowerCase().replace(/[_ ]/g, "-")] || String(v).replace(/_/g, " ");
+const acExtraIc = x => /horiz|left|right|links|rechts/i.test(x.entiteit + x.naam) ? "↔" : /vert|up|down|boven|onder/i.test(x.entiteit + x.naam) ? "↕" : "⚙";
+async function acPost(id, actie, waarde, entiteit) {
   acBezig = Date.now() + 2500;
   try {
-    const r = await fetch("api/airco", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, actie, waarde})});
+    const r = await fetch("api/airco", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, actie, waarde, entiteit})});
     const d = await r.json();
     $("airco-fout").textContent = d.fout ? "· " + d.fout : "";
     if (d.aircos && S) { S.aircos = d.aircos; acBezig = 0; tekenAirco(S); }

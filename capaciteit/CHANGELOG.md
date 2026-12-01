@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.8.1
+- **Airco's: verticaal en horizontaal swingen** instellen op de kaart *Airco's* (↕ en ↔). Kwartiermeester neemt de standen over van de airco in Home Assistant. Zet je integratie het swingen in aparte keuzelijsten van hetzelfde toestel, zoals Panasonic Comfort Cloud, dan vindt hij die vanzelf.
+
 ## 5.8.0
 - **Airco's bedienen** (Overzicht → kaart *Airco's*): per airco de temperatuur (− / +), de modus (verwarmen, koelen, drogen…), de ventilator, en de binnentemperatuur. Werkt met elke airco die als climate-entiteit in Home Assistant zit, bv. via Panasonic Comfort Cloud. Voeg ze toe bij *Verbruikers → Alleen meten → + Airco zonder meter*.
 - **Airco's slim sturen** (per airco aan of uit te zetten):
