@@ -101,3 +101,10 @@ de wagen, of een schatting met het verbruik in kWh/100 km dat je per wagen inste
 ## 5.0
 Zie het tabblad **Wijzigingen** (CHANGELOG) voor alles wat nieuw is: testmodus, noodrem, veilige stroom,
 injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, meldingen per persoon en meer.
+
+## 5.4: Analyse
+
+- **Leveranciers vergelijken** rekent alleen het energiedeel van de leverancier: EPEX × factor + opslag, zonder btw, plus de vaste vergoeding. Netkosten, heffingen en capaciteitstarief zijn bij elke leverancier gelijk. De formules staan bij Instellingen → Prijzen → Leveranciers vergelijken. Kijk ze na op de tariefkaart, want ze veranderen elke maand.
+- **Controle met Fluvius:** download in Mijn Fluvius → Verbruikshistoriek de *kwartiertotalen* als CSV en kies dat bestand bij Analyse.
+- **Wat als:** de simulatie gebruikt een eenvoudige batterij die alleen eigen zonnestroom opslaat. Netladen, sparen en piekbeheer zitten er niet in.
+- **Updates:** de add-on kijkt elke 6 uur op GitHub of er een nieuwe versie is. Uitzetten kan bij Instellingen → App en pincode.

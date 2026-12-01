@@ -1,5 +1,20 @@
 # Wijzigingen
 
+## 5.4.0
+- Nieuw tabblad **Analyse**:
+  - **Wat zou je elders betalen?** Je eigen kwartierverbruik doorgerekend met de formules van ENGIE, TotalEnergies, Eneco en Ecopower. Je kunt ze aanpassen bij Instellingen → Prijzen.
+  - **Wat als…** Wat je had betaald zonder batterij, met je batterij als enkel eigen zonnestroom, of met 5 of 10 kWh extra. Het capaciteitstarief telt mee.
+  - **Controle met Fluvius:** lees de kwartiertotalen uit Mijn Fluvius in (CSV). Je ziet per maand de piek van Fluvius naast die van Kwartiermeester.
+- **Batterijgezondheid** (tab Batterij): rendement, laadcycli per maand en een schatting van de werkelijke capaciteit.
+- **Prijzen van morgen:** elke middag een melding met de goedkoopste 2 uur en het duurste uur van morgen.
+- **Vakantiemodus** (Instellingen → Controle, ook als schakelaar in Home Assistant):
+  - geen grootverbruikers meer
+  - geen tips over de wasmachine
+  - enkel meldingen over problemen
+  - kan vanzelf stoppen op een gekozen datum
+- **Melding bij een nieuwe versie**, met wat er verandert. Bovenaan verschijnt ook een knop "Versie x".
+- Kwartiermeester bewaart nu per kwartier hoeveel kWh er van en naar het net, de zon en de batterij ging, met de EPEX-prijs. Met energietellers vult hij de laatste 10 dagen aan uit Home Assistant. Dat zit ook in de back-up.
+
 ## 5.3.4
 - "Batterij levert tot" is nu een echte ondergrens: zakt de batterij tot dat niveau, dan houdt Kwartiermeester de rest achter. Alleen bij een dreigende kwartierpiek levert ze nog. Ze komt pas vrij als ze 2 % hoger staat. Zet op 0 om uit te schakelen.
 - Netmeting: een afname-sensor die lang niets meldt (bv. Niko die alleen bij een verandering meldt, terwijl de afname 0 W blijft) telt niet meer als bevroren zolang de netmeter hetzelfde zegt. Dat gaf onterechte meldingen "Netmeting via reserve".

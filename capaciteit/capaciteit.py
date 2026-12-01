@@ -29,9 +29,11 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import analyse
 import zoeker
 
-VERSIE = "5.3.4"
+VERSIE = "5.4.0"
+analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
@@ -44,6 +46,7 @@ PRIJS_URL = os.environ.get(
 PRIJS_URL_RESERVE = "https://api.energy-charts.info/price?bzn=BE"
 
 KWARTIER = 900
+analyse.PRIJS_URL = PRIJS_URL
 FLUVIUS_MINIMUM_W = 2500
 SPANNING = 230
 
@@ -206,6 +209,14 @@ DEFAULT_SETTINGS = {
     "neg_entiteit_beperken": "",  # number in W (max. teruglevering); leeg = Huawei-dienst
     "m_neg": True,
     "m_batterij_zon": True,
+    # Analyse en extra's (5.4.0)
+    "m_prijzen": True,         # elke middag de prijzen van morgen
+    "m_update": True,          # melding bij een nieuwe versie
+    "update_controle": True,
+    "vakantie": False,
+    "vakantie_tot": "",        # JJJJ-MM-DD, leeg = tot je het uitzet
+    "leveranciers": [dict(x) for x in analyse.LEVERANCIERS_STANDAARD],
+    "detail_historiek_gedaan": False,
     # Veiligheid
     "testmodus": False,             # niets sturen, alleen tonen wat hij zou doen
     "lp_entiteit_veilige_stroom": "",  # Alfen: 'veilige stroom' als Kwartiermeester niets meer stuurt
@@ -357,7 +368,26 @@ class Database:
         self.conn.execute("CREATE TABLE IF NOT EXISTS kwartier (ts INTEGER PRIMARY KEY, gem_w REAL NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS kosten (dag TEXT PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS sessies (start INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS detail (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.commit()
+
+    def detail_opslaan(self, ts, data):
+        with self.lock:
+            self.conn.execute("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
+            self.conn.commit()
+
+    def details_aanvullen(self, rijen):
+        """Alleen kwartieren die er nog niet zijn (gemeten waarden gaan voor)."""
+        with self.lock:
+            self.conn.executemany("INSERT OR IGNORE INTO detail (ts, data) VALUES (?, ?)",
+                                  [(int(q), json.dumps(d)) for q, d in rijen])
+            self.conn.commit()
+
+    def details(self, sinds_ts, tot_ts=None):
+        with self.lock:
+            rows = self.conn.execute("SELECT ts, data FROM detail WHERE ts >= ? AND ts < ? ORDER BY ts",
+                                     (int(sinds_ts), int(tot_ts or 4e9))).fetchall()
+        return [{"ts": r[0], **json.loads(r[1])} for r in rows]
 
     def sessie_opslaan(self, sessie):
         with self.lock:
@@ -369,7 +399,8 @@ class Database:
         with self.lock:
             return {"kwartier": self.conn.execute("SELECT ts, gem_w FROM kwartier").fetchall(),
                     "kosten": self.conn.execute("SELECT dag, data FROM kosten").fetchall(),
-                    "sessies": self.conn.execute("SELECT start, data FROM sessies").fetchall()}
+                    "sessies": self.conn.execute("SELECT start, data FROM sessies").fetchall(),
+                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall()}
 
     def alles_terugzetten(self, g):
         with self.lock:
@@ -379,6 +410,8 @@ class Database:
                                   [(str(a), str(b)) for a, b in g.get("kosten") or []])
             self.conn.executemany("INSERT OR REPLACE INTO sessies (start, data) VALUES (?, ?)",
                                   [(int(a), str(b)) for a, b in g.get("sessies") or []])
+            self.conn.executemany("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)",
+                                  [(int(a), str(b)) for a, b in g.get("detail") or []])
             self.conn.commit()
 
     def sessies(self, sinds_ts=0):
@@ -620,7 +653,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar:
+class Regelaar(analyse.AnalyseMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -770,6 +803,7 @@ class Regelaar:
         self.host_poort = cfg.get("poort", 8095)
         self.zoek_rapport = None
 
+        self._analyse_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -794,6 +828,7 @@ class Regelaar:
         self.zon_meldingen = st.get("zon_meldingen") or {}
         self.sessie = st.get("sessie")
         self.verbruik_metingen = st.get("verbruik_metingen") or {}
+        self._analyse_herstel(st.get("analyse"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -811,6 +846,7 @@ class Regelaar:
                 "netladen_onderbroken": self.netladen_onderbroken,
                 "zon_meldingen": self.zon_meldingen,
                 "sessie": self.sessie, "verbruik_metingen": self.verbruik_metingen,
+                "analyse": self._analyse_state(),
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -2228,6 +2264,8 @@ class Regelaar:
         return uit
 
     def _taken_melden(self, nu):
+        if self.vakantie_aan():
+            return
         for p in self.taak_planning(nu):
             taak = next((t for t in self.settings.get("taken") or [] if t["id"] == p["id"]), None)
             if not taak or not taak.get("melden") or not p["nu"]:
@@ -2401,6 +2439,8 @@ class Regelaar:
         """Pushmelding naar de gsm voor één onderwerp, met stille uren en zonder spam."""
         s = self.settings
         if not s.get("m_" + categorie, False) or not self._gsms():
+            return
+        if categorie not in ("problemen", "update") and self.vakantie_aan():
             return
         nu = time.time()
         stil = not dringend and self._stil_nu(nu)
@@ -2970,7 +3010,9 @@ class Regelaar:
                             and ruimte + eigen >= vermogen)
             wil_zon = wil_zon or (v["modus"] == "uren" and overschot + eigen >= drempel)
             wil = wil_zon or wil_goedkoop or wil_neg or wil_uren
-            reden = ("zonne-overschot" if wil_zon else f"goedkoop ({prijs:.3f} €/kWh)" if wil_goedkoop
+            if self.vakantie_aan():
+                wil, wil_zon, wil_goedkoop, wil_neg, wil_uren = False, False, False, False, False
+            reden = ("vakantiemodus" if self.vakantie_aan() else "zonne-overschot" if wil_zon else f"goedkoop ({prijs:.3f} €/kWh)" if wil_goedkoop
                      else "negatieve stroomprijs" if wil_neg
                      else f"een van de {v['uren_per_dag']:g} goedkoopste uren van vandaag" if wil_uren
                      else "te weinig zon" if v["modus"] == "zon" else "te duur of geen ruimte")
@@ -3234,7 +3276,7 @@ class Regelaar:
             if not modus:
                 return
             nieuw = {"lp_modus": modus}
-        elif sleutel in ("actief", "bat_sparen", "bat_netladen", "maanddoel_slim", "neg_actief", "testmodus"):
+        elif sleutel in ("actief", "bat_sparen", "bat_netladen", "maanddoel_slim", "neg_actief", "testmodus", "vakantie"):
             nieuw = {sleutel: waarde.upper() in ("ON", "1", "TRUE")}
         elif sleutel == "doel_w":
             nieuw = {"doel_w": float(waarde)}
@@ -3271,6 +3313,8 @@ class Regelaar:
             "lp_modus_naam": MQTT_MODI.get(s["lp_modus"], s["lp_modus"]),
             "actief": s["actief"], "bat_sparen": s.get("bat_sparen"), "bat_netladen": s.get("bat_netladen"),
             "maanddoel_slim": s.get("maanddoel_slim"), "neg_actief": s.get("neg_actief"), "doel_w": s["doel_w"],
+            "vakantie": bool(s.get("vakantie")),
+            "update": (self.update_beschikbaar or {}).get("versie") or "geen",
         })
 
     # ------------------------------------------------------- koppeling met Home Assistant
@@ -3394,6 +3438,10 @@ class Regelaar:
             except Exception as e:  # noqa: BLE001
                 log.info("Veilige stroom: %s", e)
             self._integreren(nu)
+            try:
+                self._detail_bijwerken(nu)
+            except Exception as e:  # noqa: BLE001
+                log.info("Kwartierdetail: %s", e)
             ber = self.berekenen(nu)
             self._negatief_bijwerken(nu)
             self.plan_berekenen(nu)
@@ -3448,6 +3496,10 @@ class Regelaar:
                 self._maandrapport(nu)
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
+            try:
+                self._morgen_melden(nu)
+            except Exception as e:  # noqa: BLE001
+                log.info("Prijzen morgen melden: %s", e)
             self._bewaar_state()
 
     def afsluiten(self):
@@ -3502,6 +3554,7 @@ class Regelaar:
                     continue
                 if isinstance(std, list):
                     s[sleutel] = (self._meetpunten_normaliseren(waarde) if sleutel == "meetpunten"
+                                  else self._leveranciers_normaliseren(waarde) if sleutel == "leveranciers"
                                   else self._contracten_normaliseren(waarde) if sleutel == "contracten"
                                   else self._voertuigen_normaliseren(waarde) if sleutel == "voertuigen"
                                   else self._taken_normaliseren(waarde) if sleutel == "taken"
@@ -3529,6 +3582,8 @@ class Regelaar:
                     if sleutel in ("lp_plan_vertrek", "m_stil_van", "m_stil_tot") and not re.match(r"^\d{1,2}:\d{2}$", w):
                         continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
+                        continue
+                    if sleutel == "vakantie_tot" and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
                         continue
                     s[sleutel] = w
                 else:
@@ -4076,6 +4131,8 @@ MQTT_ENTITEITEN = [
     ("switch", "bat_netladen", "Batterij goedkoop netladen", {"icon": "mdi:battery-charging-high"}),
     ("switch", "maanddoel_slim", "Slim maanddoel", {"icon": "mdi:calendar-month"}),
     ("switch", "neg_actief", "Bescherming negatieve prijzen", {"icon": "mdi:cash-minus"}),
+    ("switch", "vakantie", "Vakantiemodus", {"icon": "mdi:palm-tree"}),
+    ("sensor", "update", "Nieuwe versie", {"icon": "mdi:update"}),
     ("number", "doel_w", "Doel kwartierpiek", {"min": 2500, "max": 20000, "step": 100, "mode": "box", "unit_of_measurement": "W", "icon": "mdi:target"}),
 ]
 
@@ -4159,7 +4216,7 @@ def maak_handler(regelaar):
             if url.path in ("/", "/index.html"):
                 return self._bestand("index.html", "text/html; charset=utf-8")
             if url.path == "/api/status":
-                return self._json(regelaar.status())
+                return self._json({**regelaar.status(), **regelaar.analyse_status()})
             if url.path == "/api/prijzen":
                 return self._json(regelaar.prijsreeks())
             if url.path == "/api/kosten":
@@ -4179,6 +4236,14 @@ def maak_handler(regelaar):
                 return self._json(regelaar.sessies_overzicht())
             if url.path == "/api/piekuren":
                 return self._json(regelaar.piekuren())
+            if url.path in ("/api/vergelijk", "/api/watals"):
+                dagen = min(max(int(float(parse_qs(url.query).get("dagen", ["30"])[0])), 1), 400)
+                return self._json(regelaar.leveranciers_vergelijken(dagen) if url.path == "/api/vergelijk"
+                                  else regelaar.wat_als(dagen))
+            if url.path == "/api/fluvius":
+                return self._json(regelaar.fluvius_vergelijken())
+            if url.path == "/api/batterij":
+                return self._json(regelaar.batterij_gezondheid())
             if url.path == "/api/backup":
                 body = json.dumps(regelaar.backup(), indent=2, ensure_ascii=False).encode("utf-8")
                 return self._download(body, "application/json", f"kwartiermeester-backup-{lokale_tijd(time.time(), '%Y%m%d')}.json")
@@ -4210,6 +4275,25 @@ def maak_handler(regelaar):
                 regelaar.settings["historiek_gedaan"] = False
                 threading.Thread(target=regelaar.historiek_ophalen, daemon=True).start()
                 return self._json({"ok": True})
+            if pad == "/api/fluvius":
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    if lengte > 30 * 1024 * 1024:
+                        raise ValueError("bestand te groot")
+                    ruw = self.rfile.read(lengte)
+                    try:
+                        tekst = ruw.decode("utf-8")
+                    except UnicodeDecodeError:
+                        tekst = ruw.decode("latin-1")
+                    return self._json(regelaar.fluvius_inlezen(tekst))
+                except (ValueError, TypeError) as e:
+                    return self._json({"fout": str(e)}, 400)
+            if pad == "/api/update":
+                try:
+                    regelaar.update_controleren()
+                    return self._json({"ok": True, "update": regelaar.update_beschikbaar})
+                except Exception as e:  # noqa: BLE001
+                    return self._json({"fout": f"GitHub niet bereikbaar: {e}"}, 502)
             if pad == "/api/noodrem":
                 return self._json(regelaar.noodrem_installeren())
             if pad == "/api/testmelding":
@@ -4353,6 +4437,24 @@ def main():
         log.exception("Entiteiten zoeken mislukt – ik ga verder en probeer het later opnieuw: %s", e)
     regelaar.mqtt_starten(mqtt_zoeken(cfg))
     threading.Thread(target=lambda: (time.sleep(20), regelaar.historiek_ophalen()), daemon=True).start()
+
+    def detail_start():
+        time.sleep(60)
+        try:
+            regelaar.detail_historiek()
+        except Exception as e:  # noqa: BLE001
+            log.info("Kwartierdetails aanvullen: %s", e)
+    threading.Thread(target=detail_start, daemon=True).start()
+
+    def update_lus():
+        stop.wait(120)
+        while not stop.is_set():
+            try:
+                regelaar.update_controleren()
+            except Exception as e:  # noqa: BLE001
+                log.info("Nieuwe versie zoeken: %s", e)
+            stop.wait(6 * 3600)
+    threading.Thread(target=update_lus, daemon=True).start()
     regelaar.logo_installeren()
     if not regelaar.settings.get("auto_zoeken_gedaan"):
         try:

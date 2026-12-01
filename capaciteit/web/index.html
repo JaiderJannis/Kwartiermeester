@@ -152,6 +152,13 @@
   .vb-kop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .vb-naam { font: 700 16px system-ui, sans-serif; border: 0; border-bottom: 1px dashed var(--line); background: none; color: var(--ink); padding: 4px 0; width: 100%; }
   .kaartlijst, #vb-lijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 12px; }
+  .smal { display: none; }
+  .rij-kaart > div:last-child { white-space: nowrap; flex-shrink: 0; }
+  .rij-kaart { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px; border-bottom: 1px dashed var(--line); font-size: 14px; }
+  @media (max-width: 700px) { .smal { display: block; } .breed { display: none; } }
+  .pill.upd { cursor: pointer; border: 0; font: inherit; background: #fff3c4; color: #6b4e00; }
+  .pill.upd .dot { background: #e0a100; }
+  .lev-tabel input { font: inherit; padding: 5px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); }
   .tabel { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
   .tabel th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .tabel td { padding: 7px 8px; border-bottom: 1px dashed var(--line); white-space: nowrap; }
@@ -292,6 +299,7 @@
     <span id="pill-prijs" class="pill"><span class="dot"></span><span>–</span></span>
     <span id="pill-actief" class="pill"><span class="dot"></span><span>…</span></span>
     <span id="pill-ha" class="pill"><span class="dot"></span><span>Home Assistant</span></span>
+    <button type="button" id="pill-update" class="pill upd" style="display:none" title="Nieuwe versie – bekijk wat er verandert"><span class="dot"></span><span>Update</span></button>
     <button type="button" id="tandwiel" class="tandwiel" aria-label="Instellingen" title="Instellingen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg><span id="tab-fout" class="badge" style="display:none">!</span></button>
   </div>
 </header>
@@ -301,6 +309,7 @@
   <button data-tab="batterij">Batterij</button>
   <button data-tab="verbruikers">Verbruikers</button>
   <button data-tab="kosten">Verbruik</button>
+  <button data-tab="analyse">Analyse</button>
 </nav>
 
 <main>
@@ -430,6 +439,11 @@
         <div class="status" id="zon-status">–</div>
       </div>
     </div>
+    <div class="card" style="margin-top:14px">
+      <h2>🩺 Batterijgezondheid</h2>
+      <div class="sub">Uit je batterijtellers: hoeveel er in en uit ging, het rendement (wat er uitkomt tegenover wat erin ging) en de laadcycli. De geschatte capaciteit volgt uit hoeveel kWh er nodig is voor elke procent: zakt die over de maanden, dan slijt de batterij.</div>
+      <div id="bg-res" class="status">Laden…</div>
+    </div>
   </section>
 
   <!-- ===================== VERBRUIKERS ===================== -->
@@ -503,6 +517,36 @@
     </div>
   </section>
 
+  <!-- ===================== ANALYSE ===================== -->
+  <section class="tab" data-tab="analyse" hidden>
+    <div class="card">
+      <div class="periode-kop">
+        <h2 style="margin:0">🏷️ Wat zou je elders betalen?</h2>
+        <div class="seg periode" id="an-periode"><button data-d="30" class="on">30 dagen</button><button data-d="90">90 dagen</button><button data-d="365">1 jaar</button></div>
+      </div>
+      <div class="sub">Je eigen verbruik per kwartier, doorgerekend met de prijsformule van elke leverancier. Alleen het deel van de leverancier telt: netkosten, heffingen en capaciteitstarief zijn overal gelijk.</div>
+      <div id="lev-res" class="status">Laden…</div>
+      <button type="button" class="btn2" data-inst="prijzen" style="margin-top:12px">⚙️ Leveranciers en formules aanpassen</button>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>🧪 Wat als…</h2>
+      <div class="sub">Dezelfde kwartieren opnieuw doorgerekend, met een andere batterij of zonder batterij. In de simulatie laadt de batterij alleen met eigen zonnestroom en vult ze je verbruik aan: geen netladen, geen sparen, geen piekbeheer. Het verschil met "werkelijk" is dus ook wat de slimme sturing opbrengt.</div>
+      <div id="wa-res" class="status">Laden…</div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>🔎 Controle met Fluvius</h2>
+      <div class="sub">Vergelijk wat Kwartiermeester mat met wat Fluvius aanrekent. Fluvius rekent het capaciteitstarief op zijn eigen meting.</div>
+      <ol class="stappen">
+        <li>Ga naar <b>mijn.fluvius.be</b> → <b>Verbruikshistoriek</b>.</li>
+        <li>Kies je elektriciteitsmeter, <b>Kwartiertotalen</b> en een periode, en download als <b>CSV</b>.</li>
+        <li>Kies het bestand hieronder. Je kunt later nieuwe maanden toevoegen.</li>
+      </ol>
+      <label class="btn2" style="cursor:pointer;display:inline-block">📄 Fluvius-bestand kiezen<input type="file" id="fl-bestand" accept=".csv,text/csv" hidden></label>
+      <span class="sub" id="fl-bezig"></span>
+      <div id="fl-res" class="status" style="margin-top:10px">Nog geen Fluvius-gegevens ingelezen.</div>
+    </div>
+  </section>
+
   <!-- ===================== INSTELLINGEN ===================== -->
   <section class="tab" data-tab="instellingen" hidden>
     <div class="inst-kop"><h1>⚙️ Instellingen</h1><button type="button" class="btn2" id="inst-terug">← Terug naar het dashboard</button></div>
@@ -534,6 +578,12 @@
       <div class="sub" style="margin-top:6px">Zoekt je laadpaal, wagens, prijssensor en zonnevoorspelling in Home Assistant en vult lege velden in. Wat je zelf koos, blijft staan.</div>
       <div class="status zoek-rapport" style="display:none"></div>
     </div>
+      <div class="card" style="margin-top:14px">
+        <h2>🏝️ Vakantiemodus <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Op reis? Dan zet Kwartiermeester geen grootverbruikers (boiler…) meer aan, stuurt hij geen tips over de wasmachine en krijg je alleen meldingen over problemen. De piekbewaking en de batterij werken gewoon verder.</div>
+        <div class="switch"><label>Vakantiemodus</label><label class="toggle"><input type="checkbox" data-k="vakantie"><span></span></label></div>
+        <div class="f datum"><label>Tot en met <span class="hint">daarna gaat hij vanzelf uit – leeg = tot je hem uitzet</span></label><input type="date" data-k="vakantie_tot"></div>
+      </div>
       <div class="card" style="margin-top:14px">
         <h2>🛟 Veiligheid <span class="saved">Opgeslagen ✓</span></h2>
         <div class="switch"><label>🧪 Testmodus <span class="hint">Kwartiermeester stuurt niets meer, maar toont bij Gebeurtenissen wat hij zou doen. Handig om iets nieuws eerst veilig te bekijken.</span></label><label class="toggle"><input type="checkbox" data-k="testmodus"><span></span></label></div>
@@ -571,6 +621,15 @@
         </div>
         <h3>Kosten per contract</h3>
         <div style="overflow-x:auto"><table class="tabel" id="ct-tabel"></table></div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>🏷️ Leveranciers vergelijken <span class="saved" id="lev-saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Het energiedeel van elke leverancier, zonder btw: prijs = EPEX × factor + opslag. Netkosten en heffingen laat je weg, die zijn overal gelijk. Prijzen veranderen: kijk de formules na op de tariefkaart van de leverancier. Duid je eigen contract aan bij "Nu".</div>
+        <div style="overflow-x:auto"><table class="tabel lev-tabel" id="lev-tabel"></table></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn2" id="lev-nieuw">+ Leverancier toevoegen</button>
+          <button type="button" class="btn" id="lev-opslaan">Opslaan</button>
+        </div>
       </div>
       <div class="card" style="margin-top:14px">
         <h2>Prijsbron en netbeheerder <span class="saved">Opgeslagen ✓</span></h2>
@@ -753,7 +812,9 @@
         <div class="switch"><label>🔌 Grootverbruikers aan/uit</label><label class="toggle"><input type="checkbox" data-k="m_verbruikers"><span></span></label></div>
         <div class="switch"><label>📅 Dagoverzicht <span class="hint">elke avond om 21.30 u</span></label><label class="toggle"><input type="checkbox" data-k="m_dagrapport"><span></span></label></div>
         <div class="switch"><label>📊 Maandrapport <span class="hint">de 1e van de maand om 9 u</span></label><label class="toggle"><input type="checkbox" data-k="rapport_maand"><span></span></label></div>
+        <div class="switch"><label>💡 Stroomprijzen van morgen <span class="hint">elke middag zodra ze bekend zijn: goedkoopste en duurste uren</span></label><label class="toggle"><input type="checkbox" data-k="m_prijzen"><span></span></label></div>
         <div class="switch"><label>⚠️ Problemen <span class="hint">geen metingen of geen prijzen</span></label><label class="toggle"><input type="checkbox" data-k="m_problemen"><span></span></label></div>
+        <div class="switch"><label>⬆️ Nieuwe versie van Kwartiermeester</label><label class="toggle"><input type="checkbox" data-k="m_update"><span></span></label></div>
         <h3>Stille uren</h3>
         <div class="switch"><label>Stille uren <span class="hint">dringende meldingen (piek, problemen) komen altijd gewoon door</span></label><label class="toggle"><input type="checkbox" data-k="m_stil"><span></span></label></div>
         <div class="f wide"><label>Gewone meldingen tijdens stille uren</label><select data-k="m_stil_modus"><option value="stil">Wel sturen, maar zonder geluid</option><option value="geen">Niet sturen</option></select></div>
@@ -797,6 +858,12 @@
           <button type="button" class="btn2" id="pin-opslaan">Pincode opslaan</button> <span class="sub" id="pin-res"></span>
         </div>
       </div>
+      </div>
+      <div class="card" style="margin-top:14px" id="upd-kaart">
+        <h2>⬆️ Updates <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="switch"><label>Zoeken naar nieuwe versies <span class="hint">elke 6 uur op GitHub</span></label><label class="toggle"><input type="checkbox" data-k="update_controle"><span></span></label></div>
+        <div class="status" id="upd-status">–</div>
+        <button type="button" class="btn2" id="upd-nu" style="margin-top:10px">Nu zoeken</button>
       </div>
       </div>
       <div class="inst-sec" data-sec="backup" hidden>
@@ -864,6 +931,8 @@ function toonTab(t) {
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
   if (t === "kosten") grafieken();
+  if (t === "analyse") analyse();
+  if (t === "batterij") batterijGezondheid();
   window.scrollTo({top: 0});
 }
 document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => toonTab(b.dataset.tab)));
@@ -874,7 +943,7 @@ function toonSec(k) {
   document.querySelectorAll(".inst-sec").forEach(x => x.hidden = x.dataset.sec !== k);
   document.querySelectorAll("#inst-nav button").forEach(b => b.classList.toggle("on", b.dataset.sec === k));
   if (k === "meldingen" && S) tekenGsms(S);
-  if (k === "prijzen" && S) { renderCt(true); toonContractKosten(); }
+  if (k === "prijzen" && S) { renderCt(true); toonContractKosten(); renderLev(true); }
 }
 document.querySelectorAll("#inst-nav button").forEach(b => b.addEventListener("click", () => { toonSec(b.dataset.sec); window.scrollTo({top: 0}); }));
 $("tandwiel").addEventListener("click", () => toonTab(tab === "instellingen" ? (vorigeTab || "overzicht") : "instellingen"));
@@ -1066,11 +1135,18 @@ function render(s) {
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
   $("versie").textContent = "versie " + s.versie;
+  const up = s.update;
+  $("pill-update").style.display = up ? "" : "none";
+  if (up) { $("pill-update").className = "pill upd"; $("pill-update").querySelector("span:last-child").textContent = "Versie " + up.versie; }
+  $("upd-status").innerHTML = up ? `<b>Versie ${esc(up.versie)} is beschikbaar</b> (je hebt ${esc(s.versie)}). Bijwerken: Instellingen → Add-ons → Kwartiermeester → Bijwerken.` +
+      (up.punten && up.punten.length ? `<ul style="margin:8px 0 0 18px;padding:0">${up.punten.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "")
+    : `Je hebt de nieuwste versie (${esc(s.versie)}).`;
 
   const b = $("banner");
   if (s.fout) { b.textContent = s.fout; b.className = "banner"; b.style.display = "block"; }
   else if (s.prognose_w > doel) { b.textContent = "Kwartierpiek dreigt boven het doel te gaan – zet indien mogelijk een groot toestel even uit."; b.className = "banner warn"; b.style.display = "block"; }
   else if (s.testmodus) { b.textContent = "🧪 Testmodus staat aan: Kwartiermeester stuurt niets, hij toont bij Gebeurtenissen wat hij zou doen."; b.className = "banner warn"; b.style.display = "block"; }
+  else if (s.vakantie) { b.textContent = "🏝️ Vakantiemodus" + (s.vakantie_tot ? " tot en met " + s.vakantie_tot.split("-").reverse().join("/") : "") + ": geen grootverbruikers en alleen meldingen over problemen. De piekbewaking werkt gewoon."; b.className = "banner"; b.style.display = "block"; }
   else if (s.negatief && s.negatief.nu) { b.textContent = `➖ Negatieve stroomprijs (${nl(s.negatief.epex * 1000, 0)} €/MWh): auto, batterij en grootverbruikers gebruiken nu zoveel mogelijk stroom` + (s.negatief.omvormer_beperkt ? " · omvormer levert niets terug" : "") + "."; b.className = "banner neg"; b.style.display = "block"; }
   else b.style.display = "none";
   $("doel-status").innerHTML = s.doel_nu_w > ins.doel_w
@@ -1969,6 +2045,105 @@ async function toonContractKosten() {
     r.map(x => `<tr><td><b>${esc(x.naam)}</b></td><td>${x.van.split("-").reverse().join("/")} – ${x.tot.split("-").reverse().join("/")}</td><td>${nl(x.afname_kwh, 0)} kWh</td><td>${euro(x.afname_eur, 2)}</td><td>${euro(x.injectie_eur || 0, 2)}</td><td>${euro(x.vaste_eur || 0, 2)}</td><td><b>${euro(x.netto_eur, 2)}</b></td><td>${x.afname_kwh > 0 ? euro(x.afname_eur / x.afname_kwh) : "–"}</td></tr>`).join("") + "</tbody>"
     : `<tbody><tr><td class="sub">Nog geen gegevens.</td></tr></tbody>`;
 }
+
+
+// ---------- analyse ----------
+let anDagen = 30;
+document.querySelectorAll("#an-periode button").forEach(b => b.addEventListener("click", () => {
+  anDagen = Number(b.dataset.d); document.querySelectorAll("#an-periode button").forEach(x => x.classList.toggle("on", x === b)); analyse();
+}));
+const verschil = v => v == null ? "–" : v === 0 ? "–" : `<span style="color:${v < 0 ? "var(--ok)" : "var(--bad)"}">${v < 0 ? "−" : "+"} € ${nl(Math.abs(v), 0)}</span>`;
+async function analyse() {
+  let lev, wa;
+  try { [lev, wa] = await Promise.all([fetch("api/vergelijk?dagen=" + anDagen).then(r => r.json()), fetch("api/watals?dagen=" + anDagen).then(r => r.json())]); }
+  catch { $("lev-res").textContent = "Kon de analyse niet laden."; return; }
+  if (lev.fout) $("lev-res").textContent = lev.fout;
+  else {
+    const korter = lev.dagen < anDagen - 1 ? ` Er zijn pas gegevens voor ${nl(lev.dagen, 0)} dagen; de jaarbedragen zijn daaruit doorgerekend.` : "";
+    const timing = lev.epex_gewogen != null ? ` Je betaalde gemiddeld ${euro(lev.epex_gewogen)} EPEX per kWh, tegenover ${euro(lev.epex_gemiddeld)} gemiddeld over alle kwartieren${lev.epex_gewogen < lev.epex_gemiddeld ? " – je verbruikt op de goedkopere momenten" : ""}.` : "";
+    const smalLev = `<div class="smal">` + lev.leveranciers.map(x => `<div class="rij-kaart"><div><b>${esc(x.naam)}</b>${x.huidig ? " · nu" : ""}<div class="sub">${esc(x.bron)}</div></div><div style="text-align:right"><b>${euro(x.per_jaar_eur, 0)}</b>/jaar<div class="sub">${x.huidig ? "jouw contract" : verschil(x.verschil_jaar_eur)}</div></div></div>`).join("") + `</div>`;
+    $("lev-res").innerHTML = smalLev + `<div class="breed" style="overflow-x:auto"><table class="tabel"><thead><tr><th>Leverancier</th><th>Afname</th><th>Teruglevering</th><th>Vaste kost</th><th>Netto</th><th>Per jaar</th><th>t.o.v. nu</th></tr></thead><tbody>` +
+      lev.leveranciers.map(x => `<tr><td><b>${esc(x.naam)}</b>${x.huidig ? ' <span class="pill ok" style="padding:1px 7px;font-size:11px">nu</span>' : ""}<div class="sub" style="white-space:normal">${esc(x.bron)}</div></td><td>${euro(x.afname_eur, 2)}</td><td>− ${euro(x.injectie_eur, 2)}</td><td>${euro(x.vast_eur, 2)}</td><td><b>${euro(x.totaal_eur, 2)}</b></td><td>${euro(x.per_jaar_eur, 0)}</td><td>${x.huidig ? "–" : verschil(x.verschil_jaar_eur)}</td></tr>`).join("") +
+      `</tbody></table></div><div class="sub" style="margin-top:8px">${nl(lev.afname_kwh, 0)} kWh afname en ${nl(lev.injectie_kwh, 0)} kWh teruglevering in ${nl(lev.dagen, 0)} dagen.${timing}${korter}</div>`;
+  }
+  if (wa.fout) $("wa-res").textContent = wa.fout;
+  else {
+    const smalWa = `<div class="smal">` + wa.scenarios.map(x => `<div class="rij-kaart"><div><b>${esc(x.naam)}</b><div class="sub">piek ${fmtKW(x.piek_w)} kW</div></div><div style="text-align:right"><b>${euro(x.per_jaar_eur, 0)}</b>/jaar<div class="sub">${x.werkelijk ? "wat je nu betaalt" : verschil(x.verschil_jaar_eur)}</div></div></div>`).join("") + `</div>`;
+    $("wa-res").innerHTML = smalWa + `<div class="breed" style="overflow-x:auto"><table class="tabel"><thead><tr><th></th><th>Stroom</th><th>Capaciteitstarief</th><th>Hoogste kwartier</th><th>Per jaar</th><th>t.o.v. werkelijk</th></tr></thead><tbody>` +
+      wa.scenarios.map(x => `<tr${x.werkelijk ? ' style="background:var(--soft)"' : ""}><td><b>${esc(x.naam)}</b></td><td>${euro(x.energie_eur, 2)}</td><td>${euro(x.cap_eur, 2)}</td><td>${fmtKW(x.piek_w)} kW</td><td><b>${euro(x.per_jaar_eur, 0)}</b></td><td>${x.werkelijk ? "–" : verschil(x.verschil_jaar_eur)}</td></tr>`).join("") +
+      `</tbody></table></div><div class="sub" style="margin-top:8px">Elke kW die je maandpiek lager ligt, scheelt ${euro(wa.per_kw_jaar_eur, 0)} per jaar aan capaciteitstarief. Groen = goedkoper dan wat je werkelijk betaalde, rood = duurder.${wa.heeft_batterij ? "" : " Er zijn geen batterijtellers gekoppeld, dus de batterij zit al in je netverbruik."}</div>`;
+  }
+  fluvius();
+}
+function tekenFluvius(f) {
+  if (!f || f.leeg) { $("fl-res").textContent = "Nog geen Fluvius-gegevens ingelezen."; return; }
+  if (f.fout) { $("fl-res").textContent = f.fout; return; }
+  const d = ts => ts ? new Date(ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+  $("fl-res").innerHTML = `<div class="sub">Fluvius-gegevens van ${new Date(f.van * 1000).toLocaleDateString("nl-BE")} tot ${new Date(f.tot * 1000).toLocaleDateString("nl-BE")}: ${nl(f.kwartieren)} kwartieren, waarvan ${nl(f.gemeten)} ook door Kwartiermeester gemeten.` +
+    (f.gem_afwijking_w != null ? ` Gemiddeld verschil per kwartier: ${nl(f.gem_afwijking_w)} W; ${nl(f.groot_afwijkend)} kwartieren wijken meer dan 500 W af.` : "") + `</div>` +
+    `<div style="overflow-x:auto;margin-top:8px"><table class="tabel"><thead><tr><th>Maand</th><th>Piek Fluvius</th><th>Piek Kwartiermeester</th><th>Kwartiermeester op dat kwartier</th><th>kWh Fluvius</th><th>kWh gemeten</th><th>Verschil capaciteitstarief</th></tr></thead><tbody>` +
+    f.maanden.map(m => `<tr><td><b>${m.maand.split("-").reverse().join("/")}</b></td><td>${fmtKW(m.fl_piek_w)} kW <span class="sub">${d(m.fl_ts)}</span></td><td>${m.kwartieren ? fmtKW(m.km_piek_w) + ' kW <span class="sub">' + d(m.km_ts) + "</span>" : "–"}</td><td>${m.km_bij_fl_piek_w != null ? fmtKW(m.km_bij_fl_piek_w) + " kW" : "–"}</td><td>${nl(m.fl_kwh, 0)}</td><td>${m.kwartieren ? nl(m.km_kwh, 0) : "–"}</td><td>${m.verschil_eur_maand == null ? "–" : Math.abs(m.verschil_eur_maand) < 0.5 ? "klopt" : euro(m.verschil_eur_maand, 2) + "/maand"}</td></tr>`).join("") +
+    `</tbody></table></div><div class="sub" style="margin-top:6px">Kwartiermeester telt maar mee sinds hij draait; kwartieren waarin hij niet mat, staan als "–". Een groot verschil bij de piek wijst op een verkeerde of trage netsensor.</div>`;
+}
+async function fluvius() { try { tekenFluvius(await (await fetch("api/fluvius")).json()); } catch {} }
+$("fl-bestand").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("fl-bezig").textContent = " Inlezen…";
+  try {
+    const r = await fetch("api/fluvius", {method: "POST", headers: {"Content-Type": "text/csv"}, body: await f.text()});
+    tekenFluvius(await r.json());
+  } catch { $("fl-res").textContent = "Inlezen mislukt."; }
+  $("fl-bezig").textContent = ""; e.target.value = "";
+});
+async function batterijGezondheid() {
+  let g; try { g = await (await fetch("api/batterij")).json(); } catch { return; }
+  if (g.leeg) { $("bg-res").textContent = g.uitleg; return; }
+  const tegel = (label, waarde, sub) => `<div><div class="label">${label}</div><div class="big" style="font-size:24px">${waarde}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  $("bg-res").innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">` +
+    tegel("Rendement", g.rendement != null ? nl(g.rendement, 1) + "<small>%</small>" : "–", g.rendement != null ? "laatste 30 dagen" : "nog minstens 7 dagen nodig") +
+    tegel("Laadcycli", g.cycli_30d != null ? nl(g.cycli_30d, 1) : "–", `laatste 30 dagen · ${nl(g.cycli_totaal)} sinds ${g.sinds.split("-").reverse().join("/")}`) +
+    tegel("Geschatte capaciteit", g.capaciteit_geschat_kwh != null ? nl(g.capaciteit_geschat_kwh, 1) + "<small>kWh</small>" : "–", g.capaciteit_geschat_kwh != null ? `ingesteld: ${nl(g.capaciteit_kwh, 1)} kWh` : "volgt na een paar volle laadbeurten") +
+    tegel("Laatste 30 dagen", nl(g.ontladen_30d, 0) + "<small>kWh</small>", `geleverd, ${nl(g.geladen_30d, 0)} kWh geladen`) + `</div>` +
+    `<div style="overflow-x:auto;margin-top:10px"><table class="tabel"><thead><tr><th>Maand</th><th>Geladen</th><th>Geleverd</th><th>Rendement</th><th>Cycli</th></tr></thead><tbody>` +
+    g.maanden.slice().reverse().map(m => `<tr><td>${m.maand.split("-").reverse().join("/")}</td><td>${nl(m.geladen_kwh, 0)} kWh</td><td>${nl(m.ontladen_kwh, 0)} kWh</td><td>${m.rendement != null ? nl(m.rendement, 1) + " %" : "–"}</td><td>${m.cycli != null ? nl(m.cycli, 1) : "–"}</td></tr>`).join("") +
+    `</tbody></table></div><div class="sub" style="margin-top:6px">Een rendement rond 85–92 % is normaal voor een thuisbatterij (inclusief omvormer). Zakt het fors, of de geschatte capaciteit, laat dan je installateur kijken.</div>`;
+}
+
+// ---------- leveranciers (instellingen) ----------
+let levLijst = [], levBewerkt = false;
+function renderLev(herlaad) {
+  if (!S) return;
+  if (herlaad && !levBewerkt) levLijst = JSON.parse(JSON.stringify(S.instellingen.leveranciers || []));
+  const inp = (i, k, stap, br) => `<input type="number" step="${stap}" data-l="${k}" data-i="${i}" value="${levLijst[i][k] ?? ""}" style="width:${br || 80}px">`;
+  $("lev-tabel").innerHTML = `<thead><tr><th>Nu</th><th>Naam</th><th>Factor</th><th>Opslag €/kWh</th><th>Vast €/jaar</th><th>Injectie factor</th><th>Injectie kost €/kWh</th><th>Bron</th><th></th></tr></thead><tbody>` +
+    levLijst.map((l, i) => `<tr><td><input type="radio" name="lev-huidig" data-i="${i}" ${l.huidig ? "checked" : ""} aria-label="Mijn contract"></td>
+      <td><input type="text" data-l="naam" data-i="${i}" value="${esc(l.naam)}" style="width:190px"></td><td>${inp(i, "factor", "0.001")}</td><td>${inp(i, "opslag", "0.0005")}</td>
+      <td>${inp(i, "vast", "1", 70)}</td><td>${inp(i, "inj_factor", "0.001")}</td><td>${inp(i, "inj_kost", "0.0005")}</td>
+      <td><input type="text" data-l="bron" data-i="${i}" value="${esc(l.bron || "")}" style="width:180px"></td>
+      <td><button type="button" class="btn-weg" data-weg="${i}" aria-label="Verwijderen">✕</button></td></tr>`).join("") + "</tbody>";
+  $("lev-tabel").querySelectorAll("[data-l]").forEach(el => el.addEventListener("change", () => {
+    levLijst[el.dataset.i][el.dataset.l] = el.type === "number" ? Number(el.value) : el.value; levBewerkt = true;
+  }));
+  $("lev-tabel").querySelectorAll('input[type=radio]').forEach(el => el.addEventListener("change", () => {
+    levLijst.forEach((l, i) => l.huidig = i === Number(el.dataset.i)); levBewerkt = true;
+  }));
+  $("lev-tabel").querySelectorAll("[data-weg]").forEach(el => el.addEventListener("click", () => {
+    levLijst.splice(Number(el.dataset.weg), 1); levBewerkt = true; renderLev(false);
+  }));
+}
+$("lev-nieuw").addEventListener("click", () => {
+  levLijst.push({id: "lev" + Date.now(), naam: "Nieuwe leverancier", factor: 1, opslag: 0.01, vast: 60, inj_factor: 1, inj_kost: 0.01, huidig: false, bron: ""});
+  levBewerkt = true; renderLev(false);
+});
+$("lev-opslaan").addEventListener("click", async () => {
+  if (await post({leveranciers: levLijst}, $("lev-opslaan"))) { levBewerkt = false; renderLev(true); }
+});
+$("pill-update").addEventListener("click", () => { toonTab("instellingen"); toonSec("app"); setTimeout(() => $("upd-kaart").scrollIntoView({behavior: "smooth"}), 50); });
+$("upd-nu").addEventListener("click", async () => {
+  $("upd-status").textContent = "Zoeken…";
+  try { const r = await (await fetch("api/update", {method: "POST"})).json(); if (r.fout) $("upd-status").textContent = r.fout; else await status(); }
+  catch { $("upd-status").textContent = "Zoeken mislukt."; }
+});
 
 // ---------- gsm's voor meldingen ----------
 function gsmNaam(d) {
