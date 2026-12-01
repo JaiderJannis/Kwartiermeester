@@ -60,6 +60,7 @@
   svg text { fill: var(--muted); font-size: 11px; }
   .chart { width: 100%; height: 210px; display: block; }
   .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--soft); padding: 4px; border-radius: 11px; margin: 10px 0; }
+  .seg.seg3 { grid-template-columns: repeat(3, 1fr); margin: 6px 0 4px; }
   .seg button { border: 0; background: transparent; padding: 9px 4px; border-radius: 8px; font: 600 14px system-ui, sans-serif;
                 color: var(--muted); cursor: pointer; }
   .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
@@ -362,6 +363,9 @@
           <div class="label">Je verbruik komt nu van</div>
           <div class="verdeel" id="verdeel"></div>
           <div id="verdeel-tekst" class="verdeel-tekst"></div>
+          <div class="label" style="margin-top:12px">Huis gebruikt</div>
+          <div class="seg seg3" data-bbseg><button data-bb="auto">Automatisch</button><button data-bb="net">Net</button><button data-bb="batterij">Batterij</button></div>
+          <div class="sub" data-bbuitleg>&nbsp;</div>
         </div>
       </div>
     </div>
@@ -442,6 +446,9 @@
           <div><div class="label">Niveau</div><div class="big" id="soc">–<small>%</small></div></div>
           <div><div class="label" id="batt-richting">Vermogen</div><div class="big" id="batt">–<small>W</small></div></div>
         </div>
+        <div class="label" style="margin-top:10px">Huis gebruikt</div>
+          <div class="seg seg3" data-bbseg><button data-bb="auto">Automatisch</button><button data-bb="net">Net</button><button data-bb="batterij">Batterij</button></div>
+          <div class="sub" data-bbuitleg>&nbsp;</div>
         <div class="status" id="bat-status">–</div>
         <h3>Wanneer laadt de batterij van het net?</h3>
         <div class="status" id="bat-plan">–</div>
@@ -1173,6 +1180,10 @@ document.querySelectorAll("[data-k]").forEach(el => {
   });
 });
 document.querySelectorAll("#modi button").forEach(b => b.addEventListener("click", () => post({lp_modus: b.dataset.m}, b)));
+document.querySelectorAll("[data-bb]").forEach(b => b.addEventListener("click", () => post({bat_bron: b.dataset.bb}, b)));
+const BB_UITLEG = {auto: "Kwartiermeester kiest: de batterij levert, behalve als hij spaart voor duurdere uren.",
+  net: "De batterij levert niet: je huis draait op het net. Dreigt je kwartierpiek, dan helpt de batterij toch.",
+  batterij: "De batterij levert altijd zolang ze kan, ook als het later duurder is."};
 
 function vulVelden(ins) {
   document.querySelectorAll("[data-k]").forEach(el => {
@@ -1323,6 +1334,9 @@ function render(s) {
 
   // Laadpaal
   document.querySelectorAll("#modi button").forEach(bt => bt.classList.toggle("on", bt.dataset.m === ins.lp_modus));
+  const bb = ins.bat_bron || "auto";
+  document.querySelectorAll("[data-bb]").forEach(bt => bt.classList.toggle("on", bt.dataset.bb === bb));
+  document.querySelectorAll("[data-bbuitleg]").forEach(el => el.textContent = BB_UITLEG[bb] || "");
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
   $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
   if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;
