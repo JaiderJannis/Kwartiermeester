@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.7.1
+- **Grafieken werken weer.** Sinds 5.6.3 bleven de prijsgrafiek, de kwartierwaarden en de andere grafieken leeg, door een fout in de code van de assen.
+
 ## 5.7.0
 - **Airco's (en andere toestellen) zonder meter tonen:** bij *Verbruikers → Alleen meten* kies je met **+ Airco zonder meter** je airco uit Home Assistant (climate) en geef je een geschat vermogen in. Verwarmt of koelt hij, dan verschijnt hij in "Energie op dit moment" als "± 500 W". Staat hij aan maar wacht hij (hvac_action idle), dan telt hij voor 15 %. Uit is 0 W. Het geschatte vermogen gaat af van "Rest van huis". Kies je later een vermogensensor, dan krijgt die voorrang. Het sturen verandert niet: de kwartierpiek en het netladen werken altijd met wat de netmeter meet.
 

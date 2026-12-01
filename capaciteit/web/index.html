@@ -1584,7 +1584,8 @@ function maatSvg(svg, H) {
 const smal = () => window.innerWidth < 640;
 function assen(svg, maxV, minV, stap, fmt) {
   const W = maatSvg(svg, 210), H = 210;
-  const g = {W, H, pl: smal() ? 42 : 52, pr: 8, pt: 10, pb: 24};  // ruimte voor labels als "10.000" (W) g.iw = W - g.pl - g.pr; g.ih = H - g.pt - g.pb;
+  // pl: ruimte voor labels als "10.000" (W)
+  const g = {W, H, pl: smal() ? 42 : 52, pr: 8, pt: 10, pb: 24}; g.iw = W - g.pl - g.pr; g.ih = H - g.pt - g.pb;
   g.y = v => g.pt + g.ih - (v - minV) / (maxV - minV) * g.ih;
   let out = "";
   for (let v = Math.ceil(minV / stap) * stap; v <= maxV + 1e-9; v += stap)
