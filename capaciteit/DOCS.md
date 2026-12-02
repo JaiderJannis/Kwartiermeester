@@ -23,7 +23,17 @@ Kwartiermeester kan je Huawei-omvormer, LUNA2000-batterij en de netmeter (DTSU66
 
 Controleer daarna in **Instellingen → Installatiecontrole** of "Huawei rechtstreeks (Modbus TCP)" groen staat.
 
-Let op: een SDongle aanvaardt maar een beperkt aantal Modbus-verbindingen tegelijk. Draai je de Huawei Solar-integratie nog, dan kunnen ze elkaar storen (time-outs of "niet bereikbaar"). Schakel die integratie dan uit zodra de lokale koppeling werkt.
+### Huawei Solar-integratie behouden (doorgeefluik)
+
+De wifi van de omvormer aanvaardt maar één verbinding tegelijk. Kwartiermeester houdt die ene verbinding en speelt de vragen van de Huawei Solar-integratie door (het doorgeefluik, standaard op poort 502). Zo blijven alle sensoren en knoppen van de integratie in Home Assistant werken.
+
+1. Vul bij de add-on-opties in: **IP-adres** van de omvormer (meestal 192.168.200.1), **poort** 6607 en **unit-id** 0. Herstart de add-on.
+2. In Home Assistant: **Instellingen → Apparaten en diensten → Huawei Solar → ⋮ → Opnieuw configureren**. Zet als host de naam die Kwartiermeester toont bij **Installatiecontrole → Doorgeefluik** (bv. `a1b2c3d4-capaciteit`), poort 502 en dezelfde unit-id (0) als voorheen.
+3. Logt de integratie in met je installateurswachtwoord, dan gaat dat via het doorgeefluik, en mag Kwartiermeester meteen ook sturen. Wil je dat Kwartiermeester ook zonder de integratie kan sturen, vul dan bij de opties ook het **Huawei-wachtwoord** in.
+
+Wordt de verbinding met de omvormer vernieuwd, dan sluit Kwartiermeester de verbinding van de integratie. Die verbindt dan vanzelf opnieuw en logt opnieuw in.
+
+Via een SDongle (poort 502) zijn meestal meerdere verbindingen mogelijk; dan heb je het doorgeefluik niet nodig. Zet de poort van het doorgeefluik dan op 0.
 
 ## Laadmodi
 

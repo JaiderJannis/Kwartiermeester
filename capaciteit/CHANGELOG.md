@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.12.0
+- **Doorgeefluik voor de Huawei Solar-integratie:** de wifi van een Huawei-omvormer aanvaardt maar één verbinding. Kwartiermeester houdt die nu zelf en geeft de vragen van de integratie in Home Assistant door. Zet in de integratie als host de add-on (zie Installatiecontrole), poort 502. Alles van de integratie blijft werken.
+- **Inloggen op de omvormer:** met het installateurswachtwoord in de opties kan Kwartiermeester ook via de wifi van de omvormer sturen. Logt de integratie al in via het doorgeefluik, dan is dat niet nodig.
+- Unit-id 0 (wifi van de omvormer) werd bij het starten op 1 gezet.
+
 ## 5.11.0
 - **Huawei rechtstreeks via Modbus TCP:** Kwartiermeester kan de omvormer, LUNA2000-batterij en netmeter nu zelf uitlezen en sturen (netladen, ontladen blokkeren, gedwongen laden/ontladen, teruglevering beperken), zonder de Huawei Solar-integratie. Vul bij de add-on-opties het IP-adres van je SDongle in. Eerste stap naar een Kwartiermeester die ook zonder Home Assistant werkt.
 - Zonder Home Assistant (geen token, wel een Huawei-adres) start Kwartiermeester nu ook. Het stuurt dan geen sensoren naar HA.
