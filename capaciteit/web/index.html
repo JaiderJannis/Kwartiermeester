@@ -938,6 +938,19 @@
       </div>
       <div class="inst-sec" data-sec="app" hidden>
       <div class="card">
+        <h2>🗂️ Tabbladen <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Zet tabbladen uit die je niet nodig hebt, bijvoorbeeld Laadpaal als je geen laadpaal hebt. Dit geldt voor iedereen die deze Kwartiermeester opent. Kwartiermeester blijft alles op de achtergrond gewoon doen, en de instellingen blijven hier bereikbaar.</div>
+        <div id="tabs-keuze">
+          <div class="switch"><label>🚗 Laadpaal</label><label class="toggle"><input type="checkbox" data-tv="laadpaal"><span></span></label></div>
+          <div class="switch"><label>🔋 Batterij</label><label class="toggle"><input type="checkbox" data-tv="batterij"><span></span></label></div>
+          <div class="switch"><label>🔌 Verbruikers</label><label class="toggle"><input type="checkbox" data-tv="verbruikers"><span></span></label></div>
+          <div class="switch"><label>❄️ Airco's <span class="hint">verschijnt alleen als je airco's hebt</span></label><label class="toggle"><input type="checkbox" data-tv="airco"><span></span></label></div>
+          <div class="switch"><label>💶 Verbruik</label><label class="toggle"><input type="checkbox" data-tv="kosten"><span></span></label></div>
+          <div class="switch"><label>📊 Analyse</label><label class="toggle"><input type="checkbox" data-tv="analyse"><span></span></label></div>
+          <div class="switch"><label>📜 Logboek</label><label class="toggle"><input type="checkbox" data-tv="logboek"><span></span></label></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
         <h2>App op je gsm <span class="saved">Opgeslagen ✓</span></h2>
       <div class="two">
         <div>
@@ -1022,6 +1035,24 @@ function groei(svg) {
 }
 
 // ---------- tabbladen ----------
+let VERBORGEN = new Set();
+function tabsToepassen(lijst) {
+  VERBORGEN = new Set(lijst || []);
+  document.querySelectorAll("#tabs button[data-tab]").forEach(b => {
+    if (b.dataset.tab !== "airco") b.hidden = VERBORGEN.has(b.dataset.tab);
+  });
+  // tegels op het overzicht die naar een verborgen tab leiden
+  document.querySelectorAll("[data-ga]").forEach(c => { c.hidden = VERBORGEN.has(c.dataset.ga); });
+  document.querySelectorAll("[data-tv]").forEach(i => { if (document.activeElement !== i) i.checked = !VERBORGEN.has(i.dataset.tv); });
+  if (VERBORGEN.has(tab)) toonTab("overzicht");
+}
+document.addEventListener("change", e => {
+  const i = e.target.closest && e.target.closest("[data-tv]");
+  if (!i) return;
+  const lijst = [...document.querySelectorAll("[data-tv]")].filter(x => !x.checked).map(x => x.dataset.tv);
+  tabsToepassen(lijst);
+  post({tabs_verbergen: lijst}, i);
+});
 function toonTab(t) {
   if (tab && tab !== "instellingen" && t === "instellingen") vorigeTab = tab;
   tab = t;
@@ -1092,7 +1123,7 @@ const AC_MODI = {off: "Uit", heat: "Verwarmen", cool: "Koelen", auto: "Auto", he
 let acBezig = 0;
 function tekenAirco(s) {
   const lijst = s.aircos || [], kaart = $("airco-kaart");
-  $("tab-airco").hidden = !lijst.length;
+  $("tab-airco").hidden = !lijst.length || VERBORGEN.has("airco");
   kaart.style.display = lijst.length ? "" : "none";
   $("airco-leeg").style.display = lijst.length ? "none" : "";
   if (!lijst.length || Date.now() < acBezig || kaart.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
@@ -1341,6 +1372,7 @@ async function status() {
 
 function render(s) {
   const ins = s.instellingen, doel = s.doel_nu_w || ins.doel_w, lp = s.laadpaal;
+  tabsToepassen(ins.tabs_verbergen);
   pill($("pill-actief"), ins.actief, ins.actief ? "Beheer actief" : "Beheer uit");
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
