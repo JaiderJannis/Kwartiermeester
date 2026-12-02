@@ -36,7 +36,7 @@ import analyse
 import bronnen
 import zoeker
 
-VERSIE = "5.12.2"
+VERSIE = "5.13.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -177,6 +177,7 @@ DEFAULT_SETTINGS = {
     "melding_nieuwe_piek": True,
     # Grootverbruikers
     "verbruikers": [],
+    "tabs_verbergen": [],  # tabbladen die je niet nodig hebt (bv. laadpaal als je er geen hebt)
     "auto_zoeken_gedaan": False,
     # Meldingen per onderwerp (naast waarschuwing / melding_nieuwe_piek / rapport_maand)
     "m_laadpaal": True,
@@ -270,6 +271,8 @@ DEFAULT_SETTINGS = {
     "mqtt_actief": True,       # Kwartiermeester als apparaat via MQTT (als er een broker is)
     "ha_modus_helper": "input_select.kwartiermeester_laadmodus",
 }
+
+TABS_VERBERGBAAR = ("laadpaal", "batterij", "verbruikers", "airco", "kosten", "analyse", "logboek")
 
 GRENZEN = {
     "prijs_alarm": (0, 1),
@@ -4133,6 +4136,10 @@ class Regelaar(analyse.AnalyseMixin):
                             schoon[dienst] = {"uit": [str(x) for x in f.get("uit") or [] if re.match(r"^\w+$", str(x))][:20],
                                               "wagens": [str(x) for x in f.get("wagens") or []][:10]}
                     s[sleutel] = schoon
+                    continue
+                if sleutel == "tabs_verbergen":
+                    lijst = waarde if isinstance(waarde, list) else []
+                    s[sleutel] = [t for t in dict.fromkeys(str(x) for x in lijst) if t in TABS_VERBERGBAAR]
                     continue
                 if sleutel == "m_stil_modus":
                     if waarde in ("stil", "geen"):

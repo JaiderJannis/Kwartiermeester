@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.13.0
+- **Tabbladen aan/uit:** bij Instellingen → App en pincode → Tabbladen zet je tabbladen uit die je niet nodig hebt, bijvoorbeeld Laadpaal als je geen laadpaal hebt. De bijhorende tegel op het overzicht verdwijnt mee. Dit geldt voor iedereen die deze Kwartiermeester opent; de instellingen blijven bereikbaar en Kwartiermeester blijft op de achtergrond alles doen.
+
 ## 5.12.2
 - **Laadpaal zonder auto:** in Snel (of Slim) toonde de laadpaalkaart "Laadt met 6.063 W (25 A)" terwijl er geen auto hing. Dat was de ingestelde laadstroom, geen echt verbruik. Nu staat er "Geen auto verbonden – laadpaal staat klaar op 25 A", met de status van de laadpaal (bv. Available).
 - Is er een sensor voor het laadvermogen gekozen maar is die niet leesbaar, dan schat Kwartiermeester niet meer uit de laadstroom (dat gaf 9.200 W in het stroomschema). De kaart toont welke sensor niet leesbaar is.
