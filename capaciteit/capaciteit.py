@@ -33,9 +33,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import analyse
+import bronnen
 import zoeker
 
-VERSIE = "5.10.4"
+VERSIE = "5.11.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -70,6 +71,10 @@ DEFAULT_CONFIG = {
     "entiteit_batterij_max_ontladen": "",
     "poort": 8095,
     "interval_s": 5,
+    # Huawei rechtstreeks via Modbus TCP (zonder Home Assistant / Huawei Solar-integratie)
+    "huawei_host": "",
+    "huawei_poort": 502,
+    "huawei_unit": 1,
 }
 
 ENTITEIT_PATRONEN = {
@@ -515,11 +520,21 @@ class Database:
 #  Home Assistant
 # ---------------------------------------------------------------------------
 class HomeAssistant:
-    def __init__(self, url, token):
-        self.url = url.rstrip("/")
-        self.token = token
+    """Toegang tot Home Assistant, plus de lokale bronnen (bronnen.py) die zich als HA-entiteiten voordoen.
+    Zonder url/token werkt alleen het lokale deel."""
+
+    def __init__(self, url, token, lokaal=None):
+        self.url = (url or "").rstrip("/")
+        self.token = token or ""
+        self.actief = bool(self.url and self.token and "PLAK" not in self.token)
+        self.lokaal = lokaal  # bv. bronnen.HuaweiLokaal
+
+    def _lokaal_voor(self, entiteit):
+        return self.lokaal if self.lokaal and self.lokaal.eigen(entiteit) else None
 
     def _req(self, methode, pad, body=None, ruw=False):
+        if not self.actief:
+            raise RuntimeError("geen Home Assistant gekoppeld")
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(
             self.url + pad, method=methode, data=data,
@@ -539,6 +554,9 @@ class HomeAssistant:
         return json.loads(inhoud) if inhoud else None
 
     def toestand(self, entiteit):
+        bron = self._lokaal_voor(entiteit)
+        if bron:
+            return bron.toestand(entiteit)
         return self._req("GET", "/api/states/" + entiteit)
 
     def vermogen_w(self, entiteit):
@@ -552,15 +570,29 @@ class HomeAssistant:
         return float(self.toestand(entiteit)["state"])
 
     def alle_toestanden(self):
-        return self._req("GET", "/api/states") or []
+        lokaal = self.lokaal.alle_toestanden() if self.lokaal else []
+        if not self.actief:
+            return lokaal
+        return lokaal + (self._req("GET", "/api/states") or [])
 
     def meld_diensten(self):
+        if not self.actief:
+            return []
         for d in self._req("GET", "/api/services") or []:
             if d.get("domain") == "notify":
                 return sorted("notify." + n for n in d.get("services", {}))
         return []
 
     def template(self, tekst):
+        if self.lokaal:
+            # Alleen de eenvoudige vormen die Kwartiermeester zelf gebruikt: device_id('x') van een lokale
+            # entiteit, of de selects van dat apparaat (die er niet zijn). Andere sjablonen gaan naar HA.
+            m = re.fullmatch(r"\{\{ device_id\('([^']+)'\) \}\}", tekst.strip())
+            if m and self.lokaal.eigen(m.group(1)):
+                return self.lokaal.APPARAAT
+            m = re.match(r"\{\{ device_entities\(device_id\('([^']+)'\)\)", tekst.strip())
+            if m and self.lokaal.eigen(m.group(1)):
+                return ""
         return self._req("POST", "/api/template", {"template": tekst}, ruw=True).strip()
 
     droog = False              # testmodus: niets sturen
@@ -576,6 +608,8 @@ class HomeAssistant:
                 waarde = data.get("value", data.get("option", data.get("power", "")))
                 self.bij_droog(f"{domein}.{dienst} {doel} {waarde}".strip())
             return None
+        if self.lokaal and self.lokaal.eigen_dienst(domein, data):
+            return self.lokaal.dienst(domein, dienst, data)
         return self._req("POST", f"/api/services/{domein}/{dienst}", data)
 
 
@@ -859,6 +893,13 @@ class Regelaar(analyse.AnalyseMixin):
             if self.ent[k] and not self.ent[k].startswith("number."):
                 log.warning("%s moet een number-entiteit zijn, niet %s – ik zoek zelf", k, self.ent[k])
                 self.ent[k] = ""
+        lokaal = getattr(ha, "lokaal", None)
+        if lokaal:  # lokale Huawei-koppeling: lege velden meteen daarop zetten
+            for k, ent in lokaal.STANDAARD.items():
+                if not self.ent.get(k):
+                    self.ent[k] = ent
+            if not self.settings.get("entiteit_pv"):
+                self.settings["entiteit_pv"] = lokaal.STANDAARD_PV
         self.ent_auto = {k: not self.ent[k] for k in ENTITEIT_PATRONEN}
         self.laatst_gedetecteerd = 0.0
         self.schrijven_ok = None
@@ -3833,7 +3874,7 @@ class Regelaar(analyse.AnalyseMixin):
         if self.mqtt_verbonden():
             self._mqtt_publiceren(nu)
             return
-        if not s.get("ha_sensoren") or nu - self.ha_laatst_gepubliceerd < 30:
+        if not s.get("ha_sensoren") or nu - self.ha_laatst_gepubliceerd < 30 or not getattr(self.ha, "actief", True):
             return
         self.ha_laatst_gepubliceerd = nu
         ber = self.berekenen(nu)
@@ -4291,8 +4332,11 @@ class Regelaar(analyse.AnalyseMixin):
         e, s = self.ent, self.settings
         lp_ok = self.lp_gekoppeld()
         return [
-            {"naam": "Verbinding met Home Assistant", "ok": self.ha_bereikbaar,
-             "info": "verbonden" if self.ha_bereikbaar else (self.fout or "nog geen verbinding")},
+            *([{"naam": "Verbinding met Home Assistant", "ok": self.ha_bereikbaar,
+                "info": "verbonden" if self.ha_bereikbaar else (self.fout or "nog geen verbinding")}]
+              if getattr(self.ha, "actief", True) else []),
+            *([{"naam": "Huawei rechtstreeks (Modbus TCP)", "ok": self.ha.lokaal.fout is None and bool(self.ha.lokaal.waarden),
+                "info": self.ha.lokaal.fout or f"verbonden met {self.ha.lokaal.host}"}] if getattr(self.ha, "lokaal", None) else []),
             {"naam": "Netmeter", "ok": self.net_w is not None and self.net_bron != "reserve",
              "info": self.net_sensoren() or "niet gevonden – kies de sensoren bij Instellingen → Meters"},
             {"naam": "Batterij", "ok": bool(e["entiteit_batterij"]) and self.batt_w is not None,
@@ -5062,8 +5106,13 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     os.makedirs(DATA_DIR, exist_ok=True)
     cfg = config_laden()
-    if not cfg["ha_token"] or "PLAK" in cfg["ha_token"]:
-        log.error("Vul ha_url en ha_token in %s in.", CONFIG_PATH)
+    lokaal = None
+    if cfg.get("huawei_host"):
+        lokaal = bronnen.HuaweiLokaal(cfg["huawei_host"], cfg.get("huawei_poort") or 502, cfg.get("huawei_unit") or 1)
+        log.info("Huawei rechtstreeks via Modbus TCP: %s:%s (unit %s)", cfg["huawei_host"],
+                 cfg.get("huawei_poort") or 502, cfg.get("huawei_unit") or 1)
+    if (not cfg["ha_token"] or "PLAK" in cfg["ha_token"]) and not lokaal:
+        log.error("Vul ha_url en ha_token in %s in, of huawei_host voor gebruik zonder Home Assistant.", CONFIG_PATH)
         sys.exit(1)
 
     prijzen = Prijzen()
@@ -5072,7 +5121,7 @@ def main():
         JsonBestand(os.path.join(DATA_DIR, "instellingen.json"), DEFAULT_SETTINGS),
         JsonBestand(os.path.join(DATA_DIR, "state.json"), {}),
         Database(os.path.join(DATA_DIR, "capaciteit.db")),
-        HomeAssistant(cfg["ha_url"], cfg["ha_token"]),
+        HomeAssistant(cfg["ha_url"], cfg["ha_token"], lokaal),
         prijzen,
     )
 

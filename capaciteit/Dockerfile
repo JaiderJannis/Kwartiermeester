@@ -4,7 +4,7 @@ FROM $BUILD_FROM
 RUN apk add --no-cache python3 tzdata
 
 WORKDIR /app
-COPY capaciteit.py zoeker.py analyse.py /app/
+COPY capaciteit.py zoeker.py analyse.py bronnen.py /app/
 COPY web /app/web
 
 CMD ["python3", "-u", "/app/capaciteit.py"]

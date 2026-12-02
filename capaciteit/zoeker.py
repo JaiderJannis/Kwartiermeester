@@ -128,7 +128,7 @@ def zoeken(entiteiten):
     for d, lijst in per_apparaat.items():
         if d in paal_ids:
             continue
-        info = " ".join([lijst[0]["dn"], lijst[0]["m"], lijst[0]["md"], lijst[0]["i"]]).lower()
+        info = " ".join([lijst[0]["dn"], lijst[0]["m"], lijst[0]["md"], lijst[0]["i"], str(d)]).lower()
         if re.search(r"huawei|luna|sun2000|iphone|ipad|pixel|galaxy|samsung sm|watch|phone|tablet", info):
             continue
         soc = _beste([e for e in lijst if e["e"].startswith("sensor.") and e["u"] == "%"],

@@ -1,4 +1,13 @@
 configuration:
+  huawei_host:
+    name: "Huawei direct: IP address (optional)"
+    description: "IP address of your Huawei SDongle or inverter. When set, Kwartiermeester reads and controls the inverter and battery itself over Modbus TCP, without the Huawei Solar integration."
+  huawei_poort:
+    name: "Huawei: Modbus port"
+    description: "Usually 502 (SDongle). Directly on the inverter's Wi-Fi: 6607."
+  huawei_unit:
+    name: "Huawei: Modbus unit id"
+    description: "Usually 1. Directly on the inverter's Wi-Fi: 0."
   entiteit_net:
     name: Grid meter (optional)
     description: Leave empty to auto-detect, e.g. sensor.power_meter_active_power
