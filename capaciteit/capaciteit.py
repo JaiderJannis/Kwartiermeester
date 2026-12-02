@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import zoeker
 
-VERSIE = "5.10.3"
+VERSIE = "5.10.4"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"

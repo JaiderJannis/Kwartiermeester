@@ -1163,7 +1163,7 @@ function tekenStroom(s) {
   const somToestellen = toestellen.reduce((t, x) => t + (x.gemeten_w ?? (x.geschat ? 0 : x.w)), 0);
   const verbruikers = [
     {ic: "🚗", naam: "Auto", w: sv.auto, kleur: "var(--sun)", leeg: "laadt niet"},
-    ...toestellen.map(t => ({ic: t.ic || (t.airco ? "❄️" : ICOON(t.naam)), naam: t.naam, alle: t.alle, w: t.w, geschat: t.geschat, kleur: "var(--taak)", leeg: "uit"})),
+    ...toestellen.map(t => ({ic: t.ic || (t.airco ? "❄️" : ICOON(t.naam)), naam: t.naam, alle: t.alle, w: t.w, geschat: t.geschat, kleur: "var(--taak)", leeg: null})),  // leeg = null: toon het echte (kleine) vermogen, niet "uit"
     {ic: "💡", naam: toestellen.length ? "Rest van huis" : "Huis", w: Math.max(sv.huis - somToestellen, 0), kleur: "var(--accent)", leeg: "–"},
   ];
   const bronnen = [
@@ -1178,7 +1178,10 @@ function tekenStroom(s) {
   const yVan = (i, n) => H / 2 + (i - (n - 1) / 2) * rij;
   const hub = {x: 210, y: H / 2}, XL = 112, XR = 308, R = 21;
   bronnen.forEach((k, i) => { k.x = XL; k.y = yVan(i, bronnen.length); });
-  verbruikers.forEach((k, i) => { k.x = XR; k.y = yVan(i, verbruikers.length); k.uit = k.w > 30; k.in = false; k.tekst = k.uit ? (k.geschat ? "± " : "") + kw(k.w) : k.leeg; });
+  verbruikers.forEach((k, i) => { k.x = XR; k.y = yVan(i, verbruikers.length); k.uit = k.w > 30; k.in = false;
+    // Boven 30 W: bewegende lijn + vermogen. Daaronder geen lijn, maar wel het echte vermogen (bv. "0 W" of "4 W"),
+    // want een toestel dat aan staat maar niets verbruikt is niet "uit".
+    k.tekst = k.uit ? (k.geschat ? "± " : "") + kw(k.w) : (k.leeg ?? (k.geschat ? "uit" : fmtW(Math.max(Math.round(k.w || 0), 0)) + " W")); });
   const lijn = (k, kant) => {
     const actief = k.in || k.uit, dikte = actief ? Math.min(2 + Math.abs(k.w) / 900, 8) : 1.5;
     const x1 = k.x + (kant === "l" ? R : -R);
