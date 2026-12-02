@@ -8,6 +8,15 @@ configuration:
   huawei_unit:
     name: "Huawei: Modbus unit-id"
     description: "Meestal 1. Rechtstreeks op de wifi van de omvormer: 0."
+  huawei_gebruiker:
+    name: "Huawei: gebruiker"
+    description: "Meestal installer. Alleen nodig samen met het wachtwoord."
+  huawei_wachtwoord:
+    name: "Huawei: wachtwoord (optioneel)"
+    description: "Installateurswachtwoord van de omvormer. Nodig om te sturen via de wifi van de omvormer, tenzij de Huawei Solar-integratie via het doorgeefluik al inlogt."
+  huawei_proxy_poort:
+    name: "Huawei: poort doorgeefluik"
+    description: "Hier verbindt de Huawei Solar-integratie met Kwartiermeester in plaats van met de omvormer (de wifi van de omvormer aanvaardt maar 1 verbinding). 0 = uit."
   entiteit_net:
     name: Netmeter (optioneel)
     description: Laat leeg om automatisch te zoeken. Anders bv. sensor.power_meter_active_power

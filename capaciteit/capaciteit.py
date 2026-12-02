@@ -36,7 +36,7 @@ import analyse
 import bronnen
 import zoeker
 
-VERSIE = "5.11.0"
+VERSIE = "5.12.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -75,6 +75,9 @@ DEFAULT_CONFIG = {
     "huawei_host": "",
     "huawei_poort": 502,
     "huawei_unit": 1,
+    "huawei_gebruiker": "installer",
+    "huawei_wachtwoord": "",   # alleen nodig om te schrijven via de wifi van de omvormer
+    "huawei_proxy_poort": 502,  # doorgeefluik voor de Huawei Solar-integratie; 0 = uit
 }
 
 ENTITEIT_PATRONEN = {
@@ -4336,7 +4339,16 @@ class Regelaar(analyse.AnalyseMixin):
                 "info": "verbonden" if self.ha_bereikbaar else (self.fout or "nog geen verbinding")}]
               if getattr(self.ha, "actief", True) else []),
             *([{"naam": "Huawei rechtstreeks (Modbus TCP)", "ok": self.ha.lokaal.fout is None and bool(self.ha.lokaal.waarden),
-                "info": self.ha.lokaal.fout or f"verbonden met {self.ha.lokaal.host}"}] if getattr(self.ha, "lokaal", None) else []),
+                "info": (self.ha.lokaal.fout or f"verbonden met {self.ha.lokaal.host}"
+                         + (" · ingelogd" if self.ha.lokaal.ingelogd else " · inloggen mislukt" if self.ha.lokaal.ingelogd is False else ""))}]
+              if getattr(self.ha, "lokaal", None) else []),
+            *([{"naam": "Doorgeefluik voor Huawei Solar (Home Assistant)",
+                "ok": self.ha.lokaal.proxy.fout is None,
+                "info": self.ha.lokaal.proxy.fout or (
+                    f"zet in de Huawei Solar-integratie host {self.ha.lokaal.proxy_host or 'het adres van Kwartiermeester'}, "
+                    f"poort {self.ha.lokaal.proxy.poort}"
+                    + (f" · {len(self.ha.lokaal.proxy.klanten)} verbonden" if self.ha.lokaal.proxy.klanten else " · nog niemand verbonden"))}]
+              if getattr(getattr(self.ha, "lokaal", None), "proxy", None) else []),
             {"naam": "Netmeter", "ok": self.net_w is not None and self.net_bron != "reserve",
              "info": self.net_sensoren() or "niet gevonden – kies de sensoren bij Instellingen → Meters"},
             {"naam": "Batterij", "ok": bool(e["entiteit_batterij"]) and self.batt_w is not None,
@@ -5061,6 +5073,16 @@ def lan_ip_zoeken(cfg):
     return None
 
 
+def addon_hostnaam(cfg):
+    """Naam waarmee Home Assistant deze add-on bereikt (bv. 'a1b2c3d4-capaciteit')."""
+    if not ADDON:
+        return lan_ip_zoeken(cfg)
+    try:
+        return supervisor_get(cfg, "/addons/self/info").get("hostname")
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def addon_slug_zoeken(cfg):
     if not ADDON:
         return "local_capaciteit"
@@ -5108,9 +5130,14 @@ def main():
     cfg = config_laden()
     lokaal = None
     if cfg.get("huawei_host"):
-        lokaal = bronnen.HuaweiLokaal(cfg["huawei_host"], cfg.get("huawei_poort") or 502, cfg.get("huawei_unit") or 1)
+        unit = cfg.get("huawei_unit")
+        lokaal = bronnen.HuaweiLokaal(cfg["huawei_host"], cfg.get("huawei_poort") or 502, 1 if unit is None else unit,
+                                      gebruiker=cfg.get("huawei_gebruiker"), wachtwoord=cfg.get("huawei_wachtwoord"))
+        if int(cfg.get("huawei_proxy_poort") or 0):
+            lokaal.proxy = bronnen.ModbusProxy(lokaal.client, int(cfg["huawei_proxy_poort"]))
+            lokaal.proxy_host = addon_hostnaam(cfg)
         log.info("Huawei rechtstreeks via Modbus TCP: %s:%s (unit %s)", cfg["huawei_host"],
-                 cfg.get("huawei_poort") or 502, cfg.get("huawei_unit") or 1)
+                 cfg.get("huawei_poort") or 502, lokaal.client.unit)
     if (not cfg["ha_token"] or "PLAK" in cfg["ha_token"]) and not lokaal:
         log.error("Vul ha_url en ha_token in %s in, of huawei_host voor gebruik zonder Home Assistant.", CONFIG_PATH)
         sys.exit(1)

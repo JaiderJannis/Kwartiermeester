@@ -8,8 +8,12 @@ of rechtstreeks van het toestel komt.
 
 Enkel Python-standaardbibliotheek.
 """
+import hashlib
+import hmac
 import logging
+import secrets
 import socket
+import socketserver
 import struct
 import threading
 import time
@@ -29,7 +33,9 @@ class ModbusTCP:
         self.timeout, self.wacht_na_verbinden = timeout, wacht_na_verbinden
         self.sock = None
         self.tid = 0
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.generatie = 0          # +1 bij elke nieuwe verbinding (de proxy sluit dan zijn klanten)
+        self.na_verbinden = None    # callback(wissel) meteen na verbinden, bv. inloggen
 
     def sluiten(self):
         if self.sock:
@@ -43,8 +49,14 @@ class ModbusTCP:
         if self.sock is None:
             self.sock = socket.create_connection((self.host, self.poort), timeout=self.timeout)
             self.sock.settimeout(self.timeout)
+            self.generatie += 1
             if self.wacht_na_verbinden:
                 time.sleep(self.wacht_na_verbinden)  # Huawei: SDongle/omvormer antwoordt niet meteen na verbinden
+            if self.na_verbinden:
+                try:
+                    self.na_verbinden(self._wissel)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Huawei: na verbinden mislukt: %s", e)
 
     def _lees_exact(self, n):
         data = b""
@@ -55,18 +67,28 @@ class ModbusTCP:
             data += stuk
         return data
 
-    def _vraag(self, pdu):
+    def _wissel(self, pdu, unit=None):
+        """Eén vraag/antwoord op de open verbinding (zonder lock of herverbinden)."""
+        self.tid = (self.tid + 1) & 0xFFFF
+        self.sock.sendall(struct.pack(">HHHB", self.tid, 0, len(pdu) + 1, self.unit if unit is None else unit) + pdu)
+        while True:
+            tid, _proto, lengte, _unit = struct.unpack(">HHHB", self._lees_exact(7))
+            antwoord = self._lees_exact(lengte - 1)
+            if tid == self.tid:
+                return antwoord  # oude antwoorden (na een time-out) overslaan
+
+    def ruw(self, pdu, unit=None):
+        """PDU doorgeven en het antwoord teruggeven zoals het is, ook een foutantwoord (voor de proxy)."""
+        return self._vraag(pdu, unit, ruw=True)
+
+    def _vraag(self, pdu, unit=None, ruw=False):
         with self.lock:
             for poging in range(2):
                 try:
                     self._verbinden()
-                    self.tid = (self.tid + 1) & 0xFFFF
-                    self.sock.sendall(struct.pack(">HHHB", self.tid, 0, len(pdu) + 1, self.unit) + pdu)
-                    while True:
-                        tid, _proto, lengte, _unit = struct.unpack(">HHHB", self._lees_exact(7))
-                        antwoord = self._lees_exact(lengte - 1)
-                        if tid == self.tid:
-                            break  # oude antwoorden (na een time-out) overslaan
+                    antwoord = self._wissel(pdu, unit)
+                    if ruw:
+                        return antwoord
                     if antwoord[0] & 0x80:
                         code = antwoord[1] if len(antwoord) > 1 else 0
                         raise ModbusFout(f"Modbus-fout {code:#04x} op functie {pdu[0]}"
@@ -168,15 +190,57 @@ class HuaweiLokaal:
         "number.huawei_lokaal_batteries_grid_charge_maximum_power": (REG_NETLADEN_W, REG_NETLADEN_MAX),
     }
 
-    def __init__(self, host, poort=502, unit=1, client=None):
+    def __init__(self, host, poort=502, unit=1, client=None, gebruiker="installer", wachtwoord=""):
         self.client = client or ModbusTCP(host, poort, unit)
         self.host = host
+        self.gebruiker, self.wachtwoord = gebruiker or "installer", wachtwoord or ""
+        self.ingelogd = None    # None = niet geprobeerd (geen wachtwoord), True/False
+        if self.wachtwoord:
+            self.client.na_verbinden = self._inloggen
+            threading.Thread(target=self._hartslag, daemon=True).start()
         self.waarden = {}       # entiteit -> waarde (None = niet leesbaar)
         self.maxima = {}        # entiteit -> max
         self.gelezen = 0.0
         self.instellingen_gelezen = 0.0
         self.fout = None
         self.lock = threading.Lock()
+
+    # ---------------------------------------------------------------- inloggen
+    @staticmethod
+    def _digest(wachtwoord, zaad):
+        return hmac.digest(hashlib.sha256(wachtwoord.encode()).digest(), zaad, hashlib.sha256)
+
+    def _inloggen(self, wissel):
+        """Huawei-login (functie 0x41), nodig om te schrijven via de wifi van de omvormer. Zoals huawei-solar-lib."""
+        a = wissel(bytes([0x41, 0x24, 1, 0]))
+        if a[0] & 0x80 or len(a) < 19:
+            raise ModbusFout("inloggen: geen uitdaging ontvangen")
+        uitdaging = a[3:19]
+        eigen = secrets.token_bytes(16)
+        naam = self.gebruiker.encode()
+        mac = self._digest(self.wachtwoord, uitdaging)
+        inhoud = eigen + bytes([len(naam)]) + naam + bytes([len(mac)]) + mac
+        a = wissel(bytes([0x41, 0x25, len(inhoud)]) + inhoud)
+        if a[0] & 0x80 or len(a) < 5 or a[3]:
+            self.ingelogd = False
+            log.warning("Huawei: inloggen als %s mislukt (wachtwoord?)", self.gebruiker)
+            return
+        if a[5:5 + a[4]] != self._digest(self.wachtwoord, eigen):
+            self.ingelogd = False
+            log.warning("Huawei: antwoord bij inloggen klopt niet – ik vertrouw deze verbinding niet")
+            return
+        self.ingelogd = True
+        log.info("Huawei: ingelogd als %s", self.gebruiker)
+
+    def _hartslag(self):
+        """Houdt de login-sessie open (zoals de Huawei Solar-integratie: register 49999 elke 15 s)."""
+        while True:
+            time.sleep(15)
+            if self.ingelogd:
+                try:
+                    self.client.schrijf(49999, [1])
+                except Exception as e:  # noqa: BLE001
+                    log.info("Huawei: hartslag mislukt: %s", e)
 
     # ---------------------------------------------------------------- lezen
     def eigen(self, entiteit):
@@ -288,3 +352,71 @@ class HuaweiLokaal:
             self.instellingen_gelezen = 0  # meteen opnieuw inlezen
             return []
         raise RuntimeError(f"huawei_solar.{dienst} wordt lokaal (nog) niet ondersteund")
+
+
+class ModbusProxy:
+    """Doorgeefluik: andere Modbus-klanten (bv. de Huawei Solar-integratie in Home Assistant) verbinden met
+    Kwartiermeester, en Kwartiermeester geeft hun vragen door over zijn ene verbinding met de omvormer.
+    Nodig omdat de wifi van een Huawei-omvormer maar één verbinding tegelijk aanvaardt."""
+
+    def __init__(self, client, poort=502, adres="0.0.0.0"):
+        self.client = client
+        self.poort = int(poort)
+        self.klanten = set()
+        self.fout = None
+        self.vragen = 0
+        proxy = self
+
+        class Behandelaar(socketserver.BaseRequestHandler):
+            def handle(self):
+                sock = self.request
+                sock.settimeout(300)
+                gen = None
+                proxy.klanten.add(self.client_address[0])
+                try:
+                    while True:
+                        kop = b""
+                        while len(kop) < 7:
+                            stuk = sock.recv(7 - len(kop))
+                            if not stuk:
+                                return
+                            kop += stuk
+                        tid, proto, lengte, unit = struct.unpack(">HHHB", kop)
+                        pdu = b""
+                        while len(pdu) < lengte - 1:
+                            stuk = sock.recv(lengte - 1 - len(pdu))
+                            if not stuk:
+                                return
+                            pdu += stuk
+                        try:
+                            antwoord = proxy.client.ruw(pdu, unit)
+                        except ModbusFout:
+                            antwoord = bytes([pdu[0] | 0x80, 0x0B])  # gateway: doel antwoordt niet
+                        # Nieuwe verbinding met de omvormer sinds deze klant begon? Dan is zijn login weg:
+                        # verbinding sluiten zodat hij opnieuw verbindt en inlogt.
+                        if gen is None:
+                            gen = proxy.client.generatie
+                        elif proxy.client.generatie != gen:
+                            log.info("Proxy: verbinding met de omvormer vernieuwd – %s moet opnieuw verbinden",
+                                     self.client_address[0])
+                            return
+                        proxy.vragen += 1
+                        sock.sendall(struct.pack(">HHHB", tid, proto, len(antwoord) + 1, unit) + antwoord)
+                except (OSError, struct.error):
+                    return
+                finally:
+                    proxy.klanten.discard(self.client_address[0])
+
+        class Server(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        try:
+            self.server = Server((adres, self.poort), Behandelaar)
+        except OSError as e:
+            self.server = None
+            self.fout = f"poort {self.poort} niet beschikbaar: {e}"
+            log.warning("Huawei-proxy: %s", self.fout)
+            return
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        log.info("Huawei-proxy luistert op poort %d", self.poort)

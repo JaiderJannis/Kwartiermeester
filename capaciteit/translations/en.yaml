@@ -8,6 +8,15 @@ configuration:
   huawei_unit:
     name: "Huawei: Modbus unit id"
     description: "Usually 1. Directly on the inverter's Wi-Fi: 0."
+  huawei_gebruiker:
+    name: "Huawei: user"
+    description: "Usually installer. Only needed with the password."
+  huawei_wachtwoord:
+    name: "Huawei: password (optional)"
+    description: "Installer password of the inverter. Needed to write over the inverter's Wi-Fi, unless the Huawei Solar integration already logs in through the proxy."
+  huawei_proxy_poort:
+    name: "Huawei: proxy port"
+    description: "The Huawei Solar integration connects here instead of to the inverter (the inverter Wi-Fi accepts only 1 connection). 0 = off."
   entiteit_net:
     name: Grid meter (optional)
     description: Leave empty to auto-detect, e.g. sensor.power_meter_active_power
