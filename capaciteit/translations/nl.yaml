@@ -1,4 +1,13 @@
 configuration:
+  huawei_host:
+    name: "Huawei rechtstreeks: IP-adres (optioneel)"
+    description: "IP-adres van je Huawei SDongle of omvormer. Ingevuld = Kwartiermeester leest en stuurt de omvormer en batterij zelf via Modbus TCP, zonder de Huawei Solar-integratie. Zet Modbus TCP aan in FusionSolar (SDongle → Modbus TCP: Enable (Unrestricted))."
+  huawei_poort:
+    name: "Huawei: Modbus-poort"
+    description: "Meestal 502 (SDongle). Rechtstreeks op de wifi van de omvormer: 6607."
+  huawei_unit:
+    name: "Huawei: Modbus unit-id"
+    description: "Meestal 1. Rechtstreeks op de wifi van de omvormer: 0."
   entiteit_net:
     name: Netmeter (optioneel)
     description: Laat leeg om automatisch te zoeken. Anders bv. sensor.power_meter_active_power

@@ -13,6 +13,18 @@ Bij de eerste start zoekt Kwartiermeester zelf je laadpaal, wagens, prijssensor 
 
 Gebruik je evcc nog? Zet evcc dan uit, anders sturen twee systemen dezelfde laadpaal en batterij.
 
+## Huawei rechtstreeks (zonder Huawei Solar-integratie)
+
+Kwartiermeester kan je Huawei-omvormer, LUNA2000-batterij en de netmeter (DTSU666) zelf uitlezen en sturen via Modbus TCP. Je hebt dan de Huawei Solar-integratie niet meer nodig. Dit is de eerste stap om Kwartiermeester ook zonder Home Assistant te laten draaien.
+
+1. Zet Modbus TCP aan op je SDongle (staat het al aan voor de Huawei Solar-integratie, dan is dit al in orde). In de FusionSolar-app, als installateur: inbedrijfstelling van de SDongle → communicatie-instellingen → Modbus TCP → **Inschakelen (onbeperkt)**.
+2. Vul bij de add-on-opties **Huawei rechtstreeks: IP-adres** in (het IP van je SDongle). Poort 502 en unit-id 1 kloppen voor een SDongle; rechtstreeks via de wifi van de omvormer is het poort 6607 en unit-id 0.
+3. Laat de velden Netmeter, Batterij, … leeg: Kwartiermeester vult ze zelf in met de lokale meters (`sensor.huawei_lokaal_…`).
+
+Controleer daarna in **Instellingen → Installatiecontrole** of "Huawei rechtstreeks (Modbus TCP)" groen staat.
+
+Let op: een SDongle aanvaardt maar een beperkt aantal Modbus-verbindingen tegelijk. Draai je de Huawei Solar-integratie nog, dan kunnen ze elkaar storen (time-outs of "niet bereikbaar"). Schakel die integratie dan uit zodra de lokale koppeling werkt.
+
 ## Laadmodi
 
 - **Uit**: niet laden (behalve tot je minimumpercentage).

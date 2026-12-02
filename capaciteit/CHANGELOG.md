@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.11.0
+- **Huawei rechtstreeks via Modbus TCP:** Kwartiermeester kan de omvormer, LUNA2000-batterij en netmeter nu zelf uitlezen en sturen (netladen, ontladen blokkeren, gedwongen laden/ontladen, teruglevering beperken), zonder de Huawei Solar-integratie. Vul bij de add-on-opties het IP-adres van je SDongle in. Eerste stap naar een Kwartiermeester die ook zonder Home Assistant werkt.
+- Zonder Home Assistant (geen token, wel een Huawei-adres) start Kwartiermeester nu ook. Het stuurt dan geen sensoren naar HA.
+- De lokale Huawei-batterij wordt bij automatisch zoeken niet meer als auto herkend.
+
 ## 5.10.4
 - **Energie op dit moment:** toestellen met een meter tonen onder 30 W hun echte vermogen (bv. "0 W" of "4 W") in plaats van "uit". Een stopcontact dat aan staat maar niets verbruikt, stond vroeger als "uit". De bewegende lijn verschijnt nog altijd pas vanaf 30 W.
 
