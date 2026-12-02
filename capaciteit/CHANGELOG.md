@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.12.1
+- **Auto in "Energie op dit moment":** als de laadpaal meldt dat er geen auto verbonden is, telt het laadvermogen als 0 W. Meldt de laadpaal meer dan het huis in totaal verbruikt (zon + net − batterij), dan klopt de sensor niet: het vermogen wordt dan begrensd en er komt één keer per uur een melding in het logboek met de sensor die fout is.
+
 ## 5.12.0
 - **Doorgeefluik voor de Huawei Solar-integratie:** de wifi van een Huawei-omvormer aanvaardt maar één verbinding. Kwartiermeester houdt die nu zelf en geeft de vragen van de integratie in Home Assistant door. Zet in de integratie als host de add-on (zie Installatiecontrole), poort 502. Alles van de integratie blijft werken.
 - **Inloggen op de omvormer:** met het installateurswachtwoord in de opties kan Kwartiermeester ook via de wifi van de omvormer sturen. Logt de integratie al in via het doorgeefluik, dan is dat niet nodig.

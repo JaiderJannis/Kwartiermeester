@@ -36,7 +36,7 @@ import analyse
 import bronnen
 import zoeker
 
-VERSIE = "5.12.0"
+VERSIE = "5.12.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -1840,11 +1840,28 @@ class Regelaar(analyse.AnalyseMixin):
             self.ha.dienst("number", "set_value", {"entity_id": ent, "value": fasen})
 
     def _lp_vermogen_schatting(self):
+        if self.lp_verbonden is False:
+            return 0.0  # geen auto aan de laadpaal: hij kan niets verbruiken
         if self.lp_w is not None:
-            return self.lp_w
-        if self.lp_aan and self.lp_ingesteld_a:
-            return self.lp_ingesteld_a * self.lp_w_per_a()
-        return 0.0
+            w = self.lp_w
+        elif self.lp_aan and self.lp_ingesteld_a:
+            w = self.lp_ingesteld_a * self.lp_w_per_a()
+        else:
+            return 0.0
+        # De auto kan nooit meer trekken dan wat er in huis binnenkomt (zon + net − batterij). Geeft de sensor
+        # (of de schatting) meer, dan klopt die niet: begrenzen en één keer per uur melden.
+        if self.net_w is not None and self.pv_w is not None:
+            totaal = max(self.pv_w + self.net_w - (self.batt_w or 0.0), 0.0)
+            if w > totaal + 500:
+                nu = time.time()
+                if nu - getattr(self, "_lp_onmogelijk_t", 0) > 3600:
+                    self._lp_onmogelijk_t = nu
+                    bron = self.settings.get("lp_entiteit_vermogen") or "geschat uit laadstroom × spanning"
+                    self.gebeurtenis(f"Laadpaal meldt {w_tekst(w)}, maar het huis verbruikt in totaal maar {w_tekst(totaal)}. "
+                                     f"Het laadvermogen ({bron}) klopt niet – kies bij Laadpaal → Koppeling de sensor "
+                                     "met het echte laadvermogen.")
+                w = totaal
+        return w
 
     # ------------------------------------------------------- kwartier
     def _integreren(self, nu):
