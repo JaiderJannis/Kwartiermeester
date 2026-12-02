@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.10.4
+- **Energie op dit moment:** toestellen met een meter tonen onder 30 W hun echte vermogen (bv. "0 W" of "4 W") in plaats van "uit". Een stopcontact dat aan staat maar niets verbruikt, stond vroeger als "uit". De bewegende lijn verschijnt nog altijd pas vanaf 30 W.
+
 ## 5.10.3
 - Bij het opstarten stuurt Kwartiermeester alleen nog een stop naar de batterij als er vóór de herstart echt een laad- of verkoopopdracht liep. Een stop zonder lopende opdracht kan sommige Huawei-batterijen in *Standby* zetten. Een opdracht die toch bleef hangen, vervalt sowieso na 30 minuten.
 
