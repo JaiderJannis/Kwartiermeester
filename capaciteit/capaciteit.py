@@ -36,7 +36,7 @@ import analyse
 import bronnen
 import zoeker
 
-VERSIE = "5.12.1"
+VERSIE = "5.12.2"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -318,7 +318,9 @@ VB_STANDAARD = {"naam": "Verbruiker", "schakelaar": "", "vermogen_w": 2000, "ver
                 "min_uit_min": 5, "actief": True}
 
 NIET_VERBONDEN = {"off", "disconnected", "available", "unavailable", "unknown", "idle",
-                  "niet verbonden", "beschikbaar", "uit", "not_connected", "a", "ready"}
+                  "niet verbonden", "beschikbaar", "uit", "not_connected", "a", "ready",
+                  # Alfen (status_code_socket_1) zonder auto aan de kabel
+                  "booting", "check mains", "suspended ev disconnected", "in operative"}
 
 log = logging.getLogger("capaciteit")
 
@@ -1281,11 +1283,13 @@ class Regelaar(analyse.AnalyseMixin):
         except Exception:  # noqa: BLE001
             self.soc = None
         # Laadpaal
+        self.lp_w_fout = None
         if s.get("lp_entiteit_vermogen"):
             try:
                 self.lp_w = max(self.ha.vermogen_w(s["lp_entiteit_vermogen"]), 0.0)
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 self.lp_w = None
+                self.lp_w_fout = f"{s['lp_entiteit_vermogen']} niet leesbaar: {e}"
         else:
             self.lp_w = None
         self.pv_w = max(self._getal_of_none(s.get("entiteit_pv")) or 0.0, 0.0) if s.get("entiteit_pv") else None
@@ -1331,12 +1335,17 @@ class Regelaar(analyse.AnalyseMixin):
             except Exception:  # noqa: BLE001
                 t["aan"] = None
             t["w"] = self._getal_of_none(v.get("vermogen_sensor"))
+        self.lp_verbonden_fout = None
+        self.lp_status_tekst = None
         if s.get("lp_entiteit_verbonden"):
             try:
-                st = str(self.ha.toestand(s["lp_entiteit_verbonden"])["state"]).strip().lower()
+                ruw = str(self.ha.toestand(s["lp_entiteit_verbonden"])["state"]).strip()
+                self.lp_status_tekst = ruw
+                st = ruw.lower()
                 self.lp_verbonden = st not in NIET_VERBONDEN
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 self.lp_verbonden = None
+                self.lp_verbonden_fout = f"{s['lp_entiteit_verbonden']} niet leesbaar: {e}"
         else:
             self.lp_verbonden = None
 
@@ -1844,6 +1853,8 @@ class Regelaar(analyse.AnalyseMixin):
             return 0.0  # geen auto aan de laadpaal: hij kan niets verbruiken
         if self.lp_w is not None:
             w = self.lp_w
+        elif self.settings.get("lp_entiteit_vermogen"):
+            return 0.0  # er is een vermogenssensor, maar die is nu niet leesbaar: niets verzinnen
         elif self.lp_aan and self.lp_ingesteld_a:
             w = self.lp_ingesteld_a * self.lp_w_per_a()
         else:
@@ -4443,6 +4454,8 @@ class Regelaar(analyse.AnalyseMixin):
                 "laadpaal": {
                     "gekoppeld": self.lp_gekoppeld(), "vermogen_w": None if self.lp_w is None else round(self.lp_w),
                     "verbonden": self.lp_verbonden, "aan": self.lp_aan, "stroom_a": self.lp_ingesteld_a,
+                    "status": getattr(self, "lp_status_tekst", None),
+                    "fout": getattr(self, "lp_w_fout", None) or getattr(self, "lp_verbonden_fout", None),
                     "doel_w": self.lp_doel_w, "reden": self.lp_reden, "netladen": self.lp_netladen,
                     "min_w": self.lp_min_w(), "max_w": self.lp_max_w(),
                 },

@@ -1406,7 +1406,8 @@ function render(s) {
   $("budget").textContent = fmtW(s.budget_w) + " W";
 
   // Overzichtskaarten
-  const lpW = lp.vermogen_w != null ? lp.vermogen_w : (lp.aan ? lp.doel_w : 0);
+  // Echt gemeten vermogen; zonder meting en zonder auto: 0 (de ingestelde stroom is geen verbruik)
+  const lpW = lp.vermogen_w != null ? lp.vermogen_w : (lp.aan && lp.verbonden !== false && !lp.fout ? lp.doel_w : 0);
   $("ov-modus").textContent = {uit: "Uit", zon: "Zon", slim: "Slim", snel: "Snel"}[ins.lp_modus];
   $("ov-lp").innerHTML = (lp.gekoppeld ? fmtW(lpW) : "–") + "<small>W</small>";
   $("ov-lp-sub").textContent = lp.gekoppeld ? (s.auto_soc != null ? `auto ${Math.round(s.auto_soc)} % · ` : "") + lp.reden : "nog niet gekoppeld";
@@ -1437,7 +1438,13 @@ function render(s) {
   if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;
   else {
     const verb = lp.verbonden === false ? "geen auto verbonden" : lp.verbonden ? "auto verbonden" : "";
-    $("lp-status").innerHTML = `${lp.aan ? `Laadt met <b>${fmtW(lpW)} W</b>` + (lp.stroom_a ? ` (${lp.stroom_a} A)` : "") : "<b>Laadt niet</b>"}${verb ? " · " + verb : ""}<br><span class="sub">${esc(lp.reden)}${lp.netladen ? " · van het net" : ""}</span>`;
+    const klaar = lp.stroom_a ? ` – laadpaal staat klaar op ${lp.stroom_a} A` : "";
+    const hoofd = lp.verbonden === false ? `<b>Geen auto verbonden</b>${lp.aan ? klaar : ""}`
+      : lp.aan && lpW > 50 ? `Laadt met <b>${fmtW(lpW)} W</b>` + (lp.stroom_a ? ` (${lp.stroom_a} A)` : "") + (lp.vermogen_w == null ? " (geschat)" : "")
+      : lp.aan ? `<b>Laadt niet</b>${klaar}` : "<b>Laadt niet</b>";
+    const st = lp.status ? ` · status: ${esc(lp.status)}` : (verb && lp.verbonden !== false ? " · " + verb : "");
+    $("lp-status").innerHTML = `${hoofd}${st}<br><span class="sub">${esc(lp.reden)}${lp.netladen && lp.verbonden !== false ? " · van het net" : ""}</span>`
+      + (lp.fout ? `<br><span class="bad-t">⚠️ ${esc(lp.fout)} – kies bij Koppeling een bestaande entiteit.</span>` : "");
   }
   renderWagenKeuze(s);
   $("auto-soc").innerHTML = (s.auto_soc == null ? "–" : Math.round(s.auto_soc)) + "<small>%</small>";

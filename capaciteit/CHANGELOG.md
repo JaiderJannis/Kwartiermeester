@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.12.2
+- **Laadpaal zonder auto:** in Snel (of Slim) toonde de laadpaalkaart "Laadt met 6.063 W (25 A)" terwijl er geen auto hing. Dat was de ingestelde laadstroom, geen echt verbruik. Nu staat er "Geen auto verbonden – laadpaal staat klaar op 25 A", met de status van de laadpaal (bv. Available).
+- Is er een sensor voor het laadvermogen gekozen maar is die niet leesbaar, dan schat Kwartiermeester niet meer uit de laadstroom (dat gaf 9.200 W in het stroomschema). De kaart toont welke sensor niet leesbaar is.
+- Alfen: de toestanden Booting, Check Mains, Suspended EV Disconnected en In Operative tellen als "geen auto".
+
 ## 5.12.1
 - **Auto in "Energie op dit moment":** als de laadpaal meldt dat er geen auto verbonden is, telt het laadvermogen als 0 W. Meldt de laadpaal meer dan het huis in totaal verbruikt (zon + net − batterij), dan klopt de sensor niet: het vermogen wordt dan begrensd en er komt één keer per uur een melding in het logboek met de sensor die fout is.
 
