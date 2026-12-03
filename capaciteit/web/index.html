@@ -649,6 +649,7 @@
       <button type="button" data-sec="ha"><span>🏠</span>Home Assistant</button>
       <button type="button" data-sec="app"><span>📱</span>App en pincode</button>
       <button type="button" data-sec="backup"><span>💾</span>Back-up en export</button>
+      <button type="button" data-sec="delen"><span>🤝</span>Delen met de maker</button>
     </nav>
     <div class="inst-inhoud">
       <div class="inst-sec" data-sec="controle" hidden>
@@ -936,6 +937,22 @@
         </div>
       </div>
       </div>
+      <div class="inst-sec" data-sec="delen" hidden>
+      <div class="card">
+        <h2>🤝 Delen met de maker <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Help Kwartiermeester beter maken. Alles staat standaard <b>uit</b>; je kiest zelf wat je deelt en kan het altijd weer uitzetten. Zet je iets uit, dan worden die gegevens ook op de server van de maker gewist.</div>
+        <div id="delen-niet" class="status" style="display:none;margin-top:10px">De maker heeft nog geen server ingesteld. Er wordt niets verstuurd.</div>
+        <div id="delen-keuze">
+          <div class="switch"><label>📊 Gebruik delen <span class="hint">anoniem: versie en welke onderdelen je gebruikt (laadpaal ja/nee en merk, batterij, aantal airco's, verborgen tabbladen, laadmodus). Geen namen, adressen, IP of verbruik. Elke 6 uur.</span></label><label class="toggle"><input type="checkbox" data-k="deel_gebruik"><span></span></label></div>
+          <div class="switch"><label>🐞 Foutmeldingen delen <span class="hint">waarschuwingen en fouten uit het logboek van de add-on, opgeschoond: namen van entiteiten, IP-adressen, links en e-mailadressen worden weggelaten. Zo ziet de maker bugs nog voor je ze meldt.</span></label><label class="toggle"><input type="checkbox" data-k="deel_fouten"><span></span></label></div>
+          <div class="switch"><label>👀 Meekijken toestaan <span class="hint"><b>niet anoniem</b>: de maker ziet elke minuut een kopie van je dashboard (vermogens, batterij, laadpaal, namen van je wagens, prijzen, kosten). Alleen bekijken – de maker kan niets bedienen. Zet dit alleen aan als je hulp vraagt.</span></label><label class="toggle"><input type="checkbox" data-k="deel_meekijken"><span></span></label></div>
+        </div>
+        <div class="sub" style="margin-top:8px">Installatienummer: <b id="delen-id">–</b> – geef dit door als je de maker om hulp vraagt.</div>
+        <div id="delen-st" class="sub" style="margin-top:4px"></div>
+        <button type="button" class="btn2" id="delen-toon" style="margin-top:10px">🔍 Toon wat er verstuurd wordt</button>
+        <pre id="delen-vb" class="status" style="display:none;white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto"></pre>
+      </div>
+      </div>
       <div class="inst-sec" data-sec="app" hidden>
       <div class="card">
         <h2>🗂️ Tabbladen <span class="saved">Opgeslagen ✓</span></h2>
@@ -1034,6 +1051,19 @@ function groei(svg) {
   else svg.classList.remove("groei");
 }
 
+// ---------- delen met de maker ----------
+async function delenLaden(toon) {
+  let d; try { d = await (await fetch("api/delen")).json(); } catch { return; }
+  $("delen-niet").style.display = d.beschikbaar ? "none" : "";
+  document.querySelectorAll("#delen-keuze input").forEach(i => { i.disabled = !d.beschikbaar && !i.checked; });
+  $("delen-id").textContent = d.installatie || "–";
+  const namen = {gebruik: "Gebruik", fouten: "Foutmeldingen", meekijken: "Meekijken"};
+  $("delen-st").innerHTML = Object.entries(d.status || {}).filter(([, v]) => v)
+    .map(([k, v]) => `${namen[k]}: ${v.ok ? "laatst verstuurd " + new Date(v.t * 1000).toLocaleTimeString("nl-BE", {hour: "2-digit", minute: "2-digit"}) : "⚠️ " + esc(v.fout || "mislukt")}`).join(" · ");
+  if (toon) { $("delen-vb").style.display = ""; $("delen-vb").textContent = JSON.stringify(d.voorbeeld, null, 2); }
+}
+$("delen-toon").addEventListener("click", () => delenLaden(true));
+
 // ---------- tabbladen ----------
 let VERBORGEN = new Set();
 function tabsToepassen(lijst) {
@@ -1085,6 +1115,7 @@ function toonSec(k) {
   if (k === "meldingen" && S) tekenGsms(S);
   if (k === "prijzen" && S) { renderCt(true); toonContractKosten(); renderLev(true); }
   if (k === "ha") laadDashboard();
+  if (k === "delen") delenLaden(false);
 }
 document.querySelectorAll("#inst-nav button").forEach(b => b.addEventListener("click", () => { toonSec(b.dataset.sec); window.scrollTo({top: 0}); }));
 $("tandwiel").addEventListener("click", () => toonTab(tab === "instellingen" ? (vorigeTab || "overzicht") : "instellingen"));
