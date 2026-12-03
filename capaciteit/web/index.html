@@ -255,6 +255,7 @@
                      border-radius: 9px; font: 550 14px system-ui, sans-serif; color: var(--ink); cursor: pointer; }
   .inst-nav button span { width: 20px; text-align: center; }
   .inst-nav button:hover { background: var(--soft); }
+  .inst-nav button[hidden] { display: none; }
   .inst-nav button.on { background: var(--soft); color: var(--pine); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
   .inst-nav button.fout::after { content: "!"; margin-left: auto; display: inline-grid; place-items: center; width: 17px; height: 17px;
                                  border-radius: 50%; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }
@@ -649,7 +650,7 @@
       <button type="button" data-sec="ha"><span>🏠</span>Home Assistant</button>
       <button type="button" data-sec="app"><span>📱</span>App en pincode</button>
       <button type="button" data-sec="backup"><span>💾</span>Back-up en export</button>
-      <button type="button" data-sec="delen"><span>🤝</span>Delen met de maker</button>
+      <button type="button" data-sec="delen" id="nav-delen" hidden><span>🤝</span>Delen met de maker</button>
     </nav>
     <div class="inst-inhoud">
       <div class="inst-sec" data-sec="controle" hidden>
@@ -1404,6 +1405,8 @@ async function status() {
 function render(s) {
   const ins = s.instellingen, doel = s.doel_nu_w || ins.doel_w, lp = s.laadpaal;
   tabsToepassen(ins.tabs_verbergen);
+  // "Delen met de maker" alleen tonen als er een server is (of als iemand het ooit aanzette)
+  $("nav-delen").hidden = !(s.delen_beschikbaar || ins.deel_gebruik || ins.deel_fouten || ins.deel_meekijken);
   pill($("pill-actief"), ins.actief, ins.actief ? "Beheer actief" : "Beheer uit");
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");

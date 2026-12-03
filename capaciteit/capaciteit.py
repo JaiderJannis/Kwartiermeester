@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.14.0"
+VERSIE = "5.14.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -4429,6 +4429,7 @@ class Regelaar(analyse.AnalyseMixin):
                 reeks.append(max(maandpiek["piek_w"], FLUVIUS_MINIMUM_W))
             return {
                 "versie": VERSIE, "tijd": nu, "verbonden": self.verbonden(), "fout": self.fout,
+                "delen_beschikbaar": bool(getattr(getattr(self, "delen", None), "beschikbaar", False)),
                 "instellingen": {k: v for k, v in self.settings.items() if k != "toegang_pin"},
                 "net_w": None if self.net_w is None else round(self.net_w),
                 "net_sensoren": self.net_sensoren(), "net_bron": self.net_bron,

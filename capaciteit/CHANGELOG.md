@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.14.1
+- "Delen met de maker" is verborgen in de instellingen zolang er geen server van de maker ingesteld is.
+
 ## 5.14.0
 - **Delen met de maker (opt-in):** nieuw onderdeel in Instellingen. Je kiest apart of je je gebruik (anoniem), je foutmeldingen (anoniem, opgeschoond) en meekijken (alleen bekijken) deelt. Alles staat standaard uit, uitzetten wist de gegevens ook op de server, en je ziet letterlijk wat er verstuurd wordt. Werkt pas als de maker zijn server heeft ingesteld.
 - Nieuw in de repository: **Kwartiermeester Centrale** (map `centrale/`), de server die dit ontvangt en een overzicht toont van alle installaties, fouten en meekijken.
