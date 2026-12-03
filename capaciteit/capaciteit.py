@@ -34,14 +34,17 @@ from urllib.parse import parse_qs, urlparse
 
 import analyse
 import bronnen
+import delen
 import zoeker
 
-VERSIE = "5.13.0"
+VERSIE = "5.14.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
 ADDON = os.path.exists(ADDON_OPTIES) and bool(os.environ.get("SUPERVISOR_TOKEN"))
 CONFIG_PATH = os.environ.get("CAP_CONFIG", os.path.join(BASE, "config.json"))
+# Centrale server van de maker voor "Delen met de maker" (opt-in). Leeg = functie niet beschikbaar.
+CENTRALE_URL = os.environ.get("KM_CENTRALE_URL", "")
 DATA_DIR = os.environ.get("CAP_DATA", "/data" if ADDON else os.path.join(BASE, "data"))
 WEB_DIR = os.path.join(BASE, "web")
 PRIJS_URL = os.environ.get(
@@ -177,7 +180,11 @@ DEFAULT_SETTINGS = {
     "melding_nieuwe_piek": True,
     # Grootverbruikers
     "verbruikers": [],
-    "tabs_verbergen": [],  # tabbladen die je niet nodig hebt (bv. laadpaal als je er geen hebt)
+    "tabs_verbergen": [],
+    # Delen met de maker – alles standaard uit, elk apart aan te zetten
+    "deel_gebruik": False,
+    "deel_fouten": False,
+    "deel_meekijken": False,  # tabbladen die je niet nodig hebt (bv. laadpaal als je er geen hebt)
     "auto_zoeken_gedaan": False,
     # Meldingen per onderwerp (naast waarschuwing / melding_nieuwe_piek / rapport_maand)
     "m_laadpaal": True,
@@ -4928,6 +4935,10 @@ def maak_handler(regelaar):
                 return self._json(regelaar.gezin())
             if url.path == "/api/gas":
                 return self._json(regelaar.gas_overzicht())
+            if url.path == "/api/delen":
+                d = getattr(regelaar, "delen", None)
+                return self._json({"beschikbaar": bool(d and d.beschikbaar), "installatie": d.id if d else None,
+                                   "status": d.status if d else {}, "voorbeeld": d.voorbeeld() if d else {}})
             if url.path == "/api/status":
                 return self._json({**regelaar.status(), **regelaar.analyse_status()})
             if url.path == "/api/prijzen":
@@ -5240,6 +5251,8 @@ def main():
                 log.info("Nieuwe versie zoeken: %s", e)
             stop.wait(6 * 3600)
     threading.Thread(target=update_lus, daemon=True).start()
+    regelaar.delen = delen.Delen(CENTRALE_URL, os.path.join(DATA_DIR, "delen.json"), VERSIE, regelaar)
+    threading.Thread(target=regelaar.delen.lus, args=(stop,), daemon=True).start()
     regelaar.logo_installeren()
     if not regelaar.settings.get("auto_zoeken_gedaan"):
         try:

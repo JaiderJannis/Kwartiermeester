@@ -139,3 +139,14 @@ injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, mel
 
 - **Automatische back-up:** de add-on heeft nu toegang tot de map `share`. Daarom vraagt Home Assistant bij het bijwerken misschien om de add-on opnieuw op te bouwen. De back-ups staan in `share/kwartiermeester`.
 - **Dashboard:** het dashboard gebruikt de entiteiten van het MQTT-apparaat Kwartiermeester. Zonder MQTT werkt het niet.
+
+## Delen met de maker
+
+In **Instellingen → Delen met de maker** kies je of je iets deelt met de maker van Kwartiermeester. Alles staat standaard uit; elk onderdeel zet je apart aan en weer uit.
+
+- **Gebruik delen (anoniem):** versie en welke onderdelen je gebruikt (laadpaal ja/nee en merk, batterij, aantal airco's, verborgen tabbladen, laadmodus). Geen namen, adressen, IP of verbruik. Elke 6 uur.
+- **Foutmeldingen delen (anoniem):** waarschuwingen en fouten van de add-on, opgeschoond: namen van entiteiten, IP-adressen, links en e-mailadressen worden weggelaten.
+- **Meekijken toestaan (niet anoniem):** de maker ziet elke minuut een kopie van je dashboard, inclusief de namen van je wagens. Hij kan niets bedienen. Zet dit alleen aan als je hulp vraagt.
+
+Met **Toon wat er verstuurd wordt** zie je letterlijk wat er vertrekt. Alles gaat versleuteld (https) en ondertekend met een sleutel die alleen jouw Kwartiermeester kent. Zet je een onderdeel uit, dan worden die gegevens ook op de server van de maker gewist. Je **installatienummer** staat erbij: geef dat door als je hulp vraagt.
+

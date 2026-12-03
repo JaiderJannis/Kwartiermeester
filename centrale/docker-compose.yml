@@ -1,0 +1,14 @@
+services:
+  centrale:
+    build:
+      context: ..
+      dockerfile: centrale/Dockerfile
+    container_name: kwartiermeester-centrale
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    environment:
+      KMC_WACHTWOORD: "kies-een-lang-wachtwoord"   # minstens 12 tekens
+      KMC_ACHTER_PROXY: "1"                       # achter een reverse proxy (aanbevolen)
+    volumes:
+      - ./data:/data

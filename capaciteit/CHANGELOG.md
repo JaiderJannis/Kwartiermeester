@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.14.0
+- **Delen met de maker (opt-in):** nieuw onderdeel in Instellingen. Je kiest apart of je je gebruik (anoniem), je foutmeldingen (anoniem, opgeschoond) en meekijken (alleen bekijken) deelt. Alles staat standaard uit, uitzetten wist de gegevens ook op de server, en je ziet letterlijk wat er verstuurd wordt. Werkt pas als de maker zijn server heeft ingesteld.
+- Nieuw in de repository: **Kwartiermeester Centrale** (map `centrale/`), de server die dit ontvangt en een overzicht toont van alle installaties, fouten en meekijken.
+
 ## 5.13.0
 - **Tabbladen aan/uit:** bij Instellingen → App en pincode → Tabbladen zet je tabbladen uit die je niet nodig hebt, bijvoorbeeld Laadpaal als je geen laadpaal hebt. De bijhorende tegel op het overzicht verdwijnt mee. Dit geldt voor iedereen die deze Kwartiermeester opent; de instellingen blijven bereikbaar en Kwartiermeester blijft op de achtergrond alles doen.
 
