@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.15.0"
+VERSIE = "5.15.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2904,6 +2904,9 @@ class Regelaar(analyse.AnalyseMixin):
             return "Wacht op prijzen."
         vensters = self.bat_vensters(nu)
         if not vensters:
+            if s.get("bat_slim", True) and self.bat_voorstel:
+                return ("Laadt niet van het net: alle goedkope momenten liggen boven je maximumprijs, "
+                        "maar laden loont toch – zie het voorstel hieronder.")
             if s.get("bat_slim", True):
                 return (f"Laadt niet van het net: de prijzen liggen te dicht bij elkaar (minder dan "
                         f"{s['bat_min_verschil']} % verschil) of boven je maximumprijs. Netladen zou dan geld kosten.")

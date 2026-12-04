@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.15.1
+- Het voorstel "Laden loont, maar ligt boven je maximumprijs" was in donkere modus onleesbaar (lichte tekst op een lichtgele achtergrond). Nu leesbaar in licht en donker.
+- De uitleg bij netladen verwijst naar het voorstel in plaats van "de prijzen liggen te dicht bij elkaar".
+
 ## 5.15.0
 - **Dure dagen: laden boven je maximumprijs als het loont.** Liggen alle prijzen boven je maximumprijs, maar is goedkoop laden voor de dure uren toch voordelig (genoeg verschil, slijtage meegerekend), dan krijg je ruim op voorhand een melding en een voorstel op het dashboard: wanneer, aan welke prijs, hoeveel kWh en hoeveel goedkoper. Met **"Toch laden in dit venster"** sta je het eenmalig toe; daarna geldt je maximumprijs weer.
 - Nieuwe instelling bij Batterij → **Op dure dagen**: *Melden en vragen* (standaard), *Gewoon laden als het loont* of *Nooit boven de maximumprijs*.

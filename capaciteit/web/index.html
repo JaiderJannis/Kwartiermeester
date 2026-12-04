@@ -256,8 +256,10 @@
   .inst-nav button span { width: 20px; text-align: center; }
   .inst-nav button:hover { background: var(--soft); }
   .inst-nav button[hidden] { display: none; }
-  .voorstel { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #fff6e0; border: 1px solid #f0d58a; font-size: 14px; line-height: 1.5; }
-  .voorstel.ok { background: #e8f5ee; border-color: #a9d8bf; }
+  /* doorschijnend, zodat het in licht én donker leesbaar blijft (tekst volgt het thema) */
+  .voorstel { margin-top: 10px; padding: 10px 12px; border-radius: 12px; color: var(--ink);
+              background: rgba(201, 130, 0, .13); border: 1px solid rgba(201, 130, 0, .45); font-size: 14px; line-height: 1.5; }
+  .voorstel.ok { background: rgba(31, 138, 91, .13); border-color: rgba(31, 138, 91, .45); }
   .voorstel .btn2 { margin-top: 6px; }
   .inst-nav button.on { background: var(--soft); color: var(--pine); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
   .inst-nav button.fout::after { content: "!"; margin-left: auto; display: inline-grid; place-items: center; width: 17px; height: 17px;
