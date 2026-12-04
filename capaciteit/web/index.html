@@ -256,6 +256,9 @@
   .inst-nav button span { width: 20px; text-align: center; }
   .inst-nav button:hover { background: var(--soft); }
   .inst-nav button[hidden] { display: none; }
+  .voorstel { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #fff6e0; border: 1px solid #f0d58a; font-size: 14px; line-height: 1.5; }
+  .voorstel.ok { background: #e8f5ee; border-color: #a9d8bf; }
+  .voorstel .btn2 { margin-top: 6px; }
   .inst-nav button.on { background: var(--soft); color: var(--pine); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
   .inst-nav button.fout::after { content: "!"; margin-left: auto; display: inline-grid; place-items: center; width: 17px; height: 17px;
                                  border-radius: 50%; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }
@@ -393,6 +396,7 @@
           <div class="label" style="margin-top:12px">Batterij laden van het net</div>
           <div class="seg seg3"><button data-nl="uit">Uit</button><button data-nl="auto">Automatisch</button><button data-nl="nu">Nu laden</button></div>
           <div class="sub" data-nluitleg>&nbsp;</div>
+          <div data-voorstel></div>
         </div>
       </div>
     </div>
@@ -503,6 +507,7 @@
           <div class="label" style="margin-top:12px">Batterij laden van het net</div>
           <div class="seg seg3"><button data-nl="uit">Uit</button><button data-nl="auto">Automatisch</button><button data-nl="nu">Nu laden</button></div>
           <div class="sub" data-nluitleg>&nbsp;</div>
+          <div data-voorstel></div>
         <div class="status" id="bat-status">–</div>
         <h3>Wanneer laadt de batterij van het net?</h3>
         <div class="status" id="bat-plan">–</div>
@@ -822,6 +827,7 @@
         <div class="switch"><label>Slim: alleen als het loont <span class="hint">kiest de goedkoopste kwartieren, en alleen als die genoeg goedkoper zijn dan de dure uren erna</span></label><label class="toggle"><input type="checkbox" data-k="bat_slim"><span></span></label></div>
         <div class="f" id="bat-verschil"><label>Minstens goedkoper dan later <span class="hint">dekt het laad- en ontlaadverlies; 25 % is een goede waarde</span></label><div class="eenh"><input type="number" data-k="bat_min_verschil" step="5"><span>%</span></div></div>
         <div class="f"><label id="bat-grens-label">Maximumprijs <span class="hint">€/kWh all-in – nooit duurder laden dan dit</span></label><input type="number" data-k="bat_prijsgrens" step="0.01"></div>
+        <div class="f wide" id="bat-grens-modus"><label>Op dure dagen <span class="hint">als alle prijzen boven je maximumprijs liggen, maar goedkoop laden voor de dure uren toch loont</span></label><select data-k="bat_prijsgrens_modus"><option value="vraag">Melden en vragen (knop "Toch laden")</option><option value="negeren">Gewoon laden als het loont</option><option value="streng">Nooit boven de maximumprijs</option></select></div>
         <div class="f"><label>Laden tot</label><div class="eenh"><input type="number" data-k="bat_doel_soc" step="5"><span>%</span></div></div>
         <div class="f"><label>Slijtage van de batterij <span class="hint">€ per kWh die door de batterij gaat – netladen en verkopen moeten dit minstens opbrengen</span></label><input type="number" data-k="bat_slijtage" step="0.005"></div>
         <h3>Verkopen aan het net bij hoge prijs</h3>
@@ -1064,6 +1070,13 @@ async function delenLaden(toon) {
   if (toon) { $("delen-vb").style.display = ""; $("delen-vb").textContent = JSON.stringify(d.voorbeeld, null, 2); }
 }
 $("delen-toon").addEventListener("click", () => delenLaden(true));
+
+// ---------- netladen boven de maximumprijs toestaan ----------
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-toestaan]");
+  if (!b) return;
+  post({bat_prijsgrens_toestaan_tot: Number(b.dataset.toestaan)}, b);
+});
 
 // ---------- tabbladen ----------
 let VERBORGEN = new Set();
@@ -1499,6 +1512,13 @@ function render(s) {
     ? "Uit: de batterij laadt alleen met zon." + (s.netladen_actief ? " (Stopt binnen een minuut.)" : "")
     : nl_ === "nu" ? (s.bat_uitleg || `Laadt nu tot ${ins.bat_doel_soc} %, ongeacht de prijs.`) + " Daarna gaat hij terug naar Automatisch."
     : "Automatisch: " + (s.bat_uitleg || "laadt in de goedkope uren, volgens je instellingen bij Batterij."));
+  const vs = s.bat_voorstel, tt = s.bat_toegestaan_tot;
+  const vsHtml = tt ? `<div class="voorstel ok">✅ Laden boven je maximumprijs toegestaan tot <b>${dagTijd(tt)}</b>. <button type="button" class="btn2" data-toestaan="0">Annuleren</button></div>`
+    : vs && ins.bat_netladen && !ins.bat_netladen_nu ? `<div class="voorstel">💡 <b>Laden loont, maar ligt boven je maximumprijs.</b> ${dagTijd(vs.van)}–${tijd(vs.tot)} aan ± ${euro(vs.prijs)}/kWh`
+      + (vs.dure_prijs ? `, later ± ${euro(vs.dure_prijs)}/kWh` : "") + ` · ± ${nl(vs.kwh, 1)} kWh` + (vs.winst ? ` · ± ${euro(vs.winst, 2)} goedkoper` : "")
+      + `<br><button type="button" class="btn2" data-toestaan="${vs.tot}">🔋 Toch laden in dit venster</button></div>` : "";
+  document.querySelectorAll("[data-voorstel]").forEach(el => { if (el.innerHTML !== vsHtml) el.innerHTML = vsHtml; });
+  $("bat-grens-modus").style.display = ins.bat_slim ? "" : "none";
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
   $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
   if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;

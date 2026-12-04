@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.15.0
+- **Dure dagen: laden boven je maximumprijs als het loont.** Liggen alle prijzen boven je maximumprijs, maar is goedkoop laden voor de dure uren toch voordelig (genoeg verschil, slijtage meegerekend), dan krijg je ruim op voorhand een melding en een voorstel op het dashboard: wanneer, aan welke prijs, hoeveel kWh en hoeveel goedkoper. Met **"Toch laden in dit venster"** sta je het eenmalig toe; daarna geldt je maximumprijs weer.
+- Nieuwe instelling bij Batterij → **Op dure dagen**: *Melden en vragen* (standaard), *Gewoon laden als het loont* of *Nooit boven de maximumprijs*.
+
 ## 5.14.1
 - "Delen met de maker" is verborgen in de instellingen zolang er geen server van de maker ingesteld is.
 
