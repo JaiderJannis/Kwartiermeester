@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.15.1"
+VERSIE = "5.15.2"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -228,6 +228,7 @@ DEFAULT_SETTINGS = {
     # Boven de maximumprijs maar het loont toch (dure dagen): "vraag" = melden + knop, "negeren" = gewoon laden,
     # "streng" = nooit boven de maximumprijs. bat_prijsgrens_toestaan_tot = eenmalig toegestaan tot dit tijdstip.
     "bat_prijsgrens_modus": "vraag",
+    "bat_prijsgrens_toestaan_van": 0,  # het toegestane venster: alleen dáár mag het boven de maximumprijs
     "bat_prijsgrens_toestaan_tot": 0,  # nu laden van het net, ongeacht de prijs (tot bat_doel_soc, binnen het piekbudget)
     "bat_bron": "auto",        # huis van: auto (Kwartiermeester kiest) | net (batterij levert niet) | batterij
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
@@ -2837,10 +2838,11 @@ class Regelaar(analyse.AnalyseMixin):
             else:
                 nu_q = kwartier_start(nu)
                 toegestaan_tot = float(s.get("bat_prijsgrens_toestaan_tot") or 0)
+                toegestaan_van = float(s.get("bat_prijsgrens_toestaan_van") or 0)
                 negeren = s.get("bat_prijsgrens_modus", "vraag") == "negeren"
                 # Maximumprijs: geldt niet als je ze (tijdelijk of altijd) losliet
                 grens_van = (lambda q: 99.0) if negeren else (
-                    lambda q: 99.0 if q < toegestaan_tot else s["bat_prijsgrens"])
+                    lambda q: 99.0 if toegestaan_van <= q < toegestaan_tot else s["bat_prijsgrens"])
                 uit, plan, reden = self._bat_plan(nu, reeks, grens_van)
                 self.bat_laad_reden = reden if uit else ""
                 self.bat_laad_plan = plan
@@ -2922,7 +2924,7 @@ class Regelaar(analyse.AnalyseMixin):
         s = self.settings
         t = s.get("bat_prijsgrens_toestaan_tot") or 0
         if t and t <= nu:
-            s["bat_prijsgrens_toestaan_tot"] = 0  # eenmalige toestemming voorbij
+            s["bat_prijsgrens_toestaan_tot"] = s["bat_prijsgrens_toestaan_van"] = 0  # eenmalige toestemming voorbij
             self.settings_bestand.bewaren(s)
         if not s.get("bat_netladen") or s.get("bat_prijsgrens_modus", "vraag") != "vraag":
             return
@@ -4246,6 +4248,15 @@ class Regelaar(analyse.AnalyseMixin):
                         s[sleutel] = str(waarde)
                         self._bat_cache = None
                     continue
+                if sleutel == "bat_prijsgrens_toestaan_van":
+                    try:
+                        t = float(waarde or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if t == 0 or abs(t - time.time()) <= 48 * 3600:
+                        s[sleutel] = t
+                        self._bat_cache = None
+                    continue
                 if sleutel == "bat_prijsgrens_toestaan_tot":
                     try:
                         t = float(waarde or 0)
@@ -4255,7 +4266,11 @@ class Regelaar(analyse.AnalyseMixin):
                         s[sleutel] = t
                         self._bat_cache = None
                         if t:
-                            self.gebeurtenis(f"Batterij: laden boven de maximumprijs eenmalig toegestaan tot {lokale_tijd(t)}")
+                            van = s.get("bat_prijsgrens_toestaan_van") or 0
+                            self.gebeurtenis("Batterij: laden boven de maximumprijs eenmalig toegestaan"
+                                             + (f" van {lokale_tijd(van)}" if van else "") + f" tot {lokale_tijd(t)}")
+                        else:
+                            s["bat_prijsgrens_toestaan_van"] = 0
                     continue
                 if sleutel == "netsoort":
                     if str(waarde) in ("230", "400"):
@@ -4555,6 +4570,7 @@ class Regelaar(analyse.AnalyseMixin):
                 "bat_voorstel": self.bat_voorstel,
                 "bat_toegestaan_tot": (self.settings.get("bat_prijsgrens_toestaan_tot") or 0)
                 if (self.settings.get("bat_prijsgrens_toestaan_tot") or 0) > nu else None,
+                "bat_toegestaan_van": self.settings.get("bat_prijsgrens_toestaan_van") or None,
                 "laadpaal": {
                     "gekoppeld": self.lp_gekoppeld(), "vermogen_w": None if self.lp_w is None else round(self.lp_w),
                     "verbonden": self.lp_verbonden, "aan": self.lp_aan, "stroom_a": self.lp_ingesteld_a,
