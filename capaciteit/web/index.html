@@ -1077,7 +1077,7 @@ $("delen-toon").addEventListener("click", () => delenLaden(true));
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-toestaan]");
   if (!b) return;
-  post({bat_prijsgrens_toestaan_tot: Number(b.dataset.toestaan)}, b);
+  post({bat_prijsgrens_toestaan_van: Number(b.dataset.toestaanVan || 0), bat_prijsgrens_toestaan_tot: Number(b.dataset.toestaan)}, b);
 });
 
 // ---------- tabbladen ----------
@@ -1515,10 +1515,12 @@ function render(s) {
     : nl_ === "nu" ? (s.bat_uitleg || `Laadt nu tot ${ins.bat_doel_soc} %, ongeacht de prijs.`) + " Daarna gaat hij terug naar Automatisch."
     : "Automatisch: " + (s.bat_uitleg || "laadt in de goedkope uren, volgens je instellingen bij Batterij."));
   const vs = s.bat_voorstel, tt = s.bat_toegestaan_tot;
-  const vsHtml = tt ? `<div class="voorstel ok">✅ Laden boven je maximumprijs toegestaan tot <b>${dagTijd(tt)}</b>. <button type="button" class="btn2" data-toestaan="0">Annuleren</button></div>`
+  const tv = s.bat_toegestaan_van;
+  const vsHtml = tt ? `<div class="voorstel ok">✅ Toegestaan: de batterij laadt ${tv && tv * 1000 > Date.now() ? `<b>${dagTijd(tv)}–${tijd(tt)}</b>` : `tot <b>${dagTijd(tt)}</b>`} van het net, ook boven je maximumprijs. Tot dan verandert er niets. <button type="button" class="btn2" data-toestaan="0">Annuleren</button></div>`
     : vs && ins.bat_netladen && !ins.bat_netladen_nu ? `<div class="voorstel">💡 <b>Laden loont, maar ligt boven je maximumprijs.</b> ${dagTijd(vs.van)}–${tijd(vs.tot)} aan ± ${euro(vs.prijs)}/kWh`
       + (vs.dure_prijs ? `, later ± ${euro(vs.dure_prijs)}/kWh` : "") + ` · ± ${nl(vs.kwh, 1)} kWh` + (vs.winst ? ` · ± ${euro(vs.winst, 2)} goedkoper` : "")
-      + `<br><button type="button" class="btn2" data-toestaan="${vs.tot}">🔋 Toch laden in dit venster</button></div>` : "";
+      + `<br><button type="button" class="btn2" data-toestaan="${vs.tot}" data-toestaan-van="${vs.van}">🔋 Toch laden in dit venster</button>`
+      + `<div class="sub" style="margin-top:4px">Laadt pas in dat venster, niet meteen. Altijd automatisch? Kies bij Batterij → Op dure dagen: "Gewoon laden als het loont".</div></div>` : "";
   document.querySelectorAll("[data-voorstel]").forEach(el => { if (el.innerHTML !== vsHtml) el.innerHTML = vsHtml; });
   $("bat-grens-modus").style.display = ins.bat_slim ? "" : "none";
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";

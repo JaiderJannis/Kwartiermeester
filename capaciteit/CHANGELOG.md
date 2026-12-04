@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.15.2
+- **"Toch laden in dit venster"** geldt nu precies voor dat venster (bv. 12:15–12:45): vóór het venster blijft je maximumprijs gelden, er wordt dus niet meteen geladen. Het dashboard toont na de knop wanneer hij zal laden, en onder de knop staat hoe je het altijd automatisch laat gebeuren.
+
 ## 5.15.1
 - Het voorstel "Laden loont, maar ligt boven je maximumprijs" was in donkere modus onleesbaar (lichte tekst op een lichtgele achtergrond). Nu leesbaar in licht en donker.
 - De uitleg bij netladen verwijst naar het voorstel in plaats van "de prijzen liggen te dicht bij elkaar".
