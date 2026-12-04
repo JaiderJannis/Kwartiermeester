@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.14.1"
+VERSIE = "5.15.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -224,7 +224,11 @@ DEFAULT_SETTINGS = {
     "maanddoel_max_w": 8000,
     # Batterij sparen voor de dure uren
     "bat_sparen": True,
-    "bat_netladen_nu": False,  # nu laden van het net, ongeacht de prijs (tot bat_doel_soc, binnen het piekbudget)
+    "bat_netladen_nu": False,
+    # Boven de maximumprijs maar het loont toch (dure dagen): "vraag" = melden + knop, "negeren" = gewoon laden,
+    # "streng" = nooit boven de maximumprijs. bat_prijsgrens_toestaan_tot = eenmalig toegestaan tot dit tijdstip.
+    "bat_prijsgrens_modus": "vraag",
+    "bat_prijsgrens_toestaan_tot": 0,  # nu laden van het net, ongeacht de prijs (tot bat_doel_soc, binnen het piekbudget)
     "bat_bron": "auto",        # huis van: auto (Kwartiermeester kiest) | net (batterij levert niet) | batterij
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
@@ -802,6 +806,8 @@ class Regelaar(analyse.AnalyseMixin):
         self.verkopen_laatst = 0.0
         self.bat_laad_reden = ""           # waarom netladen (voor het logboek)
         self.bat_laad_plan = None          # {"kwh", "tot"}: hoeveel netladen met 'slim' echt laadt
+        self.bat_voorstel = None           # laden zou lonen, maar boven de maximumprijs (zie _bat_voorstel_melden)
+        self._voorstel_gemeld = None
         self.gedwongen_stop_fout = 0.0     # laatste mislukte stop (opnieuw proberen na 60 s)
         self.gedwongen_opgeruimd = False   # bij de start één keer een oude opdracht op de omvormer stoppen
         self.stoppen = False               # SIGTERM ontvangen: niets nieuws meer starten
@@ -2334,6 +2340,7 @@ class Regelaar(analyse.AnalyseMixin):
                 self.settings_bestand.bewaren(s)
                 self.gebeurtenis(f"Batterij nu laden klaar: {self.soc:.0f} % bereikt")
                 self.melding("batterij", "🔋 Batterij opgeladen", f"Van het net geladen tot {self.soc:.0f} %, zoals gevraagd.")
+        self._bat_voorstel_melden(nu)
         wil_netladen = bool(
             (nu_laden or (s["bat_netladen"] and prijs is not None and kwartier_start(nu) in self.bat_laad_kwartieren(nu)))
             and self.soc is not None and self.soc < doel_soc and self.batterij_device
@@ -2744,6 +2751,74 @@ class Regelaar(analyse.AnalyseMixin):
                      f"tot {lokale_tijd(p['einde'])}.")
             self.melding("taken", f"🧺 Start de {p['naam'].lower()}", tekst, wacht_s=0, dringend=False)
 
+    def _bat_plan(self, nu, reeks, grens_van):
+        """Slim netladen: welke kwartieren, hoeveel kWh. grens_van(q) = maximumprijs voor kwartier q."""
+        s = self.settings
+        factor = 1 - s.get("bat_min_verschil", 25) / 100
+        slijtage = s.get("bat_slijtage", 0.0)
+        plan_kw = set(self.plan_kwartieren)
+        kandidaten = []
+        for i, (q, p) in enumerate(reeks):
+            later = [pp for qq, pp in reeks[i + 1:] if qq <= q + 24 * 3600]  # 24 u: vanuit de nacht ook de avondpiek van de volgende dag
+            if later and p + slijtage <= max(later) * factor and p <= grens_van(q) \
+                    and q not in plan_kw:  # auto-laadplan gaat voor
+                kandidaten.append((p, q))
+        doel, _ = self.bat_doel_effectief(nu)
+        soc = self.soc if self.soc is not None else 0
+        cap = s["batterij_capaciteit_kwh"]
+        ruimte_kwh = max(doel - soc, 0) / 100 * cap / 0.95
+        # Het vermogen waarmee echt geladen kan worden: ook de grens van de omvormer voor laden van het net.
+        vermogen = min(s["batterij_max_w"], self.doel_w(nu) - s["marge_w"] - 1000)
+        if self.netladen_max_w:
+            vermogen = min(vermogen, self.netladen_max_w)
+        vermogen = max(vermogen, 500)
+        per_kwartier = vermogen / 1000 * 0.25
+        nodig_kwh, reden, dure_gem = ruimte_kwh, "", None
+        aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
+        uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
+        if kandidaten:
+            # Alleen bijladen wat je huis ook echt verbruikt in kwartieren die duur genoeg zijn om het
+            # netladen te verantwoorden (één duur kwartier rechtvaardigt geen volle batterij).
+            goedkoopst = min(p for p, _ in kandidaten)
+            drempel = (goedkoopst + slijtage) / factor
+            nu_q = kwartier_start(nu)
+            # Een paar keer rekenen: hoeveel nodig is, hangt af van wanneer er geladen wordt (tot dan levert
+            # de batterij nog aan het huis), en wanneer er geladen wordt, hangt af van hoeveel nodig is.
+            # (bij gelijke prijs liever later laden: dichter bij de dure uren, minder lang 'stilstaan')
+            eerste = min(q for _, q in kandidaten)
+            for _ in range(4):
+                dure = [(self.huis_kwh_op(q, nu), p) for q, p in reeks if eerste < q <= eerste + 24 * 3600 and p >= drempel]
+                dure_kwh = sum(k for k, _ in dure)
+                dure_gem = (sum(k * p for k, p in dure) / dure_kwh) if dure_kwh > 0 else None
+                in_batterij = max(soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
+                if s.get("bat_bron", "auto") != "net":  # bij 'Huis gebruikt: Net' levert ze tussendoor niet
+                    tussendoor = sum(self.huis_kwh_op(q, nu) for q, _ in reeks if nu_q <= q < eerste)
+                    in_batterij = max(in_batterij - tussendoor, 0)
+                nodig_kwh = min(ruimte_kwh, max(dure_kwh - in_batterij, 0) / 0.95)
+                aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
+                uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
+                if not uit or min(uit) == eerste:
+                    break
+                eerste = min(uit)
+            reden = (f"{nodig_kwh:.1f} kWh nodig voor de kwartieren vanaf {drempel:.3f} €/kWh "
+                     f"({dure_kwh:.1f} kWh verbruik, {in_batterij:.1f} kWh nog in de batterij bij het laden)")
+        plan = None
+        if uit:
+            # Wat er echt geladen wordt (voor de uitleg): niet het doel, maar wat de dure uren nodig hebben.
+            kwh = min(nodig_kwh, aantal * vermogen / 1000 * 0.25)
+            plan = {"kwh": round(kwh, 1), "tot": int(round(min(doel, soc + kwh * 0.95 / max(cap, 1) * 100))),
+                    "dure_gem": dure_gem}
+            # Kleine gaten (max. 45 min) opvullen als die kwartieren nauwelijks duurder zijn,
+            # zodat de batterij in één blok laadt i.p.v. telkens te starten en te stoppen.
+            prijs_van = dict(reeks)
+            grens = max(prijs_van[q] for q in uit) + 0.01
+            gekozen = sorted(uit)
+            for a_, b_ in zip(gekozen, gekozen[1:]):
+                gat = range(a_ + KWARTIER, b_, KWARTIER)
+                if 0 < len(gat) <= 3 and all(prijs_van.get(q, 99) <= min(grens, grens_van(q)) for q in gat):
+                    uit.update(gat)
+        return uit, plan, reden
+
     def bat_laad_kwartieren(self, nu):
         """Kwartieren waarin de batterij van het net mag laden (max. 1× per minuut herberekend)."""
         cache = getattr(self, "_bat_cache", None)
@@ -2752,6 +2827,7 @@ class Regelaar(analyse.AnalyseMixin):
         s = self.settings
         uit = set()
         self.bat_laad_plan = None
+        self.bat_voorstel = None
         reeks = [(q, self.allin(p)) for q, p in self.prijzen.reeks(kwartier_start(nu), nu + 36 * 3600)]
         reeks = [(q, p) for q, p in reeks if p is not None]
         if s.get("bat_netladen") and reeks:
@@ -2759,70 +2835,37 @@ class Regelaar(analyse.AnalyseMixin):
                 uit = {q for q, p in reeks if p <= s["bat_prijsgrens"]}
                 self.bat_laad_plan = None  # zonder 'slim': laden tot het doel
             else:
-                factor = 1 - s.get("bat_min_verschil", 25) / 100
-                slijtage = s.get("bat_slijtage", 0.0)
-                kandidaten = []
-                for i, (q, p) in enumerate(reeks):
-                    later = [pp for qq, pp in reeks[i + 1:] if qq <= q + 24 * 3600]  # 24 u: vanuit de nacht ook de avondpiek van de volgende dag
-                    if later and p + slijtage <= max(later) * factor and p <= s["bat_prijsgrens"] \
-                            and q not in set(self.plan_kwartieren):  # auto-laadplan gaat voor
-                        kandidaten.append((p, q))
-                doel, _ = self.bat_doel_effectief(nu)
-                soc = self.soc if self.soc is not None else 0
-                cap = s["batterij_capaciteit_kwh"]
-                ruimte_kwh = max(doel - soc, 0) / 100 * cap / 0.95
-                # Het vermogen waarmee echt geladen kan worden: ook de grens van de omvormer voor laden van het net.
-                vermogen = min(s["batterij_max_w"], self.doel_w(nu) - s["marge_w"] - 1000)
-                if self.netladen_max_w:
-                    vermogen = min(vermogen, self.netladen_max_w)
-                vermogen = max(vermogen, 500)
-                per_kwartier = vermogen / 1000 * 0.25
-                nodig_kwh, reden = ruimte_kwh, ""
-                aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
-                uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
-                if kandidaten:
-                    # Alleen bijladen wat je huis ook echt verbruikt in kwartieren die duur genoeg zijn om het
-                    # netladen te verantwoorden (één duur kwartier rechtvaardigt geen volle batterij).
-                    goedkoopst = min(p for p, _ in kandidaten)
-                    drempel = (goedkoopst + slijtage) / factor
-                    nu_q = kwartier_start(nu)
-                    # Een paar keer rekenen: hoeveel nodig is, hangt af van wanneer er geladen wordt (tot dan levert
-                    # de batterij nog aan het huis), en wanneer er geladen wordt, hangt af van hoeveel nodig is.
-                    # (bij gelijke prijs liever later laden: dichter bij de dure uren, minder lang 'stilstaan')
-                    eerste = min(q for _, q in kandidaten)
-                    for _ in range(4):
-                        dure_kwh = sum(self.huis_kwh_op(q, nu) for q, p in reeks
-                                       if eerste < q <= eerste + 24 * 3600 and p >= drempel)
-                        in_batterij = max(soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
-                        if s.get("bat_bron", "auto") != "net":  # bij 'Huis gebruikt: Net' levert ze tussendoor niet
-                            tussendoor = sum(self.huis_kwh_op(q, nu) for q, _ in reeks if nu_q <= q < eerste)
-                            in_batterij = max(in_batterij - tussendoor, 0)
-                        nodig_kwh = min(ruimte_kwh, max(dure_kwh - in_batterij, 0) / 0.95)
-                        aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
-                        uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
-                        if not uit or min(uit) == eerste:
-                            break
-                        eerste = min(uit)
-                    reden = (f"{nodig_kwh:.1f} kWh nodig voor de kwartieren vanaf {drempel:.3f} €/kWh "
-                             f"({dure_kwh:.1f} kWh verbruik, {in_batterij:.1f} kWh nog in de batterij bij het laden)")
+                nu_q = kwartier_start(nu)
+                toegestaan_tot = float(s.get("bat_prijsgrens_toestaan_tot") or 0)
+                negeren = s.get("bat_prijsgrens_modus", "vraag") == "negeren"
+                # Maximumprijs: geldt niet als je ze (tijdelijk of altijd) losliet
+                grens_van = (lambda q: 99.0) if negeren else (
+                    lambda q: 99.0 if q < toegestaan_tot else s["bat_prijsgrens"])
+                uit, plan, reden = self._bat_plan(nu, reeks, grens_van)
                 self.bat_laad_reden = reden if uit else ""
-                # Wat er echt geladen wordt (voor de uitleg): niet het doel, maar wat de dure uren nodig hebben.
-                if uit:
-                    kwh = min(nodig_kwh, aantal * vermogen / 1000 * 0.25)
-                    self.bat_laad_plan = {"kwh": round(kwh, 1),
-                                          "tot": int(round(min(doel, soc + kwh * 0.95 / max(cap, 1) * 100)))}
-                else:
-                    self.bat_laad_plan = None
-                # Kleine gaten (max. 45 min) opvullen als die kwartieren nauwelijks duurder zijn,
-                # zodat de batterij in één blok laadt i.p.v. telkens te starten en te stoppen.
-                if uit:
-                    prijs_van = dict(reeks)
-                    grens = max(prijs_van[q] for q in uit) + 0.01
-                    gekozen = sorted(uit)
-                    for a_, b_ in zip(gekozen, gekozen[1:]):
-                        gat = range(a_ + KWARTIER, b_, KWARTIER)
-                        if 0 < len(gat) <= 3 and all(prijs_van.get(q, 99) <= grens for q in gat):
-                            uit.update(gat)
+                self.bat_laad_plan = plan
+                # Voorstel: zou laden lonen als de maximumprijs er niet was? Dan tonen + melden (eenmalig toestaan).
+                self.bat_voorstel = None
+                if not negeren and s.get("bat_prijsgrens_modus", "vraag") == "vraag":
+                    vrij, vplan, _ = self._bat_plan(nu, reeks, lambda q: 99.0)
+                    extra = sorted(q for q in vrij - uit if q >= nu_q)
+                    if extra and vplan:
+                        prijs_van = dict(reeks)
+                        # eerste aaneengesloten blok van de extra kwartieren
+                        blok = [extra[0]]
+                        for q in extra[1:]:
+                            if q - blok[-1] > KWARTIER * 4:
+                                break
+                            blok.append(q)
+                        laad = sum(prijs_van[q] for q in blok) / len(blok)
+                        kwh = vplan["kwh"] - ((plan or {}).get("kwh") or 0)
+                        dure = vplan.get("dure_gem")
+                        winst = kwh * 0.95 * (dure or 0) - kwh * (laad + s.get("bat_slijtage", 0.0)) if dure else None
+                        if kwh >= 0.5 and (winst is None or winst > 0.05):
+                            self.bat_voorstel = {"van": blok[0], "tot": blok[-1] + KWARTIER, "prijs": round(laad, 3),
+                                                 "dure_prijs": round(dure, 3) if dure else None, "kwh": round(kwh, 1),
+                                                 "winst": round(winst, 2) if winst is not None else None,
+                                                 "grens": s["bat_prijsgrens"]}
         self._bat_cache = (nu, uit)
         return uit
 
@@ -2870,6 +2913,30 @@ class Regelaar(analyse.AnalyseMixin):
         prijs_txt = f"{v['gem_prijs']:.3f}".replace(".", ",")
         return (f"Volgende laadmoment: {dag} {lokale_tijd(v['van'])}–{lokale_tijd(v['tot'])} "
                 f"(gem. € {prijs_txt}/kWh). " + self._laad_hoeveel(nu))
+
+    def _bat_voorstel_melden(self, nu):
+        """Laden zou lonen maar ligt boven je maximumprijs: één melding per voorstel, ruim op voorhand."""
+        s = self.settings
+        t = s.get("bat_prijsgrens_toestaan_tot") or 0
+        if t and t <= nu:
+            s["bat_prijsgrens_toestaan_tot"] = 0  # eenmalige toestemming voorbij
+            self.settings_bestand.bewaren(s)
+        if not s.get("bat_netladen") or s.get("bat_prijsgrens_modus", "vraag") != "vraag":
+            return
+        self.bat_laad_kwartieren(nu)
+        v = self.bat_voorstel
+        if not v or self._voorstel_gemeld == v["van"]:
+            return
+        self._voorstel_gemeld = v["van"]
+        dag = "vandaag" if lokale_tijd(v["van"], "%d") == lokale_tijd(nu, "%d") else "morgen"
+        p = lambda x: f"€ {x:.2f}".replace(".", ",")  # noqa: E731
+        tekst = (f"{dag.capitalize()} {lokale_tijd(v['van'])}–{lokale_tijd(v['tot'])} kost stroom ± {p(v['prijs'])}/kWh"
+                 + (f", later ± {p(v['dure_prijs'])}/kWh" if v.get("dure_prijs") else "")
+                 + f". Dat is boven je maximumprijs ({p(v['grens'])}), maar ± {v['kwh']:.1f} kWh laden loont toch"
+                 + (f" (± {p(v['winst'])} goedkoper)" if v.get("winst") else "")
+                 + ". Open Kwartiermeester → Batterij en tik 'Toch laden' om het toe te staan.")
+        self.gebeurtenis("Batterij: laden loont boven je maximumprijs – " + tekst)
+        self.melding("batterij", "🔋 Batterij laden loont – boven je maximumprijs", tekst, wacht_s=0)
 
     def bat_laad_tot(self, nu):
         """Tot welk niveau netladen naar verwachting gaat: met 'slim' alleen wat de dure uren nodig hebben."""
@@ -4171,6 +4238,22 @@ class Regelaar(analyse.AnalyseMixin):
                     if str(waarde) in ("auto", "net", "batterij"):
                         s[sleutel] = str(waarde)
                     continue
+                if sleutel == "bat_prijsgrens_modus":
+                    if str(waarde) in ("vraag", "negeren", "streng"):
+                        s[sleutel] = str(waarde)
+                        self._bat_cache = None
+                    continue
+                if sleutel == "bat_prijsgrens_toestaan_tot":
+                    try:
+                        t = float(waarde or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if t == 0 or time.time() < t <= time.time() + 48 * 3600:
+                        s[sleutel] = t
+                        self._bat_cache = None
+                        if t:
+                            self.gebeurtenis(f"Batterij: laden boven de maximumprijs eenmalig toegestaan tot {lokale_tijd(t)}")
+                    continue
                 if sleutel == "netsoort":
                     if str(waarde) in ("230", "400"):
                         s[sleutel] = str(waarde)
@@ -4466,6 +4549,9 @@ class Regelaar(analyse.AnalyseMixin):
                 "prijzen_tot": (max(self.prijzen.epex) + KWARTIER) if self.prijzen.epex else None,
                 "bat_vensters": self.bat_vensters(nu),
                 "bat_uitleg": self.bat_uitleg(nu),
+                "bat_voorstel": self.bat_voorstel,
+                "bat_toegestaan_tot": (self.settings.get("bat_prijsgrens_toestaan_tot") or 0)
+                if (self.settings.get("bat_prijsgrens_toestaan_tot") or 0) > nu else None,
                 "laadpaal": {
                     "gekoppeld": self.lp_gekoppeld(), "vermogen_w": None if self.lp_w is None else round(self.lp_w),
                     "verbonden": self.lp_verbonden, "aan": self.lp_aan, "stroom_a": self.lp_ingesteld_a,
