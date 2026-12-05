@@ -471,6 +471,15 @@
     <div class="card" style="margin-top:14px">
       <h2>🔌 Laadsessies <span class="legend"><a href="api/export.csv?soort=sessies" download>CSV voor Excel</a></span></h2>
       <div style="overflow-x:auto"><table class="tabel" id="sessies-maand"></table></div>
+      <h3>📄 Maandrapport voor je werkgever <span class="saved">Opgeslagen ✓</span></h3>
+      <div class="sub">Een afdrukbaar overzicht per wagen en maand (bewaren als PDF), met de vergoeding aan het CREG-tarief – het maximale vaste bedrag per kWh dat de fiscus aanvaardt voor thuisladen van een bedrijfswagen – of aan je eigen tarief.</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:8px">
+        <div class="f"><label>Maand</label><select id="rap-maand"></select></div>
+        <div class="f"><label>Wagen</label><select id="rap-wagen"></select></div>
+        <div class="f"><label>Gewest <span class="hint">voor het CREG-tarief</span></label><select data-k="laad_gewest"><option value="vlaanderen">Vlaanderen</option><option value="brussel">Brussel</option><option value="wallonie">Wallonië</option></select></div>
+        <div class="f"><label>Eigen tarief <span class="hint">€/kWh, 0 = CREG</span></label><input type="number" step="0.001" data-k="laad_tarief_eigen"></div>
+      </div>
+      <a class="btn2" id="rap-link" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px">📄 Maandrapport openen</a>
       <h3>Laatste sessies</h3>
       <div style="overflow-x:auto"><table class="tabel" id="sessies-lijst"></table></div>
     </div>
@@ -2380,11 +2389,20 @@ function tekenVertrek(s, w) {
 }
 
 let sessiesT = 0;
+function lokaleMaand() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+function rapLink() { $("rap-link").href = `rapport/laden?maand=${encodeURIComponent($("rap-maand").value || lokaleMaand())}&wagen=${encodeURIComponent($("rap-wagen").value || "")}`; }
+document.addEventListener("change", e => { if (e.target && (e.target.id === "rap-maand" || e.target.id === "rap-wagen")) rapLink(); });
 async function laadSessies(forceer) {
   if (!forceer && Date.now() - sessiesT < 60000) return;
   sessiesT = Date.now();
   let d; try { d = await (await fetch("api/sessies")).json(); } catch { return; }
   const maandNaam = m => { const [j, mm] = m.split("-"); return new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"}); };
+  const rm = $("rap-maand"), rw = $("rap-wagen");
+  const maanden = [...new Set([lokaleMaand(), ...d.maanden.map(m => m.maand)])].sort().reverse();
+  const wagens = [...new Set(d.maanden.map(m => m.wagen))];
+  if (rm.options.length !== maanden.length) { const v = rm.value; rm.innerHTML = maanden.map(m => `<option value="${m}">${maandNaam(m)}</option>`).join(""); if (v) rm.value = v; }
+  if (rw.options.length !== wagens.length + 1) { const v = rw.value; rw.innerHTML = wagens.map(w => `<option value="${esc(w)}">${esc(w)}</option>`).join("") + `<option value="">Alle wagens</option>`; if (v !== "") rw.value = v; }
+  rapLink();
   $("sessies-maand").innerHTML = d.maanden.length ? `<thead><tr><th>Maand</th><th>Wagen</th><th>Sessies</th><th>Geladen</th><th>Waarvan zon</th><th>Kost net</th><th>Per kWh</th></tr></thead><tbody>` +
     d.maanden.map(m => `<tr><td>${maandNaam(m.maand)}</td><td><b>${esc(m.wagen)}</b></td><td>${m.sessies}</td><td>${nl(m.kwh, 1)} kWh</td><td>${nl(m.kwh_zon, 1)} kWh</td><td><b>${euro(m.kost, 2)}</b></td><td>${m.kwh > 0 ? euro(m.kost / m.kwh) : "–"}</td></tr>`).join("") + "</tbody>"
     : `<tbody><tr><td class="sub">Nog geen laadsessies – ze worden vanaf nu bijgehouden.</td></tr></tbody>`;
