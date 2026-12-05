@@ -1495,6 +1495,9 @@ function render(s) {
   const zc = s.zon_correctie;
   $("zon-corr").innerHTML = zc ? `De laatste ${zc.dagen} dagen: voorspeld ${nl(zc.voorspeld_kwh, 0)} kWh, echt ${nl(zc.echt_kwh, 0)} kWh. ` +
       (s.instellingen.zon_correctie ? `Kwartiermeester rekent met <b>${nl(zc.factor * 100, 0)} %</b> van de voorspelling.` : "Bijstellen staat uit.")
+      + (zc.uren && s.instellingen.zon_correctie ? `<br>Per uur bijgesteld: ` + Object.entries(zc.uren).map(([u, f]) =>
+          `<span style="white-space:nowrap">${u}u <b class="${f < 0.85 ? "bad-t" : f > 1.15 ? "ok-t" : ""}">${nl(f * 100, 0)} %</b></span>`).join(" · ")
+          + `<div class="sub">Onder 100 % = je panelen brengen op dat uur minder op dan voorspeld (bv. schaduw), boven 100 % = meer.</div>` : "")
     : "Nog te weinig dagen om de voorspelling te vergelijken (minstens 5, met een zonneteller).";
   const bk = s.backup_laatst;
   $("bk-status").textContent = bk ? `Laatste back-up: ${new Date(bk.ts * 1000).toLocaleString("nl-BE")} – ${bk.pad}` : "Nog geen automatische back-up.";

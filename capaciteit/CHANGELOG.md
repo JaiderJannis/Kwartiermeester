@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.17.0
+- **Zonnevoorspelling per uur bijgesteld:** Kwartiermeester bewaart elke avond de voorspelling per uur voor morgen en vergelijkt die met wat je panelen op elk uur echt opbrachten. Zo leert hij bv. dat een boom 's ochtends schaduw geeft, of dat je panelen 's avonds meer opbrengen dan voorspeld. Na 5 dagen met een detailvoorspelling (Solcast of Forecast.Solar) rekent hij per uur bij; tot dan met één factor voor de hele dag. Je ziet de factoren bij Instellingen → Zon.
+
 ## 5.16.0
 - **Verwachting komende uren** (tabblad Batterij): een grafiek van hoe je batterij-% de komende 36 uur verloopt volgens het plan van Kwartiermeester – met je verbruiksprofiel, de zonnevoorspelling, de prijzen en de momenten van netladen. Eronder: de verwachte kosten, hoeveel kWh van het net, wanneer de batterij het laagst staat, en hoeveel duurder het zou zijn zonder netladen en sparen (wat er op het einde nog in de batterij zit telt mee).
 

@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.16.0"
+VERSIE = "5.17.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2504,7 +2504,7 @@ class Regelaar(analyse.AnalyseMixin):
         self.spaar_info = uit
         return uit
 
-    def zon_kwh_tussen(self, van, tot):
+    def zon_kwh_tussen(self, van, tot, ruw=False):
         """Verwachte zonne-opbrengst (kWh) tussen twee tijdstippen. Gebruikt de detailvoorspelling van Solcast
         (detailedForecast) of een 'watts'-attribuut als die er is, anders een dagcurve over de dagtotalen."""
         s = self.settings
@@ -2527,14 +2527,19 @@ class Regelaar(analyse.AnalyseMixin):
                     punten.append((datetime.fromisoformat(str(t_str).replace("Z", "+00:00")).timestamp(), float(w)))
                 except (ValueError, TypeError):
                     pass
+        self._zon_detail = bool(punten)
         if punten:
             punten = sorted(set(punten))
+            # Per uur bijgesteld als dat geleerd is (zie zon_uurfactoren), anders met één factor voor de dag.
+            uurf = None if ruw or not s.get("zon_correctie", True) else self.zon_uurfactoren()
+            dagf = 1.0 if ruw else self.zon_factor()
             kwh = 0.0
             for (t0, w0), (t1, _) in zip(punten, punten[1:] + [(punten[-1][0] + 1800, 0)]):
                 a, b = max(t0, van), min(t1, tot)
                 if b > a:
-                    kwh += w0 * (b - a) / 3600 / 1000
-            return kwh * self.zon_factor()
+                    f = uurf.get(datetime.fromtimestamp(a).hour, dagf) if uurf else dagf
+                    kwh += w0 * (b - a) / 3600 / 1000 * f
+            return kwh
         # Geen detail: dagtotaal verdelen over een boog van 8 tot 18 u
         def deel(dag_ts, totaal_kwh, a, b):
             begin = datetime.fromtimestamp(dag_ts).replace(hour=8, minute=0, second=0).timestamp()
