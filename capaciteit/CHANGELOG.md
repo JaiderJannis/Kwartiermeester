@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.21.0
+- **Widget op je gsm:** nieuwe sensoren in Home Assistant (apparaat Kwartiermeester, via MQTT) die passen in een widget van de Home Assistant-app: *Samenvatting* (bv. "⚡ 1,2/2,5 kW · 🔋 54 % · 🚗 65 % · € 0,29"), *Kwartier tot nu*, *Kwartier t.o.v. doel* (%), *Thuisbatterij*, *Auto batterij* en *Groen op het net*. Hoe je de widget toevoegt staat bij Instellingen → App en pincode.
+
 ## 5.20.0
 - **🌱 Groen laden** (Laadpaal → Slim laden): Kwartiermeester haalt elk uur de voorspelling op van het aandeel zon en wind op het Belgische net (energy-charts.info) en kiest voor je laadplan liever de groene kwartieren. Je bepaalt zelf hoeveel groen meer mag kosten (standaard 5 cent per kWh bij 100 % hernieuwbaar). Je ziet ook hoe groen het net nu is en wanneer het vandaag het groenst wordt.
 
