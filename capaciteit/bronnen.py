@@ -147,6 +147,7 @@ REG_GEDWONGEN_ONTLAAD_W = 47249  # U32
 REG_NETLADEN_W = 47242         # U32 W  maximaal laadvermogen van het net
 REG_NETLADEN_MAX = 47244       # U32 W
 REG_APC = 47415                # U16 actief-vermogenregeling
+REG_SOH_KALIBRATIE = 37926     # U16 0 idle, 1 vereist, 2 bezig (batterijcontrole)
 REG_APC_W = 47416              # I32
 REG_APC_PCT = 47418            # I16
 
@@ -170,6 +171,7 @@ class HuaweiLokaal:
         "sensor.huawei_lokaal_batteries_state_of_capacity": ("Batterijpercentage (Huawei lokaal)", "%"),
         "sensor.huawei_lokaal_batteries_charge_discharge_power": ("Batterij laden/ontladen (Huawei lokaal)", "W"),
         "sensor.huawei_lokaal_active_power_control_mode": ("Actief vermogen regelmodus (Huawei lokaal)", None),
+        "sensor.huawei_lokaal_batteries_soh_calibration_status": ("Batterijcontrole (Huawei lokaal)", None),
         "number.huawei_lokaal_batteries_maximum_charging_power": ("Maximaal laadvermogen (Huawei lokaal)", "W"),
         "number.huawei_lokaal_batteries_maximum_discharging_power": ("Maximaal ontlaadvermogen (Huawei lokaal)", "W"),
         "number.huawei_lokaal_batteries_grid_charge_maximum_power": ("Maximaal laadvermogen van het net (Huawei lokaal)", "W"),
@@ -270,6 +272,8 @@ class HuaweiLokaal:
                     # instellingen veranderen zelden: minder vaak lezen
                     for ent, (reg, _m) in self.NUMMERS.items():
                         w[ent] = self._blok(reg, 2, _u32)
+                    w["sensor.huawei_lokaal_batteries_soh_calibration_status"] = self._blok(
+                        REG_SOH_KALIBRATIE, 1, lambda r: {0: "Idle", 1: "Required", 2: "In progress"}.get(r[0], str(r[0])))
                     w["sensor.huawei_lokaal_active_power_control_mode"] = self._blok(
                         REG_APC, 1, lambda r: APC_NAMEN.get(r[0], f"mode {r[0]}"))
                     self.instellingen_gelezen = nu

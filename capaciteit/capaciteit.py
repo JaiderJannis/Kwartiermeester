@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.21.0"
+VERSIE = "5.22.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -837,6 +837,10 @@ class Regelaar(analyse.AnalyseMixin):
         self.bat_laad_reden = ""           # waarom netladen (voor het logboek)
         self.bat_laad_plan = None          # {"kwh", "tot"}: hoeveel netladen met 'slim' echt laadt
         self.bat_voorstel = None           # laden zou lonen, maar boven de maximumprijs (zie _bat_voorstel_melden)
+        self.bat_kalibratie = None         # Huawei batterijcontrole (SOH-kalibratie): None, "vereist" of "bezig"
+        self.soh_entiteit = None
+        self._soh_zoek_t = 0.0
+        self._soh_lees_t = 0.0
         self._voorstel_gemeld = None
         self.gedwongen_stop_fout = 0.0     # laatste mislukte stop (opnieuw proberen na 60 s)
         self.gedwongen_opgeruimd = False   # bij de start één keer een oude opdracht op de omvormer stoppen
@@ -2330,10 +2334,61 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         toegestaan = min(max(batt + ruimte, 0), s["batterij_max_w"])
         return int(round(toegestaan / 100) * 100)
 
+    def _kalibratie_bijwerken(self, nu):
+        """Huawei kalibreert af en toe de batterij (batterijcontrole / SOH-kalibratie): een volledige laad- en
+        ontlaadbeurt die de omvormer zelf stuurt. Herkennen, zodat Kwartiermeester niet tegenwerkt en het uitlegt."""
+        if nu - self._soh_lees_t < 60:
+            return
+        self._soh_lees_t = nu
+        if not self.soh_entiteit and nu - self._soh_zoek_t > 3600:
+            self._soh_zoek_t = nu
+            try:
+                kand = sorted((t["entity_id"] for t in self.ha.alle_toestanden()
+                               if re.fullmatch(r"sensor\.\w*soh_calibration_status(_\d+)?", t.get("entity_id", ""))
+                               and "pack_" not in t["entity_id"]), key=len)
+                self.soh_entiteit = kand[0] if kand else None
+            except Exception:  # noqa: BLE001
+                pass
+        if not self.soh_entiteit:
+            return
+        try:
+            st = str(self.ha.toestand(self.soh_entiteit)["state"]).strip().lower().replace("_", " ")
+        except Exception:  # noqa: BLE001
+            return
+        nieuw = ("bezig" if st in ("in progress", "2", "bezig", "calibrating", "kalibreren") else
+                 "vereist" if st in ("required", "1", "pending", "vereist", "nodig") else None)
+        oud = self.bat_kalibratie
+        if nieuw == oud:
+            return
+        self.bat_kalibratie = nieuw
+        self._bat_cache = None
+        if nieuw == "bezig":
+            self.gebeurtenis("Huawei batterijcontrole gestart: de omvormer laadt en ontlaadt de batterij volledig. "
+                             "Kwartiermeester stuurt de batterij tot het klaar is niet.")
+            self.melding("batterij", "🔋 Huawei controleert de batterij",
+                         "De omvormer laadt de batterij volledig op en ontlaadt ze daarna (kalibratie). Tijdens de controle "
+                         "kan ze anders werken dan je gewoon bent. Kwartiermeester laat de batterij zolang met rust.", wacht_s=0)
+        elif nieuw == "vereist":
+            self.gebeurtenis("Huawei wil de batterij controleren (in afwachting) – dat start vanzelf.")
+        elif oud == "bezig":
+            self.gebeurtenis("Huawei batterijcontrole klaar: Kwartiermeester stuurt de batterij weer.")
+            self.melding("batterij", "🔋 Batterijcontrole klaar", "Kwartiermeester stuurt de batterij weer zoals ingesteld.",
+                         wacht_s=0)
+
     def _batterij_sturen(self, nu, ber):
         s = self.settings
         nummer = self.ent.get("entiteit_batterij_max_laden")
         sturen = s["actief"] and s["batterij_sturen"]
+        try:
+            self._kalibratie_bijwerken(nu)
+        except Exception as e:  # noqa: BLE001
+            log.info("Batterijcontrole nakijken mislukt: %s", e)
+        if sturen and self.bat_kalibratie == "bezig":
+            # Huawei kalibreert: niets tegenhouden of opdragen, alles vrijgeven tot het klaar is.
+            if not self.batt_vrijgegeven and nu - getattr(self, "_vrijgeven_poging", 0.0) >= 60:
+                self._vrijgeven_poging = nu
+                self.batterij_vrijgeven("Huawei batterijcontrole")
+            return
         if not sturen:
             if not self.batt_vrijgegeven and nu - getattr(self, "_vrijgeven_poging", 0.0) >= 60:
                 self._vrijgeven_poging = nu  # lukt het niet, dan een minuut later opnieuw
@@ -2973,6 +3028,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
 
     def bat_uitleg(self, nu):
         s = self.settings
+        if self.bat_kalibratie == "bezig":
+            return ("Huawei controleert de batterij (kalibratie): de omvormer laadt ze volledig op en ontlaadt ze daarna. "
+                    "Kwartiermeester stuurt de batterij zolang niet.")
         if s.get("bat_netladen_nu"):
             return (f"Laadt nu van het net tot {s['bat_doel_soc']} %, ongeacht de prijs (binnen je piekbudget)."
                     if self.netladen_actief else f"Nu laden gevraagd tot {s['bat_doel_soc']} % – start binnen een minuut.")
@@ -4693,6 +4751,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "bat_vensters": self.bat_vensters(nu),
                 "bat_uitleg": self.bat_uitleg(nu),
                 "bat_voorstel": self.bat_voorstel,
+                "bat_kalibratie": self.bat_kalibratie,
                 "bat_toegestaan_tot": (self.settings.get("bat_prijsgrens_toestaan_tot") or 0)
                 if (self.settings.get("bat_prijsgrens_toestaan_tot") or 0) > nu else None,
                 "bat_toegestaan_van": self.settings.get("bat_prijsgrens_toestaan_van") or None,

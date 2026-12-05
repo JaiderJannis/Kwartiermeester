@@ -1666,7 +1666,10 @@ function render(s) {
       + (vs.dure_prijs ? `, later ± ${euro(vs.dure_prijs)}/kWh` : "") + ` · ± ${nl(vs.kwh, 1)} kWh` + (vs.winst ? ` · ± ${euro(vs.winst, 2)} goedkoper` : "")
       + `<br><button type="button" class="btn2" data-toestaan="${vs.tot}" data-toestaan-van="${vs.van}">🔋 Toch laden in dit venster</button>`
       + `<div class="sub" style="margin-top:4px">Laadt pas in dat venster, niet meteen. Altijd automatisch? Kies bij Batterij → Op dure dagen: "Gewoon laden als het loont".</div></div>` : "";
-  document.querySelectorAll("[data-voorstel]").forEach(el => { if (el.innerHTML !== vsHtml) el.innerHTML = vsHtml; });
+  const kal = s.bat_kalibratie === "bezig" ? `<div class="voorstel">🔧 <b>Huawei controleert de batterij.</b> De omvormer laadt ze volledig op en ontlaadt ze daarna om het batterij-% te kalibreren. Dat kan enkele uren duren; ondertussen kan de batterij anders werken dan je gewoon bent. Kwartiermeester laat ze zolang met rust en neemt daarna vanzelf weer over.</div>`
+    : s.bat_kalibratie === "vereist" ? `<div class="voorstel ok">🔧 Huawei wil de batterij binnenkort controleren (<i>in afwachting</i>). Dat start vanzelf; je hoeft niets te doen.</div>` : "";
+  const vsTot = kal + vsHtml;
+  document.querySelectorAll("[data-voorstel]").forEach(el => { if (el.innerHTML !== vsTot) el.innerHTML = vsTot; });
   $("bat-grens-modus").style.display = ins.bat_slim ? "" : "none";
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
   $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
