@@ -99,6 +99,9 @@ class AnalyseMixin:
         self._morgen_gemeld = None
         self._det = None
         self.zon_voorspeld = {}
+        self.zon_voorspeld_uur = {}   # dag -> {uur: kWh} (ruwe voorspelling, om per uur bij te stellen)
+        self._zonu_cache = (0.0, None)
+        self._zon_detail = False
         self._alarm_bezig = False
         self._week_gemeld = None
         self.backup_laatst = None
@@ -108,7 +111,7 @@ class AnalyseMixin:
 
     def _analyse_state(self):
         return {"update_gemeld": self._update_gemeld, "morgen_gemeld": self._morgen_gemeld,
-                "zon_voorspeld": self.zon_voorspeld, "alarm_bezig": self._alarm_bezig,
+                "zon_voorspeld": self.zon_voorspeld, "zon_voorspeld_uur": self.zon_voorspeld_uur, "alarm_bezig": self._alarm_bezig,
                 "week_gemeld": self._week_gemeld, "backup_laatst": self.backup_laatst,
                 "zelfcontrole_maand": self._zelfcontrole_gedaan}
 
@@ -117,6 +120,7 @@ class AnalyseMixin:
         self._update_gemeld = st.get("update_gemeld")
         self._morgen_gemeld = st.get("morgen_gemeld")
         self.zon_voorspeld = st.get("zon_voorspeld") or {}
+        self.zon_voorspeld_uur = st.get("zon_voorspeld_uur") or {}
         self._alarm_bezig = bool(st.get("alarm_bezig"))
         self._week_gemeld = st.get("week_gemeld")
         self.backup_laatst = st.get("backup_laatst")
@@ -775,8 +779,22 @@ class AnalyseMixin:
         if d.hour < 7 and getattr(self, "zon_vandaag_rest_ruw", None) is not None:
             vandaag = d.strftime("%Y-%m-%d")
             self.zon_voorspeld.setdefault(vandaag, round(self.zon_vandaag_rest_ruw, 2))
+        # Ook per uur bewaren (als de voorspelling detail per uur/halfuur heeft), om per uur bij te stellen:
+        # schaduw van een boom 's ochtends of een gevel die 's avonds zon vangt, ziet een daggemiddelde niet.
+        for dag_dt, mag in ((d + timedelta(days=1), d.hour >= 20), (d, d.hour < 7)):
+            dag = dag_dt.strftime("%Y-%m-%d")
+            if mag and dag not in self.zon_voorspeld_uur:
+                begin = dag_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+                try:
+                    uren = {str(u): round(self.zon_kwh_tussen(begin + u * 3600, begin + (u + 1) * 3600, ruw=True), 3)
+                            for u in range(4, 23)}
+                except Exception:  # noqa: BLE001
+                    uren = {}
+                if self._zon_detail and sum(uren.values()) >= 0.5:
+                    self.zon_voorspeld_uur[dag] = uren
         grens = (d - timedelta(days=60)).strftime("%Y-%m-%d")
         self.zon_voorspeld = {k: v for k, v in self.zon_voorspeld.items() if k >= grens}
+        self.zon_voorspeld_uur = {k: v for k, v in self.zon_voorspeld_uur.items() if k >= grens}
 
     def zon_correctie_info(self):
         nu = time.time()
@@ -788,13 +806,47 @@ class AnalyseMixin:
         paren = [(v, dagen[k]["zon_kwh"]) for k, v in self.zon_voorspeld.items()
                  if k != vandaag and k in dagen and dagen[k].get("zon_kwh") is not None and v >= 1]
         info = None
+        uren = self.zon_uurfactoren() if self.settings.get("zon_correctie", True) else None
         if len(paren) >= 5:
             voorspeld, echt = sum(p[0] for p in paren), sum(p[1] for p in paren)
             ruw = echt / voorspeld if voorspeld else 1.0
             info = {"dagen": len(paren), "voorspeld_kwh": round(voorspeld, 1), "echt_kwh": round(echt, 1),
                     "verhouding": round(ruw, 3), "factor": round(min(max(ruw, 0.5), 1.5), 3)}
+        if info is not None and uren:
+            info["uren"] = {str(u): v for u, v in sorted(uren.items())}
         self._zonf_cache = (nu, (info or {}).get("factor", 1.0), info)
         return info
+
+    def zon_uurfactoren(self):
+        """Verhouding echt/voorspeld per uur van de dag (laatste 30 dagen). Alleen uren met genoeg zon en dagen."""
+        nu = time.time()
+        t, f = self._zonu_cache
+        if nu - t < 3600:
+            return f
+        vandaag = datetime.fromtimestamp(nu).strftime("%Y-%m-%d")
+        dagen = sorted(k for k in self.zon_voorspeld_uur if k < vandaag)[-30:]
+        echt = {}
+        if dagen:
+            begin = datetime.strptime(dagen[0], "%Y-%m-%d").timestamp()
+            for r in self.db.details(begin):
+                if "z" in r:
+                    d = datetime.fromtimestamp(r["ts"])
+                    echt.setdefault(d.strftime("%Y-%m-%d"), {}).setdefault(d.hour, 0.0)
+                    echt[d.strftime("%Y-%m-%d")][d.hour] += r["z"]
+        som_v, som_e, n = {}, {}, {}
+        for dag in dagen:
+            if dag not in echt or sum(echt[dag].values()) < 0.3:
+                continue  # geen zonnemeting die dag
+            for u_str, v in self.zon_voorspeld_uur[dag].items():
+                u = int(u_str)
+                som_v[u] = som_v.get(u, 0.0) + v
+                som_e[u] = som_e.get(u, 0.0) + echt[dag].get(u, 0.0)
+                n[u] = n.get(u, 0) + 1
+        f = {u: round(min(max(som_e[u] / som_v[u], 0.3), 1.7), 3)
+             for u in som_v if n[u] >= 5 and som_v[u] >= 1.0}
+        f = f if len(f) >= 3 else None
+        self._zonu_cache = (nu, f)
+        return f
 
     def zon_factor(self):
         if not self.settings.get("zon_correctie", True):
