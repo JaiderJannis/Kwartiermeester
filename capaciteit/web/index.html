@@ -455,6 +455,9 @@
           <div class="f" id="plan-soc"><label>Laden tot</label><div class="eenh"><input type="number" data-k="lp_plan_soc" step="5"><span>%</span></div></div>
           <div class="f"><label>Klaar om</label><input type="time" data-k="lp_plan_vertrek"></div>
           <div class="sub" id="plan-info">&nbsp;</div>
+          <div class="switch" style="margin-top:8px"><label>🌱 Groen laden <span class="hint">kiest liever kwartieren met veel zon en wind op het Belgische net, ook als die iets duurder zijn</span></label><label class="toggle"><input type="checkbox" data-k="lp_groen"><span></span></label></div>
+          <div class="f" id="groen-weging"><label>Hoeveel mag groen meer kosten? <span class="hint">€/kWh bij 100 % hernieuwbaar</span></label><input type="number" step="0.01" data-k="lp_groen_weging"></div>
+          <div class="sub" id="groen-info">&nbsp;</div>
         </div>
       </div>
       <div class="card">
@@ -1659,6 +1662,12 @@ function render(s) {
   $("bat-grens-modus").style.display = ins.bat_slim ? "" : "none";
   $("modus-uitleg").textContent = UITLEG[ins.lp_modus] || "";
   $("slim-blok").style.display = ins.lp_modus === "slim" ? "" : "none";
+  $("groen-weging").style.display = ins.lp_groen ? "" : "none";
+  const gr = s.groen;
+  $("groen-info").innerHTML = !gr ? "Voorspelling van zon en wind op het net nog niet opgehaald."
+    : `Nu <b>${gr.nu == null ? "–" : nl(gr.nu, 0) + " %"}</b> hernieuwbaar ${gr.signaal === 2 ? "🟢" : gr.signaal === 1 ? "🟡" : gr.signaal != null ? "🔴" : ""}`
+      + (gr.beste ? ` · het groenst ${dagTijd(gr.beste.q)} (${nl(gr.beste.aandeel, 0)} %)` : "")
+      + ` <span class="sub">· bron: energy-charts.info</span>`;
   if (!lp.gekoppeld) $("lp-status").innerHTML = `<span class="bad-t">Laadpaal nog niet gekoppeld</span> – kies hiernaast bij <b>Koppeling</b> minstens de laadstroom.`;
   else {
     const verb = lp.verbonden === false ? "geen auto verbonden" : lp.verbonden ? "auto verbonden" : "";
