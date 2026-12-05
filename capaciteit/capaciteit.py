@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.20.0"
+VERSIE = "5.21.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -4029,6 +4029,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             "testmodus": bool(s.get("testmodus")),
             "laadpaal": (self.lp_reden or "–")[:250], "laadvermogen": int(self.lp_doel_w or 0),
             "batterij": bat, "besparing_maand": round(maand["besparing_eur"], 2), "besparing_jaar": round(jaar["besparing_eur"], 2),
+            **self._widget_waarden(nu, ber),
             "negatieve_prijs": self.neg_nu, "piek_dreigt": ber["prognose_w"] > self.doel_w(nu),
             "lp_modus_naam": MQTT_MODI.get(s["lp_modus"], s["lp_modus"]),
             "bat_bron_naam": {"auto": "Automatisch", "net": "Net", "batterij": "Batterij"}.get(s.get("bat_bron", "auto"), "Automatisch"),
@@ -4104,6 +4105,26 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.info("Sensor %s naar HA sturen mislukt: %s", eid, e)
                 break
+
+    def _widget_waarden(self, nu, ber):
+        """Korte waarden voor een widget op je gsm (via de MQTT-sensoren in Home Assistant)."""
+        doel = self.doel_w(nu) or 1
+        prognose = ber["prognose_w"]
+        g = self.groen_info(nu) if hasattr(self, "groen_info") else None
+        kw = lambda w: f"{w / 1000:.1f}".replace(".", ",")  # noqa: E731
+        delen = [f"⚡ {kw(prognose)}/{kw(doel)} kW"]
+        if self.soc is not None:
+            delen.append(f"🔋 {self.soc:.0f} %")
+        if self.auto_soc is not None and self.lp_verbonden is not False:
+            delen.append(f"🚗 {self.auto_soc:.0f} %")
+        p = self.prijs_nu(nu)
+        if p is not None:
+            delen.append(f"€ {p:.2f}".replace(".", ","))
+        return {"samenvatting": " · ".join(delen)[:250], "kwartier_nu": int(round(self.q_wh * 4)),
+                "piek_procent": int(round(prognose / doel * 100)),
+                "batterij_soc": None if self.soc is None else round(self.soc),
+                "auto_soc": None if self.auto_soc is None else round(self.auto_soc),
+                "groen": None if not g or g.get("nu") is None else round(g["nu"])}
 
     def _goedkoopste_uren(self, nu, uren):
         """De goedkoopste kwartieren van deze kalenderdag (samen 'uren' uur)."""
@@ -5004,6 +5025,13 @@ MQTT_ENTITEITEN = [
     ("switch", "neg_actief", "Bescherming negatieve prijzen", {"icon": "mdi:cash-minus"}),
     ("switch", "vakantie", "Vakantiemodus", {"icon": "mdi:palm-tree"}),
     ("sensor", "update", "Nieuwe versie", {"icon": "mdi:update"}),
+    # Voor widgets op je gsm (Home Assistant-app): korte, kant-en-klare waarden
+    ("sensor", "samenvatting", "Samenvatting", {"icon": "mdi:view-dashboard-variant"}),
+    ("sensor", "kwartier_nu", "Kwartier tot nu", {"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement", "icon": "mdi:timer-outline"}),
+    ("sensor", "piek_procent", "Kwartier t.o.v. doel", {"unit_of_measurement": "%", "state_class": "measurement", "icon": "mdi:gauge"}),
+    ("sensor", "batterij_soc", "Thuisbatterij", {"unit_of_measurement": "%", "device_class": "battery", "state_class": "measurement"}),
+    ("sensor", "auto_soc", "Auto batterij", {"unit_of_measurement": "%", "device_class": "battery", "state_class": "measurement", "icon": "mdi:car-electric"}),
+    ("sensor", "groen", "Groen op het net", {"unit_of_measurement": "%", "state_class": "measurement", "icon": "mdi:leaf"}),
     ("number", "doel_w", "Doel kwartierpiek", {"min": 2500, "max": 20000, "step": 100, "mode": "box", "unit_of_measurement": "W", "icon": "mdi:target"}),
 ]
 
