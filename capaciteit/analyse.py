@@ -676,6 +676,51 @@ class AnalyseMixin:
             return self.huis_kwh_per_kwartier(nu)
         return min(max(w, 0.02), 1.5)
 
+    # ------------------------------------------------------------- contracten vergelijken
+    @staticmethod
+    def _is_nacht(ts):
+        """Tweevoudig uurtarief (Fluvius): nacht = 22–7 u op weekdagen en het hele weekend."""
+        d = datetime.fromtimestamp(ts)
+        return d.weekday() >= 5 or d.hour >= 22 or d.hour < 7
+
+    def contract_vergelijken(self, dagen=90):
+        """Wat had je betaald met andere contracten, met je eigen kwartierverbruik?
+        Prijzen all-in per kWh (energie + netkosten + heffingen + btw), zoals in de V-test van de VREG.
+        Het capaciteitstarief is voor elk contract hetzelfde en telt niet mee."""
+        s = self.settings
+        nu = time.time()
+        rijen = [r for r in self.db.details(nu - dagen * 86400) if "e" in r and "a" in r]
+        if len(rijen) < 96:
+            return {"genoeg": False, "dagen_data": round(len(rijen) / 96, 1)}
+        periode_d = len(rijen) / 96
+        afname = sum(r["a"] for r in rijen)
+        injectie = sum(r.get("i", 0.0) for r in rijen)
+        nacht_a = sum(r["a"] for r in rijen if self._is_nacht(r["ts"]))
+        nacht_i = sum(r.get("i", 0.0) for r in rijen if self._is_nacht(r["ts"]))
+        c = self.actief_contract(nu) or {}
+        dyn = sum(r["a"] * self.allin(r["e"]) for r in rijen) - sum(r.get("i", 0.0) * (self.injprijs(r["e"]) or 0.0) for r in rijen)
+        dyn += (c.get("vaste_kost") or 0.0) * periode_d / 365
+        # Wat als je met hetzelfde dynamische contract niets had gestuurd? Gemiddelde prijs × verbruik:
+        gem = sum(self.allin(r["e"]) for r in rijen) / len(rijen)
+        uit = {"genoeg": True, "dagen_data": round(periode_d, 1), "afname_kwh": round(afname, 1),
+               "injectie_kwh": round(injectie, 1), "nacht_aandeel": round(nacht_a / afname * 100) if afname else 0,
+               "huidig": {"naam": c.get("naam") or "Je huidige contract", "kosten": round(dyn, 2),
+                          "per_jaar": round(dyn / periode_d * 365), "gem_prijs": round(dyn / afname, 4) if afname else None},
+               "gem_dyn_prijs": round(gem, 4),
+               "betaalde_prijs": round(sum(r["a"] * self.allin(r["e"]) for r in rijen) / afname, 4) if afname else None,
+               "alternatieven": []}
+        for alt in s.get("vergelijk_contracten") or []:
+            dag_p = alt.get("prijs_dag") or 0.0
+            nacht_p = alt.get("prijs_nacht") or dag_p
+            inj = alt.get("injectie") or 0.0
+            k = ((afname - nacht_a) * dag_p + nacht_a * nacht_p - injectie * inj
+                 + (alt.get("vaste_kost") or 0.0) * periode_d / 365)
+            uit["alternatieven"].append({"naam": alt.get("naam") or "Ander contract", "kosten": round(k, 2),
+                                         "per_jaar": round(k / periode_d * 365),
+                                         "verschil_per_jaar": round((k - dyn) / periode_d * 365)})
+        uit["alternatieven"].sort(key=lambda x: x["kosten"])
+        return uit
+
     # ------------------------------------------------------------- batterijvoorspelling
     def bat_voorspelling(self, nu, uren=36):
         """Simuleert per kwartier de komende uren: batterij-%, verbruik, zon, net en kosten,

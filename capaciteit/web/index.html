@@ -261,6 +261,13 @@
               background: rgba(201, 130, 0, .13); border: 1px solid rgba(201, 130, 0, .45); font-size: 14px; line-height: 1.5; }
   .voorstel.ok { background: rgba(31, 138, 91, .13); border-color: rgba(31, 138, 91, .45); }
   .voorstel .btn2 { margin-top: 6px; }
+  .cv-rij { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr) auto; gap: 8px; align-items: end; margin-top: 10px; }
+  .cv-rij label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+  .cv-rij input { width: 100%; min-width: 0; }
+  @media (max-width: 640px) { .cv-rij { grid-template-columns: 1fr 1fr; } .cv-rij input[type=text] { grid-column: 1 / -1; } }
+  .cv-tab { width: 100%; border-collapse: collapse; margin: 10px 0 6px; }
+  .cv-tab th, .cv-tab td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .cv-tab tr.cv-nu td { font-weight: 600; }
   .vsp { margin-top: 8px; width: 100%; }
   .vsp svg { width: 100%; height: auto; display: block; }
   .vsp text { font: 11px system-ui, sans-serif; fill: var(--muted); }
@@ -613,6 +620,14 @@
       <h2>Per maand</h2>
       <div style="overflow-x:auto"><table class="tabel" id="k-tabel"></table></div>
       <div class="sub">Kosten zijn berekend met de EPEX-prijs en je prijsformule. Vaste kosten en het capaciteitstarief zelf zitten er niet in.</div>
+    </div>
+    <div class="card" style="margin-top:14px" id="cv-kaart">
+      <h2>⚖️ Contract vergelijken <span class="saved">Opgeslagen ✓</span></h2>
+      <div class="sub">Wat had je betaald met een ander contract, met je eigen verbruik per kwartier? Vul de prijzen in zoals in de <b>V-test</b> van de VREG: all-in per kWh (energie + netkosten + heffingen, incl. btw). Laat de nachtprijs leeg bij een enkelvoudige meter. Het capaciteitstarief is voor elk contract hetzelfde en telt niet mee.</div>
+      <div id="cv-lijst"></div>
+      <button type="button" class="btn2" id="cv-nieuw" style="margin-top:8px">+ Contract toevoegen</button>
+      <div class="seg seg3" id="cv-periode" style="margin-top:14px"><button data-d="30">30 dagen</button><button data-d="90" class="on">90 dagen</button><button data-d="365">1 jaar</button></div>
+      <div class="status" id="cv-uit" style="margin-top:10px">–</div>
     </div>
   </section>
 
@@ -1080,6 +1095,52 @@ async function delenLaden(toon) {
 }
 $("delen-toon").addEventListener("click", () => delenLaden(true));
 
+// ---------- contract vergelijken ----------
+let CV_D = 90, CV_LIJST = null;
+function cvVeld(i, k, ph, stap) {
+  const v = CV_LIJST[i][k];
+  return `<input type="number" step="${stap}" placeholder="${ph}" data-cv="${i}" data-cvk="${k}" value="${v == null ? "" : v}">`;
+}
+function cvTekenLijst() {
+  $("cv-lijst").innerHTML = CV_LIJST.map((c, i) => `<div class="cv-rij">
+      <input type="text" placeholder="Naam (bv. Engie vast)" data-cv="${i}" data-cvk="naam" value="${esc(c.naam || "")}">
+      <label>dag €/kWh ${cvVeld(i, "prijs_dag", "0,32", "0.001")}</label>
+      <label>nacht €/kWh ${cvVeld(i, "prijs_nacht", "–", "0.001")}</label>
+      <label>injectie €/kWh ${cvVeld(i, "injectie", "0,03", "0.001")}</label>
+      <label>vast €/jaar ${cvVeld(i, "vaste_kost", "60", "1")}</label>
+      <button type="button" class="btn2" data-cvweg="${i}" title="Verwijderen">✕</button></div>`).join("")
+    || `<div class="sub" style="margin-top:8px">Nog geen contract om mee te vergelijken.</div>`;
+}
+function cvBewaar(el) {
+  const lijst = CV_LIJST.filter(c => Number(c.prijs_dag) > 0);
+  post({vergelijk_contracten: lijst}, el).then(() => setTimeout(cvLaden, 400));
+}
+async function cvLaden() {
+  if (CV_LIJST === null) { CV_LIJST = JSON.parse(JSON.stringify((S && S.instellingen.vergelijk_contracten) || [])); cvTekenLijst(); }
+  let v; try { v = await (await fetch("api/contractvergelijk?dagen=" + CV_D)).json(); } catch { return; }
+  if (!v.genoeg) { $("cv-uit").textContent = `Nog te weinig gegevens (${nl(v.dagen_data, 1)} dag met kwartierprijzen). Na een paar dagen kan je vergelijken; met een ingelezen Fluvius-bestand gaat het meteen verder terug.`; return; }
+  const r = [{naam: v.huidig.naam + " (nu)", kosten: v.huidig.kosten, per_jaar: v.huidig.per_jaar, nu: true}, ...v.alternatieven].sort((a, b) => a.kosten - b.kosten);
+  $("cv-uit").innerHTML = `Over ${nl(v.dagen_data, 0)} dagen: ${nl(v.afname_kwh, 0)} kWh van het net (${v.nacht_aandeel} % in de nachturen), ${nl(v.injectie_kwh, 0)} kWh teruggeleverd.`
+    + `<table class="cv-tab"><tr><th>Contract</th><th>Kost</th><th>Per jaar</th><th></th></tr>`
+    + r.map((x, i) => `<tr${x.nu ? ' class="cv-nu"' : ""}><td>${i === 0 ? "🏆 " : ""}${esc(x.naam)}</td><td>${euro(x.kosten, 0)}</td><td>${euro(x.per_jaar, 0)}</td>`
+      + `<td>${x.nu ? "" : `<span class="${x.verschil_per_jaar > 0 ? "ok-t" : "bad-t"}">${x.verschil_per_jaar > 0 ? "+" : "−"} ${euro(Math.abs(x.verschil_per_jaar), 0)}/jaar</span>`}</td></tr>`).join("")
+    + `</table><div class="sub">Je betaalde gemiddeld ${euro(v.betaalde_prijs)}/kWh; de gemiddelde dynamische prijs was ${euro(v.gem_dyn_prijs)}/kWh – het verschil is wat slim verbruiken en de batterij opleveren. + = duurder dan je huidige contract.</div>`;
+}
+document.addEventListener("change", e => {
+  const el = e.target.closest && e.target.closest("[data-cv]");
+  if (!el || !CV_LIJST) return;
+  const i = Number(el.dataset.cv), k = el.dataset.cvk;
+  CV_LIJST[i][k] = k === "naam" ? el.value : (el.value === "" ? null : Number(el.value.replace(",", ".")));
+  cvBewaar(el);
+});
+document.addEventListener("click", e => {
+  const w = e.target.closest && e.target.closest("[data-cvweg]");
+  if (w) { CV_LIJST.splice(Number(w.dataset.cvweg), 1); cvTekenLijst(); cvBewaar(w); return; }
+  const pb = e.target.closest && e.target.closest("#cv-periode button");
+  if (pb) { CV_D = Number(pb.dataset.d); document.querySelectorAll("#cv-periode button").forEach(b => b.classList.toggle("on", b === pb)); cvLaden(); }
+});
+$("cv-nieuw").addEventListener("click", () => { CV_LIJST.push({naam: "", prijs_dag: null, prijs_nacht: null, injectie: null, vaste_kost: null}); cvTekenLijst(); });
+
 // ---------- batterijvoorspelling ----------
 let VSP_T = 0;
 async function voorspellingLaden(forceer) {
@@ -1169,7 +1230,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") { kosten(); gasOverzicht(); }
+  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "batterij") voorspellingLaden(true);
   if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }

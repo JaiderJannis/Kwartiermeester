@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.18.0
+- **Contract vergelijken** (tabblad Verbruik): vul de all-in prijzen van andere contracten in (dag, nacht, injectie, vaste vergoeding – zoals in de V-test van de VREG). Kwartiermeester rekent met je eigen verbruik per kwartier uit wat je over de laatste 30 dagen, 90 dagen of een jaar betaald zou hebben, en per jaar het verschil met je huidige contract. Je ziet ook je gemiddeld betaalde prijs tegenover de gemiddelde dynamische prijs.
+
 ## 5.17.0
 - **Zonnevoorspelling per uur bijgesteld:** Kwartiermeester bewaart elke avond de voorspelling per uur voor morgen en vergelijkt die met wat je panelen op elk uur echt opbrachten. Zo leert hij bv. dat een boom 's ochtends schaduw geeft, of dat je panelen 's avonds meer opbrengen dan voorspeld. Na 5 dagen met een detailvoorspelling (Solcast of Forecast.Solar) rekent hij per uur bij; tot dan met één factor voor de hele dag. Je ziet de factoren bij Instellingen → Zon.
 
