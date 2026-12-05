@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.17.0"
+VERSIE = "5.18.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -181,6 +181,7 @@ DEFAULT_SETTINGS = {
     # Grootverbruikers
     "verbruikers": [],
     "tabs_verbergen": [],
+    "vergelijk_contracten": [],  # andere contracten om mee te vergelijken (all-in prijzen)
     # Delen met de maker – alles standaard uit, elk apart aan te zetten
     "deel_gebruik": False,
     "deel_fouten": False,
@@ -4221,6 +4222,23 @@ class Regelaar(analyse.AnalyseMixin):
                                               "wagens": [str(x) for x in f.get("wagens") or []][:10]}
                     s[sleutel] = schoon
                     continue
+                if sleutel == "vergelijk_contracten":
+                    lijst = []
+                    for c in (waarde if isinstance(waarde, list) else [])[:6]:
+                        if not isinstance(c, dict):
+                            continue
+                        rij = {"naam": str(c.get("naam") or "Ander contract")[:60]}
+                        for k, (lo, hi) in (("prijs_dag", (0, 3)), ("prijs_nacht", (0, 3)), ("injectie", (-1, 2)),
+                                            ("vaste_kost", (0, 1000))):
+                            try:
+                                v = float(c.get(k)) if c.get(k) not in (None, "") else None
+                            except (TypeError, ValueError):
+                                v = None
+                            rij[k] = None if v is None or not math.isfinite(v) else min(max(v, lo), hi)
+                        if rij["prijs_dag"]:
+                            lijst.append(rij)
+                    s[sleutel] = lijst
+                    continue
                 if sleutel == "tabs_verbergen":
                     lijst = waarde if isinstance(waarde, list) else []
                     s[sleutel] = [t for t in dict.fromkeys(str(x) for x in lijst) if t in TABS_VERBERGBAAR]
@@ -5046,6 +5064,12 @@ def maak_handler(regelaar):
                 return self._json(regelaar.gezin())
             if url.path == "/api/gas":
                 return self._json(regelaar.gas_overzicht())
+            if url.path == "/api/contractvergelijk":
+                try:
+                    dagen = min(max(int(float(parse_qs(url.query).get("dagen", ["90"])[0])), 7), 400)
+                except ValueError:
+                    dagen = 90
+                return self._json(regelaar.contract_vergelijken(dagen))
             if url.path == "/api/voorspelling":
                 try:
                     return self._json(regelaar.bat_voorspelling(time.time()) or {})
