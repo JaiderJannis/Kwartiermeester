@@ -672,6 +672,91 @@ class AnalyseMixin:
             return self.huis_kwh_per_kwartier(nu)
         return min(max(w, 0.02), 1.5)
 
+    # ------------------------------------------------------------- batterijvoorspelling
+    def bat_voorspelling(self, nu, uren=36):
+        """Simuleert per kwartier de komende uren: batterij-%, verbruik, zon, net en kosten,
+        met het plan van Kwartiermeester (netladen, sparen) en – ter vergelijking – zonder sturing."""
+        cache = getattr(self, "_voorsp_cache", None)
+        if cache and nu - cache[0] < 300:
+            return cache[1]
+        s = self.settings
+        q0 = (int(nu) // KWARTIER) * KWARTIER
+        reeks = [(q, self.allin(p), self.injprijs(p)) for q, p in self.prijzen.reeks(q0, q0 + uren * 3600)]
+        reeks = [r for r in reeks if r[1] is not None]
+        if len(reeks) < 8 or self.soc is None:
+            uit = None
+            self._voorsp_cache = (nu, uit)
+            return uit
+        cap = max(s["batterij_capaciteit_kwh"], 0.5)
+        min_kwh = s["bat_min_soc"] / 100 * cap
+        max_laad = s["batterij_max_w"] / 1000 * 0.25           # kWh per kwartier
+        net_laad = min(s["batterij_max_w"], self.netladen_max_w or s["batterij_max_w"]) / 1000 * 0.25
+        netlaad_q = set(self.bat_laad_kwartieren(nu)) if s.get("bat_netladen") else set()
+        if s.get("bat_netladen_nu"):
+            netlaad_q |= {q for q, _, _ in reeks[:16]}
+        doel_kwh = (s["bat_doel_soc"] if s.get("bat_netladen_nu") else self.bat_doel_effectief(nu)[0]) / 100 * cap
+        plan_auto = set(self.plan_kwartieren)
+        sp = self.spaar_plan(nu) if s.get("bat_sparen") else {}
+        dure = set(sp.get("dure") or [])
+        eerste_laad = min((q for q in netlaad_q if q > q0), default=None)
+        grens = min((p for q, p, _ in reeks if q in dure), default=None)
+        zon_q = {}
+        for q, _, _ in reeks:
+            try:
+                zon_q[q] = max(self.zon_kwh_tussen(q, q + KWARTIER), 0.0)
+            except Exception:  # noqa: BLE001
+                zon_q[q] = 0.0
+
+        def simuleer(met_sturing):
+            kwh = self.soc / 100 * cap
+            uit, kosten, afname, injectie, geladen_net = [], 0.0, 0.0, 0.0, 0.0
+            for q, p, ip in reeks:
+                huis = self.huis_kwh_op(q, nu)
+                zon = zon_q[q]
+                bat = 0.0                                       # + = laden, − = ontladen (kWh)
+                overschot = zon - huis
+                netladen = met_sturing and q in netlaad_q and kwh < doel_kwh
+                if netladen:
+                    bat = min(net_laad, (doel_kwh - kwh) / 0.95)
+                elif overschot > 0:
+                    bat = min(overschot, max_laad, (cap - kwh) / 0.95)
+                else:
+                    mag = s.get("bat_bron", "auto") != "net" or not met_sturing
+                    if met_sturing and mag and dure and grens is not None and (eerste_laad is None or q < eerste_laad):
+                        # sparen: alleen leveren in de dure kwartieren (of als de prijs er dicht bij ligt)
+                        mag = q in dure or p > grens * (1 - s.get("bat_spaar_verschil", 20) / 100)
+                    if met_sturing and q in plan_auto:
+                        mag = False                              # auto laadt: batterij levert niet aan de auto
+                    if mag:
+                        bat = -min(-overschot, max_laad, max(kwh - min_kwh, 0.0) * 0.95)
+                kwh += bat * 0.95 if bat > 0 else bat / 0.95
+                kwh = min(max(kwh, 0.0), cap)
+                net = huis - zon + bat                           # + = afname, − = injectie
+                a, i = max(net, 0.0), max(-net, 0.0)
+                kosten += a * p - i * (ip or 0.0)
+                afname += a
+                injectie += i
+                if netladen:
+                    geladen_net += bat
+                uit.append({"q": q, "soc": round(kwh / cap * 100, 1), "huis": round(huis * 4000), "zon": round(zon * 4000),
+                            "bat": round(bat * 4000), "net": round(net * 4000), "prijs": round(p, 4), "laden": netladen})
+            return uit, {"kosten": round(kosten, 2), "afname_kwh": round(afname, 1), "injectie_kwh": round(injectie, 1),
+                         "netladen_kwh": round(geladen_net, 1), "eind_kwh": round(kwh, 2)}
+
+        gem = sum(p for _, p, _ in reeks) / len(reeks)
+        kwarten, tot = simuleer(True)
+        _, zonder = simuleer(False)
+        laagste = min(kwarten, key=lambda x: x["soc"])
+        uit = {"kwartieren": kwarten, "totaal": tot, "zonder": zonder,
+               # Eerlijk vergelijken: wat er op het einde nog in de batterij zit, is ook geld waard
+               # (tegen de gemiddelde prijs, min het ontlaadverlies).
+               "besparing": round((zonder["kosten"] - zonder["eind_kwh"] * gem * 0.95)
+                                  - (tot["kosten"] - tot["eind_kwh"] * gem * 0.95), 2),
+               "laagste": {"q": laagste["q"], "soc": laagste["soc"]},
+               "eind_soc": kwarten[-1]["soc"], "tot": reeks[-1][0] + KWARTIER, "t": int(nu)}
+        self._voorsp_cache = (nu, uit)
+        return uit
+
     def huis_profiel_info(self):
         prof = self._profiel(time.time())
         if not prof:
