@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.22.0
+- **Huawei batterijcontrole herkennen:** voert de omvormer een batterijcontrole (SOH-kalibratie) uit – een volledige laad- en ontlaadbeurt – dan ziet Kwartiermeester dat aan de sensor *SOH calibration status* van de Huawei Solar-integratie (of rechtstreeks via Modbus). Hij geeft de batterij dan vrij en stuurt ze niet tot de controle klaar is, toont een uitleg op het dashboard en stuurt een melding bij het begin en het einde. Staat de controle "in afwachting", dan zie je dat ook.
+
 ## 5.21.0
 - **Widget op je gsm:** nieuwe sensoren in Home Assistant (apparaat Kwartiermeester, via MQTT) die passen in een widget van de Home Assistant-app: *Samenvatting* (bv. "⚡ 1,2/2,5 kW · 🔋 54 % · 🚗 65 % · € 0,29"), *Kwartier tot nu*, *Kwartier t.o.v. doel* (%), *Thuisbatterij*, *Auto batterij* en *Groen op het net*. Hoe je de widget toevoegt staat bij Instellingen → App en pincode.
 
