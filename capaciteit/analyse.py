@@ -676,6 +676,60 @@ class AnalyseMixin:
             return self.huis_kwh_per_kwartier(nu)
         return min(max(w, 0.02), 1.5)
 
+    # ------------------------------------------------------------- groen laden (hernieuwbaar aandeel)
+    GROEN_URL = "https://api.energy-charts.info/signal?country=be"
+
+    def groen_ophalen(self):
+        """Voorspelling van het aandeel hernieuwbare stroom op het Belgische net (energy-charts.info, CC BY 4.0).
+        Bewaart per kwartier (aandeel %, signaal 0 rood / 1 geel / 2 groen; -1 = congestie)."""
+        req = urllib.request.Request(self.GROEN_URL, headers={"User-Agent": "kwartiermeester"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read())
+        punten = []
+        if isinstance(data.get("unix_seconds"), list):          # v1: kolommen
+            for i, t in enumerate(data["unix_seconds"]):
+                aandeel = (data.get("share") or [None] * (i + 1))[i]
+                sig = (data.get("signal") or [None] * (i + 1))[i]
+                punten.append((int(t), aandeel, sig))
+        elif isinstance(data.get("data"), list):                 # v2: rijen met timestamp + values
+            for rij in data["data"]:
+                t = rij.get("timestamp")
+                try:
+                    t = int(t) if isinstance(t, (int, float)) else int(datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp())
+                except ValueError:
+                    continue
+                w = rij.get("values") or {}
+                aandeel = next((v for k, v in w.items() if "share" in k or "ren" in k), None)
+                sig = next((v for k, v in w.items() if "signal" in k), None)
+                punten.append((t, aandeel, sig))
+        punten = [(t, float(a), None if sg is None else int(sg)) for t, a, sg in punten if isinstance(a, (int, float))]
+        if len(punten) < 4:
+            raise ValueError("geen voorspelling van het hernieuwbare aandeel ontvangen")
+        punten.sort()
+        stap = min(b[0] - a[0] for a, b in zip(punten, punten[1:]) if b[0] > a[0]) if len(punten) > 1 else 3600
+        groen = {}
+        for t, a, sg in punten:
+            for q in range(t - t % KWARTIER, t + max(stap, KWARTIER), KWARTIER):
+                groen.setdefault(q, (round(a, 1), sg))
+        self.groen = groen
+        self.groen_t = time.time()
+        return len(groen)
+
+    def groen_op(self, q):
+        return (getattr(self, "groen", None) or {}).get(q)
+
+    def groen_info(self, nu):
+        g = getattr(self, "groen", None) or {}
+        if not g:
+            return None
+        q0 = (int(nu) // KWARTIER) * KWARTIER
+        nu_g = g.get(q0)
+        later = sorted((q, v[0]) for q, v in g.items() if q0 <= q < q0 + 24 * 3600)
+        beste = max(later, key=lambda x: x[1]) if later else None
+        return {"nu": nu_g[0] if nu_g else None, "signaal": nu_g[1] if nu_g else None,
+                "beste": {"q": beste[0], "aandeel": beste[1]} if beste else None,
+                "reeks": [[q, a] for q, a in later[::4]]}
+
     # ------------------------------------------------------------- contracten vergelijken
     @staticmethod
     def _is_nacht(ts):
@@ -1366,4 +1420,5 @@ class AnalyseMixin:
         s = self.settings
         return {"vakantie": bool(s.get("vakantie")), "vakantie_tot": s.get("vakantie_tot") or "",
                 "update": self.update_beschikbaar, "zon_correctie": self.zon_correctie_info(),
-                "backup_laatst": self.backup_laatst, "profiel": self.huis_profiel_info()}
+                "backup_laatst": self.backup_laatst, "profiel": self.huis_profiel_info(),
+                "groen": self.groen_info(time.time())}

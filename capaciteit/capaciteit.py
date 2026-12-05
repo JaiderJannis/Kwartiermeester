@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.19.0"
+VERSIE = "5.20.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -183,6 +183,8 @@ DEFAULT_SETTINGS = {
     "verbruikers": [],
     "tabs_verbergen": [],
     "vergelijk_contracten": [],
+    "lp_groen": False,             # laadplan: voorkeur voor kwartieren met veel zon/wind op het net
+    "lp_groen_weging": 0.05,       # € per kWh voordeel bij 100 % hernieuwbaar
     "laad_gewest": "vlaanderen",   # voor het CREG-tarief in het laadrapport
     "laad_tarief_eigen": 0.0,      # eigen vergoeding per kWh (0 = CREG-tarief)  # andere contracten om mee te vergelijken (all-in prijzen)
     # Delen met de maker – alles standaard uit, elk apart aan te zetten
@@ -319,7 +321,7 @@ GRENZEN = {
     "prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), "prijs_btw": (0, 30),
     "lp_prijsgrens": (-1, 2), "lp_plan_kwh": (0, 150), "lp_zon_batterij_soc": (0, 101),
     "lp_fasen": (1, 3), "lp_min_a": (1, 32), "lp_max_a": (1, 63), "lp_herhaal_s": (0, 600),
-    "batterij_max_w": (0, 15000), "batterij_reserve_w": (0, 3000), "laad_tarief_eigen": (0, 2),
+    "batterij_max_w": (0, 15000), "batterij_reserve_w": (0, 3000), "laad_tarief_eigen": (0, 2), "lp_groen_weging": (0, 1),
     "bat_prijsgrens": (-1, 2), "bat_doel_soc": (10, 100), "bat_min_verschil": (0, 80),
     "gas_prijs": (0, 10), "auto_capaciteit_kwh": (5, 200), "lp_plan_soc": (10, 100), "lp_min_soc": (0, 100),
     "lp_max_soc": (10, 100), "batterij_capaciteit_kwh": (1, 100), "zon_aandeel_batterij": (0, 100),
@@ -2103,9 +2105,16 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         nodig = math.ceil(nodig_net_wh / (plan_w * KWARTIER / 3600))
         kandidaten = []
         q = kwartier_start(nu)
+        groen = s.get("lp_groen") and getattr(self, "groen", None)
         while q < vertrek:
             p = self.allin(self.prijzen.epex_op(q))
-            kandidaten.append((p if p is not None else 99.0, q))
+            p = p if p is not None else 99.0
+            if groen:
+                # Groen laden: een kwartier met veel zon/wind op het net 'telt' goedkoper (max. lp_groen_weging €/kWh)
+                g = self.groen_op(q)
+                if g:
+                    p -= s.get("lp_groen_weging", 0.05) * g[0] / 100
+            kandidaten.append((p, q))
             q += KWARTIER
         gekozen = sorted(kandidaten)[:nodig]
         self.plan_kwartieren = sorted(q for _, q in gekozen)
@@ -5474,6 +5483,14 @@ def main():
                 log.info("Nieuwe versie zoeken: %s", e)
             stop.wait(6 * 3600)
     threading.Thread(target=update_lus, daemon=True).start()
+    def groen_lus():
+        while not stop.is_set():
+            try:
+                regelaar.groen_ophalen()
+            except Exception as e:  # noqa: BLE001
+                log.info("Groen laden: voorspelling ophalen mislukt: %s", e)
+            stop.wait(3600)
+    threading.Thread(target=groen_lus, daemon=True).start()
     regelaar.delen = delen.Delen(CENTRALE_URL, os.path.join(DATA_DIR, "delen.json"), VERSIE, regelaar)
     threading.Thread(target=regelaar.delen.lus, args=(stop,), daemon=True).start()
     regelaar.logo_installeren()

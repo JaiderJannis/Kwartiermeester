@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.20.0
+- **🌱 Groen laden** (Laadpaal → Slim laden): Kwartiermeester haalt elk uur de voorspelling op van het aandeel zon en wind op het Belgische net (energy-charts.info) en kiest voor je laadplan liever de groene kwartieren. Je bepaalt zelf hoeveel groen meer mag kosten (standaard 5 cent per kWh bij 100 % hernieuwbaar). Je ziet ook hoe groen het net nu is en wanneer het vandaag het groenst wordt.
+
 ## 5.19.0
 - **Maandrapport laden voor je werkgever** (tabblad Laadpaal → Laadsessies): kies maand en wagen en open een afdrukbaar rapport (bewaren als PDF) met elke laadsessie, de geladen kWh, het zonnedeel, de werkelijke kost van het net en de vergoeding. Standaard aan het **CREG-tarief** van je gewest (het maximale vaste bedrag per kWh dat de fiscus aanvaardt voor thuisladen van een bedrijfswagen; ingebouwd van Q4 2025 t.e.m. Q4 2026), of aan je eigen tarief.
 
