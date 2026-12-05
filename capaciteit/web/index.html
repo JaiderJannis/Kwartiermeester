@@ -261,6 +261,9 @@
               background: rgba(201, 130, 0, .13); border: 1px solid rgba(201, 130, 0, .45); font-size: 14px; line-height: 1.5; }
   .voorstel.ok { background: rgba(31, 138, 91, .13); border-color: rgba(31, 138, 91, .45); }
   .voorstel .btn2 { margin-top: 6px; }
+  .vsp { margin-top: 8px; width: 100%; }
+  .vsp svg { width: 100%; height: auto; display: block; }
+  .vsp text { font: 11px system-ui, sans-serif; fill: var(--muted); }
   .inst-nav button.on { background: var(--soft); color: var(--pine); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
   .inst-nav button.fout::after { content: "!"; margin-left: auto; display: inline-grid; place-items: center; width: 17px; height: 17px;
                                  border-radius: 50%; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }
@@ -511,6 +514,10 @@
           <div class="sub" data-nluitleg>&nbsp;</div>
           <div data-voorstel></div>
         <div class="status" id="bat-status">–</div>
+        <h3>Verwachting komende uren</h3>
+        <div class="sub">Zo verloopt je batterij volgens het plan van Kwartiermeester: je verbruik per uur, de zonnevoorspelling en de prijzen. Groen = laden van het net.</div>
+        <div id="vsp-grafiek" class="vsp"></div>
+        <div class="status" id="vsp-info">–</div>
         <h3>Wanneer laadt de batterij van het net?</h3>
         <div class="status" id="bat-plan">–</div>
         <h3>Sparen voor de dure uren</h3>
@@ -1073,6 +1080,58 @@ async function delenLaden(toon) {
 }
 $("delen-toon").addEventListener("click", () => delenLaden(true));
 
+// ---------- batterijvoorspelling ----------
+let VSP_T = 0;
+async function voorspellingLaden(forceer) {
+  if (!forceer && Date.now() - VSP_T < 240000) return;
+  VSP_T = Date.now();
+  let v; try { v = await (await fetch("api/voorspelling")).json(); } catch { return; }
+  tekenVoorspelling(v);
+}
+function tekenVoorspelling(v) {
+  const el = $("vsp-grafiek"), info = $("vsp-info");
+  if (!v || !v.kwartieren || !v.kwartieren.length) {
+    el.innerHTML = ""; info.textContent = v && v.fout ? "Voorspelling mislukt: " + v.fout : "Nog geen voorspelling: wacht op prijzen en het batterijniveau.";
+    return;
+  }
+  const K = v.kwartieren, B = 640, H = 220, pl = 34, pr = 40, pt = 10, pb = 24, w = B - pl - pr, h = H - pt - pb;
+  const n = K.length, dx = w / n, x = i => pl + i * dx;
+  const pmax = Math.max(...K.map(k => k.prijs), 0.05), pmin = Math.min(0, ...K.map(k => k.prijs));
+  const yP = p => pt + h - (p - pmin) / (pmax - pmin) * h, yS = soc => pt + h - soc / 100 * h;
+  let svg = `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Verwacht batterijniveau">`;
+  // netladen-achtergrond
+  K.forEach((k, i) => { if (k.laden) svg += `<rect x="${x(i)}" y="${pt}" width="${dx + 0.5}" height="${h}" fill="var(--ok)" opacity=".16"/>`; });
+  // prijs (staafjes)
+  svg += `<path d="M${K.map((k, i) => `${x(i)},${yP(k.prijs)} L${x(i) + dx},${yP(k.prijs)}`).join(" L")}" fill="none" stroke="var(--bar)" stroke-width="1.5" opacity=".9"/>`;
+  // zon (vlak)
+  const zmax = Math.max(...K.map(k => k.zon), 1);
+  if (zmax > 50) svg += `<path d="M${pl},${pt + h} ` + K.map((k, i) => `L${x(i) + dx / 2},${pt + h - k.zon / Math.max(zmax, 3000) * h * 0.5}`).join(" ") + ` L${pl + w},${pt + h} Z" fill="#e0a800" opacity=".18"/>`;
+  // rasterlijnen batterij-%
+  [0, 25, 50, 75, 100].forEach(p => { svg += `<line x1="${pl}" x2="${pl + w}" y1="${yS(p)}" y2="${yS(p)}" stroke="var(--line)" stroke-width="1"/><text x="${pl - 4}" y="${yS(p) + 4}" text-anchor="end">${p}%</text>`; });
+  // prijsas rechts
+  [pmin, (pmin + pmax) / 2, pmax].forEach(p => { svg += `<text x="${pl + w + 4}" y="${yP(p) + 4}">€${nl(p, 2)}</text>`; });
+  // legende
+  svg += `<g transform="translate(${pl + 6},${pt + 12})"><line x1="0" x2="14" y1="-4" y2="-4" stroke="#7c5cd6" stroke-width="2.5"/><text x="18" y="0">batterij</text>`
+    + `<line x1="70" x2="84" y1="-4" y2="-4" stroke="var(--bar)" stroke-width="1.5"/><text x="88" y="0">prijs</text>`
+    + `<rect x="124" y="-9" width="12" height="9" fill="#e0a800" opacity=".35"/><text x="140" y="0">zon</text>`
+    + `<rect x="170" y="-9" width="12" height="9" fill="var(--ok)" opacity=".3"/><text x="186" y="0">netladen</text></g>`;
+  // batterij-% lijn
+  svg += `<path d="M${K.map((k, i) => `${x(i) + dx / 2},${yS(k.soc)}`).join(" L")}" fill="none" stroke="#7c5cd6" stroke-width="2.5" stroke-linejoin="round"/>`;
+  // tijdas: elke 3 uur
+  K.forEach((k, i) => { const d = new Date(k.q * 1000); if (d.getMinutes() === 0 && d.getHours() % 3 === 0) {
+    svg += `<line x1="${x(i)}" x2="${x(i)}" y1="${pt + h}" y2="${pt + h + 4}" stroke="var(--muted)"/><text x="${x(i)}" y="${H - 6}" text-anchor="middle">${d.getHours() === 0 ? d.toLocaleDateString("nl-BE", {weekday: "short"}) : String(d.getHours()).padStart(2, "0") + "u"}</text>`; } });
+  // nu
+  svg += `<line x1="${pl}" x2="${pl}" y1="${pt}" y2="${pt + h}" stroke="var(--ink)" stroke-width="1" opacity=".4"/></svg>`;
+  el.innerHTML = svg;
+  const t = v.totaal, b = v.besparing;
+  info.innerHTML = `Tot ${dagTijd(v.tot)}: verwacht <b>${euro(t.kosten, 2)}</b> voor ${nl(t.afname_kwh, 1)} kWh van het net`
+    + (t.netladen_kwh > 0.1 ? ` (waarvan ${nl(t.netladen_kwh, 1)} kWh om de batterij te laden)` : "")
+    + (t.injectie_kwh > 0.1 ? `, ${nl(t.injectie_kwh, 1)} kWh teruggeleverd` : "")
+    + `.<br>Batterij het laagst: <b>${Math.round(v.laagste.soc)} %</b> ${dagTijd(v.laagste.q)} · op het einde ${Math.round(v.eind_soc)} %.`
+    + (b != null && Math.abs(b) >= 0.05 ? `<br>${b > 0 ? "Zonder" : "Met"} sturing (netladen en sparen) zou het ± <b>${euro(Math.abs(b), 2)}</b> ${b > 0 ? "duurder" : "goedkoper"} zijn${b > 0 ? "" : " – het plan legt nu energie opzij voor later"}.` : "")
+    + `<div class="sub">Een verwachting: je echte verbruik en de zon kunnen afwijken. Het plan wordt elke 5 minuten herberekend.</div>`;
+}
+
 // ---------- netladen boven de maximumprijs toestaan ----------
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-toestaan]");
@@ -1112,6 +1171,7 @@ function toonTab(t) {
   try { localStorage.setItem("km-tab", t); } catch {}
   if (t === "kosten") { kosten(); gasOverzicht(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
+  if (t === "batterij") voorspellingLaden(true);
   if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
@@ -1420,6 +1480,7 @@ async function status() {
 function render(s) {
   const ins = s.instellingen, doel = s.doel_nu_w || ins.doel_w, lp = s.laadpaal;
   tabsToepassen(ins.tabs_verbergen);
+  if (tab === "batterij") voorspellingLaden(false);
   // "Delen met de maker" alleen tonen als er een server is (of als iemand het ooit aanzette)
   $("nav-delen").hidden = !(s.delen_beschikbaar || ins.deel_gebruik || ins.deel_fouten || ins.deel_meekijken);
   pill($("pill-actief"), ins.actief, ins.actief ? "Beheer actief" : "Beheer uit");

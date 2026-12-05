@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.16.0
+- **Verwachting komende uren** (tabblad Batterij): een grafiek van hoe je batterij-% de komende 36 uur verloopt volgens het plan van Kwartiermeester – met je verbruiksprofiel, de zonnevoorspelling, de prijzen en de momenten van netladen. Eronder: de verwachte kosten, hoeveel kWh van het net, wanneer de batterij het laagst staat, en hoeveel duurder het zou zijn zonder netladen en sparen (wat er op het einde nog in de batterij zit telt mee).
+
 ## 5.15.2
 - **"Toch laden in dit venster"** geldt nu precies voor dat venster (bv. 12:15–12:45): vóór het venster blijft je maximumprijs gelden, er wordt dus niet meteen geladen. Het dashboard toont na de knop wanneer hij zal laden, en onder de knop staat hoe je het altijd automatisch laat gebeuren.
 

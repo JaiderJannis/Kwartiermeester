@@ -37,7 +37,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.15.2"
+VERSIE = "5.16.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -5041,6 +5041,12 @@ def maak_handler(regelaar):
                 return self._json(regelaar.gezin())
             if url.path == "/api/gas":
                 return self._json(regelaar.gas_overzicht())
+            if url.path == "/api/voorspelling":
+                try:
+                    return self._json(regelaar.bat_voorspelling(time.time()) or {})
+                except Exception as e:  # noqa: BLE001
+                    log.exception("Voorspelling mislukt")
+                    return self._json({"fout": str(e)})
             if url.path == "/api/delen":
                 d = getattr(regelaar, "delen", None)
                 return self._json({"beschikbaar": bool(d and d.beschikbaar), "installatie": d.id if d else None,
