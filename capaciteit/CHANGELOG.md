@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.19.0
+- **Maandrapport laden voor je werkgever** (tabblad Laadpaal → Laadsessies): kies maand en wagen en open een afdrukbaar rapport (bewaren als PDF) met elke laadsessie, de geladen kWh, het zonnedeel, de werkelijke kost van het net en de vergoeding. Standaard aan het **CREG-tarief** van je gewest (het maximale vaste bedrag per kWh dat de fiscus aanvaardt voor thuisladen van een bedrijfswagen; ingebouwd van Q4 2025 t.e.m. Q4 2026), of aan je eigen tarief.
+
 ## 5.18.0
 - **Contract vergelijken** (tabblad Verbruik): vul de all-in prijzen van andere contracten in (dag, nacht, injectie, vaste vergoeding – zoals in de V-test van de VREG). Kwartiermeester rekent met je eigen verbruik per kwartier uit wat je over de laatste 30 dagen, 90 dagen of een jaar betaald zou hebben, en per jaar het verschil met je huidige contract. Je ziet ook je gemiddeld betaalde prijs tegenover de gemiddelde dynamische prijs.
 

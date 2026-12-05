@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import os
+import html
 import re
 import secrets
 import signal
@@ -37,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.18.0"
+VERSIE = "5.19.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -181,7 +182,9 @@ DEFAULT_SETTINGS = {
     # Grootverbruikers
     "verbruikers": [],
     "tabs_verbergen": [],
-    "vergelijk_contracten": [],  # andere contracten om mee te vergelijken (all-in prijzen)
+    "vergelijk_contracten": [],
+    "laad_gewest": "vlaanderen",   # voor het CREG-tarief in het laadrapport
+    "laad_tarief_eigen": 0.0,      # eigen vergoeding per kWh (0 = CREG-tarief)  # andere contracten om mee te vergelijken (all-in prijzen)
     # Delen met de maker – alles standaard uit, elk apart aan te zetten
     "deel_gebruik": False,
     "deel_fouten": False,
@@ -285,6 +288,29 @@ DEFAULT_SETTINGS = {
     "ha_modus_helper": "input_select.kwartiermeester_laadmodus",
 }
 
+# Maximaal vast bedrag per kWh voor het terugbetalen van thuisladen van een bedrijfswagen (CREG-tarief,
+# FOD Financiën), in €/kWh per kwartaal en gewest. Bron: gepubliceerde bedragen (Partena/Securex); Q4 2026 onder voorbehoud.
+CREG_TARIEVEN = {
+    "2025-4": {"vlaanderen": 0.3070, "brussel": 0.3356, "wallonie": 0.3457},
+    "2026-1": {"vlaanderen": 0.3132, "brussel": 0.3426, "wallonie": 0.3523},
+    "2026-2": {"vlaanderen": 0.3191, "brussel": 0.3555, "wallonie": 0.3636},
+    "2026-3": {"vlaanderen": 0.3222, "brussel": 0.3719, "wallonie": 0.3783},
+    "2026-4": {"vlaanderen": 0.3225, "brussel": 0.3688, "wallonie": 0.3779},
+}
+
+CREG_VOORBEHOUD = {"2026-4"}
+
+
+def creg_tarief(maand, gewest="vlaanderen"):
+    """CREG-tarief voor een maand ('2026-11'); onbekend kwartaal → laatst bekende, met vlag."""
+    j, m = (int(x) for x in maand.split("-"))
+    sleutel = f"{j}-{(m - 1) // 3 + 1}"
+    if sleutel in CREG_TARIEVEN:
+        return CREG_TARIEVEN[sleutel].get(gewest), True
+    laatste = sorted(CREG_TARIEVEN, key=lambda k: tuple(int(x) for x in k.split("-")))[-1]
+    return CREG_TARIEVEN[laatste].get(gewest), False
+
+
 TABS_VERBERGBAAR = ("laadpaal", "batterij", "verbruikers", "airco", "kosten", "analyse", "logboek")
 
 GRENZEN = {
@@ -293,7 +319,7 @@ GRENZEN = {
     "prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), "prijs_btw": (0, 30),
     "lp_prijsgrens": (-1, 2), "lp_plan_kwh": (0, 150), "lp_zon_batterij_soc": (0, 101),
     "lp_fasen": (1, 3), "lp_min_a": (1, 32), "lp_max_a": (1, 63), "lp_herhaal_s": (0, 600),
-    "batterij_max_w": (0, 15000), "batterij_reserve_w": (0, 3000),
+    "batterij_max_w": (0, 15000), "batterij_reserve_w": (0, 3000), "laad_tarief_eigen": (0, 2),
     "bat_prijsgrens": (-1, 2), "bat_doel_soc": (10, 100), "bat_min_verschil": (0, 80),
     "gas_prijs": (0, 10), "auto_capaciteit_kwh": (5, 200), "lp_plan_soc": (10, 100), "lp_min_soc": (0, 100),
     "lp_max_soc": (10, 100), "batterij_capaciteit_kwh": (1, 100), "zon_aandeel_batterij": (0, 100),
@@ -1533,6 +1559,48 @@ class Regelaar(analyse.AnalyseMixin):
         return {"sessies": list(reversed(lijst))[:50],
                 "maanden": sorted(({k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()} for r in maanden.values()),
                                   key=lambda r: (r["maand"], r["wagen"]), reverse=True)}
+
+    def laadrapport_html(self, maand, wagen):
+        """Afdrukbaar maandrapport van de laadsessies van één wagen (bv. voor de terugbetaling door je werkgever)."""
+        if not re.fullmatch(r"\d{4}-\d{2}", maand or ""):
+            maand = lokale_tijd(time.time(), "%Y-%m")
+        with self.lock:
+            alle = self.db.sessies(time.time() - 400 * 86400)
+        lijst = [x for x in alle if lokale_tijd(x["start"], "%Y-%m") == maand and (not wagen or x.get("wagen") == wagen)]
+        s = self.settings
+        gewest = s.get("laad_gewest", "vlaanderen")
+        eigen = s.get("laad_tarief_eigen") or 0.0
+        creg, zeker = creg_tarief(maand, gewest)
+        tarief = eigen or creg or 0.0
+        e = lambda x: html.escape(str(x))  # noqa: E731
+        k = lambda x: f"{x:,.2f}".replace(",", " ").replace(".", ",")  # noqa: E731
+        kwh = sum(x.get("kwh", 0.0) for x in lijst)
+        zon = sum(x.get("kwh_zon", 0.0) for x in lijst)
+        kost = sum(x.get("kost", 0.0) for x in lijst)
+        maandnaam = datetime.strptime(maand + "-01", "%Y-%m-%d").strftime("%m/%Y")
+        regels = "".join(
+            f"<tr><td>{lokale_tijd(x['start'], '%d/%m/%Y')}</td><td>{lokale_tijd(x['start'], '%H:%M')}–{lokale_tijd(x['einde'], '%H:%M')}</td>"
+            f"<td class=r>{k(x.get('kwh', 0))}</td><td class=r>{k(x.get('kwh_zon', 0))}</td><td class=r>€ {k(x.get('kost', 0))}</td>"
+            f"<td class=r>€ {k(x.get('kwh', 0) * tarief)}</td></tr>" for x in sorted(lijst, key=lambda x: x["start"]))
+        bron = (f"eigen tarief € {k(eigen)}/kWh" if eigen else
+                f"CREG-tarief {gewest.capitalize()} € {str(round(creg, 4)).replace('.', ',')}/kWh"
+                + ("" if zeker else " (laatst bekende kwartaal – controleer het tarief voor deze maand)")
+                + (" (onder voorbehoud: nog niet officieel bevestigd)" if zeker and f"{maand[:4]}-{(int(maand[5:]) - 1) // 3 + 1}" in CREG_VOORBEHOUD else ""))
+        return f"""<!doctype html><html lang=nl><head><meta charset=utf-8><title>Laadrapport {e(wagen or 'alle wagens')} {maandnaam}</title>
+<style>body{{font:14px system-ui,sans-serif;color:#111;max-width:820px;margin:24px auto;padding:0 16px}}
+h1{{font-size:22px;margin:0 0 4px}} table{{width:100%;border-collapse:collapse;margin:14px 0}} th,td{{padding:6px 8px;border-bottom:1px solid #ddd;text-align:left}}
+th{{background:#f1f4f3}} .r{{text-align:right}} tfoot td{{font-weight:700;border-top:2px solid #333}} .sub{{color:#555;font-size:12.5px}}
+.knop{{padding:8px 14px;font:inherit;margin:10px 0}} @media print{{.knop{{display:none}}}}</style></head><body>
+<button class=knop onclick="window.print()">🖨️ Afdrukken of bewaren als PDF</button>
+<h1>Laadrapport thuisladen – {maandnaam}</h1>
+<div>Wagen: <b>{e(wagen or 'alle wagens')}</b> · {len(lijst)} laadsessies · opgemaakt {lokale_tijd(time.time(), '%d/%m/%Y')}</div>
+<table><thead><tr><th>Datum</th><th>Tijd</th><th class=r>Geladen (kWh)</th><th class=r>Waarvan zon (kWh)</th><th class=r>Werkelijke kost net</th><th class=r>Vergoeding</th></tr></thead>
+<tbody>{regels or '<tr><td colspan=6>Geen laadsessies in deze maand.</td></tr>'}</tbody>
+<tfoot><tr><td colspan=2>Totaal</td><td class=r>{k(kwh)}</td><td class=r>{k(zon)}</td><td class=r>€ {k(kost)}</td><td class=r>€ {k(kwh * tarief)}</td></tr></tfoot></table>
+<p><b>Te vergoeden: € {k(kwh * tarief)}</b> = {k(kwh)} kWh × {bron}.</p>
+<p class=sub>Geladen kWh gemeten via de laadpaal door Kwartiermeester. "Werkelijke kost net" = wat de stroom van het net kostte aan je dynamische all-in prijs; zonnestroom telt daar als gratis.
+Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID-)meter in je laadpaal vragen. Het CREG-tarief is het maximaal vaste bedrag per kWh dat de FOD Financiën aanvaardt.</p>
+</body></html>"""
 
     # ------------------------------------------------------- Smart: laaddoel en voorverwarmen
     def _wagen_sturen(self, nu):
@@ -4239,6 +4307,10 @@ class Regelaar(analyse.AnalyseMixin):
                             lijst.append(rij)
                     s[sleutel] = lijst
                     continue
+                if sleutel == "laad_gewest":
+                    if str(waarde) in ("vlaanderen", "brussel", "wallonie"):
+                        s[sleutel] = str(waarde)
+                    continue
                 if sleutel == "tabs_verbergen":
                     lijst = waarde if isinstance(waarde, list) else []
                     s[sleutel] = [t for t in dict.fromkeys(str(x) for x in lijst) if t in TABS_VERBERGBAAR]
@@ -5058,6 +5130,16 @@ def maak_handler(regelaar):
                 return self._login()
             if url.path in ("/", "/index.html"):
                 return self._bestand("index.html", "text/html; charset=utf-8")
+            if url.path == "/rapport/laden":
+                q_ = parse_qs(url.query)
+                body = regelaar.laadrapport_html(q_.get("maand", [""])[0], q_.get("wagen", [""])[0][:60]).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if url.path in ("/gezin", "/gezin.html"):
                 return self._bestand("gezin.html", "text/html; charset=utf-8")
             if url.path == "/api/gezin":
