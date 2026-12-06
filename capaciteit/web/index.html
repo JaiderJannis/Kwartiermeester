@@ -1204,6 +1204,12 @@ function tekenVoorspelling(v) {
   // nu
   svg += `<line x1="${pl}" x2="${pl}" y1="${pt}" y2="${pt + h}" stroke="var(--ink)" stroke-width="1" opacity=".4"/></svg>`;
   el.innerHTML = svg;
+  const vs = el.querySelector("svg");
+  grafiekTip(vs, {pl, pt, ih: h, W: B, bw: dx, n, x: i => x(i) + dx / 2, sleutel: i => K[i].q,
+    tekst: i => { const k = K[i];
+      return [`${new Date(k.q * 1000).toLocaleDateString("nl-BE", {weekday: "short"})} ${tijd(k.q)}–${tijd(k.q + 900)}`,
+              `🔋 ${Math.round(k.soc)} % · ${euro(k.prijs)}/kWh`,
+              `huis ${fmtW(k.huis)} W` + (k.zon > 20 ? ` · zon ${fmtW(k.zon)} W` : "") + (k.laden ? " · laadt van net" : "")]; }});
   const t = v.totaal, b = v.besparing;
   info.innerHTML = `Tot ${dagTijd(v.tot)}: verwacht <b>${euro(t.kosten, 2)}</b> voor ${nl(t.afname_kwh, 1)} kWh van het net`
     + (t.netladen_kwh > 0.1 ? ` (waarvan ${nl(t.netladen_kwh, 1)} kWh om de batterij te laden)` : "")
@@ -2102,6 +2108,12 @@ function prijsGrafiek(svg, reeks) {
     if (vrij(d.max.i)) { out += label(d.max, "▲", "var(--bad)"); gelabeld.push(d.max.i); }
   });
   svg.innerHTML = out; groei(svg);
+  grafiekTip(svg, {pl: g.pl, pt: g.pt, ih: g.ih, W: g.W, bw, n: reeks.length, x: i => g.pl + i * bw + bw / 2,
+    tekst: i => { const r = reeks[i];
+      return [`${new Date(r.ts * 1000).toLocaleDateString("nl-BE", {weekday: "short"})} ${tijd(r.ts)}–${tijd(r.ts + 900)}`,
+              `${euro(r.prijs)}/kWh` + (r.neg ? " · negatief" : ""),
+              [r.bat ? "🔋 batterij laadt" : "", r.plan ? "🚗 auto laadt" : "", r.dure ? "duur: batterij levert" : ""].filter(Boolean).join(" · ")]; },
+    sleutel: i => reeks[i].ts});
   planning(reeks);
   rijen(reeks, g, bw);
   const dm = dagMinMax(alleReeks);
@@ -2110,6 +2122,44 @@ function prijsGrafiek(svg, reeks) {
       `<span class="ok-t">▼ ${euro(d.min.prijs)} om ${tijd(d.min.ts)}</span> · <span class="bad-t">▲ ${euro(d.max.prijs)} om ${tijd(d.max.ts)}</span></span>`).join("") + `</div>` +
       `<span class="sub">${S.prijzen_morgen ? "" : (new Date().getHours() >= 13 ? "Prijzen van morgen nog niet beschikbaar – wordt elk kwartier opnieuw geprobeerd. " : "Prijzen van morgen verschijnen na ± 13 u. ")}Prijzen bekend tot ${new Date((alleReeks.at(-1).ts + 900) * 1000).toLocaleString("nl-BE", {weekday: "short", hour: "2-digit", minute: "2-digit"})}.</span>`;
   }
+}
+// ---------- aanraken/aanwijzen in een grafiek: tijd en waarde tonen ----------
+// opt: {pl, pt, ih, W, bw, n, x(i), tekst(i) -> [regels], sleutel(i)}
+function grafiekTip(svg, opt) {
+  svg._tip = opt;
+  if (!svg._tipKlaar) {
+    svg._tipKlaar = true;
+    svg.style.touchAction = "pan-y";           // verticaal scrollen blijft werken, horizontaal schuiven = aanwijzen
+    const kies = e => {
+      const o = svg._tip; if (!o || !o.n) return;
+      const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+      const x = (e.clientX - r.left) * (vb && vb.width ? vb.width / r.width : 1);
+      const i = Math.min(Math.max(Math.floor((x - o.pl) / o.bw), 0), o.n - 1);
+      svg._tipSleutel = o.sleutel(i);
+      tipTekenen(svg);
+    };
+    svg.addEventListener("pointerdown", kies);
+    svg.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || e.buttons) kies(e); });
+    svg.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { svg._tipSleutel = null; tipTekenen(svg); } });
+    document.addEventListener("pointerdown", e => { if (!svg.contains(e.target)) { svg._tipSleutel = null; tipTekenen(svg); } });
+  }
+  tipTekenen(svg);   // na hertekenen: gekozen moment blijft staan
+}
+function tipTekenen(svg) {
+  const oud = svg.querySelector(".tip"); if (oud) oud.remove();
+  const o = svg._tip; if (!o || svg._tipSleutel == null) return;
+  let i = -1;
+  for (let k = 0; k < o.n; k++) if (o.sleutel(k) === svg._tipSleutel) { i = k; break; }
+  if (i < 0) return;
+  const regels = o.tekst(i).filter(Boolean), x = o.x(i);
+  const breed = Math.max(...regels.map((t, k) => t.length * (k === 1 ? 7.4 : 6.4))) + 16, hoog = regels.length * 16 + 10;
+  const bx = Math.min(Math.max(x - breed / 2, 2), o.W - breed - 2), by = o.pt + 2;
+  const ns = "http://www.w3.org/2000/svg", grp = document.createElementNS(ns, "g");
+  grp.setAttribute("class", "tip");
+  grp.innerHTML = `<line x1="${x}" x2="${x}" y1="${o.pt}" y2="${o.pt + o.ih}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 3"/>`
+    + `<rect x="${bx}" y="${by}" width="${breed}" height="${hoog}" rx="8" fill="var(--card)" stroke="var(--line)" style="filter:drop-shadow(0 2px 6px rgba(0,0,0,.25))"/>`
+    + regels.map((t, k) => `<text x="${bx + 8}" y="${by + 17 + k * 16}" style="fill:var(--ink);font-size:${k === 1 ? 13 : 11.5}px;font-weight:${k === 1 ? 700 : 500}">${esc(t)}</text>`).join("");
+  svg.appendChild(grp);
 }
 function dagMinMax(reeks) {
   const nu = Date.now() / 1000, dagen = {};
