@@ -419,7 +419,7 @@
       <div class="card klik" data-ga="kosten"><div class="label">💶 Vandaag</div><div class="big" id="ov-kost">–</div><div class="sub" id="ov-kost-sub">&nbsp;</div></div>
     </div>
     <div class="card" style="margin-top:14px">
-      <h2>Stroomprijzen (all-in) <span class="legend"><span><i style="background:var(--bar)"></i>prijs</span><span><i style="background:var(--cheap)"></i>onder grens auto</span><span><i style="background:var(--sun)"></i>laadplan</span><span><i style="background:var(--bat)"></i>batterij laadt</span><span><i style="background:var(--neg)"></i>negatief</span><span><i style="background:var(--ink)"></i>nu</span></span></h2>
+      <h2>Stroomprijzen (all-in) <span class="legend"><span><i style="background:var(--bar)"></i>prijs</span><span id="leg-cheap"><i style="background:var(--cheap)"></i>auto mag laden (Slim)</span><span><i style="background:var(--sun)"></i>laadplan</span><span><i style="background:var(--bat)"></i>batterij laadt</span><span><i style="background:var(--neg)"></i>negatief</span><span><i style="background:var(--ink)"></i>nu</span></span></h2>
       <div class="seg bereik" id="bereik"><button data-b="nu" class="on">Komende 24 uur</button><button data-b="morgen">Morgen</button></div>
       <svg id="chart-p" class="chart" viewBox="0 0 1000 210"></svg>
       <div id="rijen"></div>
@@ -2043,6 +2043,7 @@ function svgBars(svg, items, doel) {
 }
 function prijsGrafiek(svg, reeks) {
   const ins = S.instellingen, nu = Date.now() / 1000, alleReeks = reeks;
+  $("leg-cheap").style.display = ins.lp_modus === "slim" ? "" : "none";
   if (smal()) {
     if (prijsBereik === "morgen") {
       const m = new Date(); m.setHours(24, 0, 0, 0); const van = m.getTime() / 1000;
@@ -2070,7 +2071,7 @@ function prijsGrafiek(svg, reeks) {
     out += `<rect x="${g.pl + v.i0 * bw}" y="${g.pt}" width="${(v.i1 - v.i0 + 1) * bw}" height="${g.ih}" fill="var(--bat)" opacity=".08"/>`;
   });
   reeks.forEach((r, i) => {
-    const kleur = r.neg ? "var(--neg)" : r.plan ? "var(--sun)" : r.bat ? "var(--bat)" : r.prijs <= ins.lp_prijsgrens ? "var(--cheap)" : "var(--bar)";
+    const kleur = r.neg ? "var(--neg)" : r.plan ? "var(--sun)" : r.bat ? "var(--bat)" : ins.lp_modus === "slim" && r.prijs <= ins.lp_prijsgrens ? "var(--cheap)" : "var(--bar)";
     const y0 = g.y(basis), y1 = g.y(r.prijs);
     out += `<rect class="st" style="--i:${Math.round(i / Math.max(reeks.length / 90, 1))}" x="${g.pl + i * bw}" y="${Math.min(y0, y1)}" width="${Math.max(bw - .6, .6)}" height="${Math.max(Math.abs(y0 - y1), 1)}" fill="${kleur}" opacity="${r.ts + 900 < nu ? .35 : 1}"><title>${tijd(r.ts)}: ${euro(r.prijs)}/kWh${r.plan ? " · laadplan" : ""}</title></rect>`;
     const d = new Date(r.ts * 1000);
