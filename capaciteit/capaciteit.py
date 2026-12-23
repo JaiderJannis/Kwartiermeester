@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.23.0"
+VERSIE = "5.23.1"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"

@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.23.1
+- Grafiek Stroomprijzen: de groene staafjes ("auto mag laden") verschijnen alleen nog als de laadpaal op **Slim** staat. In Snel, Zon of Uit zeiden ze niets en waren ze verwarrend.
+
 ## 5.23.0
 - **Tik op de grafiek:** in de grafiek Stroomprijzen en in de batterijverwachting toon je met één tik (of met de muis) het kwartier en de prijs, plus wat er dan gebeurt (batterij laadt, auto laadt). Met je vinger opzij schuiven loopt door de kwartieren; elders tikken sluit het.
 
