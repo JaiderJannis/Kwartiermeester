@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.26.0"
+VERSIE = "5.27.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -258,7 +258,7 @@ DEFAULT_SETTINGS = {
     "detail_historiek_gedaan": False,
     "m_prijsalarm": True,
     "prijs_alarm": 0.0,        # €/kWh all-in; melding als de prijs daaronder zakt (0 = uit)
-    "m_weekrapport": True,     # maandagochtend: de week ervoor
+    "m_weekrapport": True,     # zondagavond: de week + morgen
     "auto_backup": True,       # elke week een back-up in /share/kwartiermeester
     "zon_correctie": True,     # zonnevoorspelling bijstellen met wat je panelen echt opbrachten
     # Veiligheid
