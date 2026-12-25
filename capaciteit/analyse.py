@@ -11,6 +11,8 @@ import os
 import re
 import time
 import urllib.request
+
+FLUVIUS_MINIMUM_W_A = 2500  # minimum maandpiek voor het capaciteitstarief
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
@@ -799,6 +801,61 @@ class AnalyseMixin:
         if w is None:
             return self.huis_kwh_per_kwartier(nu)
         return min(max(w * self._temp_factor(q, nu, prof), 0.02), 1.5)
+
+    # ------------------------------------------------------------- advies piekdoel
+    def piekdoel_advies(self):
+        """Wat kost het capaciteitstarief per jaar bij elk maanddoel, en hoeveel autoladen moet je daarvoor verschuiven?
+        Alleen het laden van de auto telt als verschuifbaar; het verbruik van het huis zelf niet."""
+        s, nu = self.settings, time.time()
+        c = getattr(self, "_advies_cache", None)
+        if c and nu - c[0] < 3600 and c[1] == (s.get("cap_tarief"), s.get("doel_w")):
+            return c[2]
+        uit = self._piekdoel_advies(s, nu)
+        self._advies_cache = (nu, (s.get("cap_tarief"), s.get("doel_w")), uit)
+        return uit
+
+    def _piekdoel_advies(self, s, nu):
+        kw = self.db.kwartieren(nu - 365 * 86400)
+        if len(kw) < 30 * 96:
+            return {"genoeg": False, "dagen": round(len(kw) / 96)}
+        auto = {r["ts"]: r.get("lp", 0.0) * 4000 for r in self.db.details(nu - 365 * 86400) if r.get("lp")}
+        maanden = {}
+        for r in kw:
+            ts, w = r["ts"], r["gem_w"]
+            if w is None:
+                continue
+            m = datetime.fromtimestamp(ts).strftime("%Y-%m")
+            maanden.setdefault(m, []).append((w, min(auto.get(ts, 0.0), max(w, 0.0))))
+        maanden = {m: l for m, l in maanden.items() if len(l) >= 20 * 96}
+        if not maanden:
+            return {"genoeg": False, "dagen": round(len(kw) / 96)}
+        tarief = s.get("cap_tarief") or 0.0
+        huis_piek = max(max(w - a for w, a in l) for l in maanden.values())
+        echt = sum(max(max(w for w, _ in l), FLUVIUS_MINIMUM_W_A) for l in maanden.values()) / len(maanden)
+        hoogste = max(max(w for w, _ in l) for l in maanden.values())
+        uit = []
+        d = FLUVIUS_MINIMUM_W_A
+        while d <= max(hoogste, FLUVIUS_MINIMUM_W_A) + 1:
+            pieken, verschoven, haalbaar = [], 0.0, True
+            for l in maanden.values():
+                p = 0.0
+                for w, a in l:
+                    bereikt = min(w, max(d, w - a))   # de auto mag zakken tot 0, het huis niet
+                    p = max(p, bereikt)
+                    verschoven += max(w - bereikt, 0.0) * 0.25 / 1000
+                pieken.append(max(p, FLUVIUS_MINIMUM_W_A))
+                haalbaar &= p <= d + 1
+            gem = sum(pieken) / len(pieken)
+            uit.append({"doel_w": int(d), "gem_piek_w": round(gem), "kost_jaar": round(gem / 1000 * tarief) if tarief else None,
+                        "verschuiven_kwh_maand": round(verschoven / len(maanden), 1), "haalbaar": haalbaar})
+            d += 500
+        huidig = s.get("doel_w")
+        for x in uit:  # t.o.v. wat je het voorbije jaar echt betaalde
+            x["verschil_jaar"] = round(x["gem_piek_w"] / 1000 * tarief - echt / 1000 * tarief) if tarief else None
+        laagst_haalbaar = next((x["doel_w"] for x in uit if x["haalbaar"]), None)
+        return {"genoeg": True, "maanden": len(maanden), "tarief": tarief, "huidig_doel_w": huidig,
+                "echte_gem_piek_w": round(echt), "echte_kost_jaar": round(echt / 1000 * tarief) if tarief else None,
+                "huis_piek_w": round(huis_piek), "laagst_haalbaar_w": laagst_haalbaar, "doelen": uit}
 
     # ------------------------------------------------------------- zelflerend netladen
     def _netladen_leren(self, nu):

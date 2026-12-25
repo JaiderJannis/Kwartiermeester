@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.26.0
+- **Welk piekdoel kost je het minst?** (tabblad Verbruik): met je eigen kwartieren van het voorbije jaar (tot 12 maanden) rekent Kwartiermeester per maanddoel uit wat het capaciteitstarief per jaar kost, het verschil met wat je echt betaalde, en hoeveel autoladen per maand naar een ander kwartier moet. Alleen de auto telt als verschuifbaar; een doel dat je huis zelf (oven, wasmachine) soms overschrijdt krijgt een ⚠️, het laagste haalbare doel een 🎯.
+
 ## 5.25.0
 - **Zelflerend netladen:** elke nacht na middernacht kijkt Kwartiermeester of het netladen van de vorige nacht genoeg was. Was de batterij leeg terwijl het duur was en kwam je stroom van het net, dan laadt hij voortaan meer (tot 150 % van het berekende verbruik). Bleef er om middernacht nog veel over, dan wat minder (tot 80 %). Elke bijstelling staat in het logboek; de huidige stand zie je bij Instellingen → Batterij.
 

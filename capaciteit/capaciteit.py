@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.25.0"
+VERSIE = "5.26.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -5243,6 +5243,8 @@ def maak_handler(regelaar):
                 return self._json(regelaar.gezin())
             if url.path == "/api/gas":
                 return self._json(regelaar.gas_overzicht())
+            if url.path == "/api/piekadvies":
+                return self._json(regelaar.piekdoel_advies())
             if url.path == "/api/contractvergelijk":
                 try:
                     dagen = min(max(int(float(parse_qs(url.query).get("dagen", ["90"])[0])), 7), 400)
