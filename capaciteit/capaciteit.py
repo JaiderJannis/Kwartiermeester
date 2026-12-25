@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.23.1"
+VERSIE = "5.24.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -5576,7 +5576,11 @@ def main():
                 regelaar.groen_ophalen()
             except Exception as e:  # noqa: BLE001
                 log.info("Groen laden: voorspelling ophalen mislukt: %s", e)
-            stop.wait(3600)
+            try:
+                regelaar._temp_voorspelling_ophalen(time.time())
+            except Exception as e:  # noqa: BLE001
+                log.info("Weervoorspelling: %s", e)
+            stop.wait(1800)
     threading.Thread(target=groen_lus, daemon=True).start()
     regelaar.delen = delen.Delen(CENTRALE_URL, os.path.join(DATA_DIR, "delen.json"), VERSIE, regelaar)
     threading.Thread(target=regelaar.delen.lus, args=(stop,), daemon=True).start()

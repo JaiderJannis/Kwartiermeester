@@ -646,35 +646,149 @@ class AnalyseMixin:
             self.melding("update", f"⬆️ Kwartiermeester {nieuw} is uit", tekst, wacht_s=3600)
 
     # ------------------------------------------------------------- verbruiksprofiel
+    @staticmethod
+    def _feestdagen(jaar):
+        """Wettelijke feestdagen in België (tellen als weekend voor het verbruiksprofiel)."""
+        a, b, c = jaar % 19, jaar // 100, jaar % 100
+        d, e = b // 4, b % 4
+        f = (b + 8) // 25
+        g = (b - f + 1) // 3
+        h = (19 * a + b - d - g + 15) % 30
+        i, k = c // 4, c % 4
+        l_ = (32 + 2 * e + 2 * i - h - k) % 7
+        m = (a + 11 * h + 22 * l_) // 451
+        maand = (h + l_ - 7 * m + 114) // 31
+        dag = ((h + l_ - 7 * m + 114) % 31) + 1
+        pasen = datetime(jaar, maand, dag)
+        vast = [(1, 1), (5, 1), (7, 21), (8, 15), (11, 1), (11, 11), (12, 25)]
+        uit = {datetime(jaar, mm, dd).strftime("%Y-%m-%d") for mm, dd in vast}
+        for n in (1, 39, 50):  # Paasmaandag, Hemelvaart, Pinkstermaandag
+            uit.add((pasen + timedelta(days=n)).strftime("%Y-%m-%d"))
+        return uit
+
+    def _vrije_dag(self, ts):
+        d = datetime.fromtimestamp(ts)
+        return d.weekday() >= 5 or d.strftime("%Y-%m-%d") in self._feestdagen(d.year)
+
+    @staticmethod
+    def _huis_kwh(r):
+        return r["a"] - r.get("i", 0.0) + r["z"] - r.get("bl", 0.0) + r.get("bo", 0.0) - r.get("lp", 0.0)
+
     def _profiel(self, nu):
-        """Mediaan van het huisverbruik (zonder auto) per uur van de dag, laatste 28 dagen, in kWh per kwartier."""
+        """Huisverbruik (zonder auto) in kWh per kwartier, geleerd uit de laatste 6 weken:
+        - per uur, apart voor werkdagen en voor weekend/feestdagen (mediaan);
+        - plus hoe je verbruik per dag meegaat met de buitentemperatuur (verwarming, airco's).
+        Geeft {"w": {uur: kWh}, "v": {uur: kWh}, "alle": {uur: kWh}, "temp": {...} of None}."""
         t, prof = self._profiel_cache
         if prof is not None and nu - t < 3 * 3600:
             return prof
-        per_uur = {}
-        for r in self.db.details(nu - 28 * 86400):
+        per = {"w": {}, "v": {}, "alle": {}}
+        per_dag = {}
+        for r in self.db.details(nu - 42 * 86400):
             if "z" not in r:
                 continue  # zonder zonnemeting kennen we het huisverbruik niet
-            huis = r["a"] - r.get("i", 0.0) + r["z"] - r.get("bl", 0.0) + r.get("bo", 0.0) - r.get("lp", 0.0)
+            huis = self._huis_kwh(r)
             if huis < 0 or huis > 4:
                 continue
-            per_uur.setdefault(datetime.fromtimestamp(r["ts"]).hour, []).append(huis)
-        prof = {}
-        for uur, l in per_uur.items():
-            if len(l) >= 7 * 4:  # minstens een week aan kwartieren voor dit uur
-                l.sort()
-                prof[uur] = l[len(l) // 2]
-        if len(prof) < 20:
-            prof = {}
+            uur = datetime.fromtimestamp(r["ts"]).hour
+            soort = "v" if self._vrije_dag(r["ts"]) else "w"
+            per[soort].setdefault(uur, []).append(huis)
+            per["alle"].setdefault(uur, []).append(huis)
+            dag = datetime.fromtimestamp(r["ts"]).strftime("%Y-%m-%d")
+            x = per_dag.setdefault(dag, [0.0, 0])
+            x[0] += huis
+            x[1] += 1
+
+        def mediaan(d, minimum):
+            uit = {}
+            for uur, l in d.items():
+                if len(l) >= minimum:
+                    l.sort()
+                    uit[uur] = l[len(l) // 2]
+            return uit
+        prof = {"alle": mediaan(per["alle"], 7 * 4), "w": mediaan(per["w"], 5 * 4), "v": mediaan(per["v"], 4 * 4),
+                "temp": None}
+        if len(prof["alle"]) < 20:
+            prof = {"alle": {}, "w": {}, "v": {}, "temp": None}
+        # Verbruik per dag tegenover de gemiddelde buitentemperatuur (alleen volledige dagen)
+        try:
+            temps = {d["dag"]: d.get("temp_gem") for d in self.db.kosten_dagen(
+                datetime.fromtimestamp(nu - 42 * 86400).strftime("%Y-%m-%d"))}
+        except Exception:  # noqa: BLE001
+            temps = {}
+        # Werkdag en vrije dag verbruiken anders: eerst elke dag delen door het gemiddelde van zijn soort,
+        # dan pas kijken hoe dat meegaat met de temperatuur.
+        volledig = {d: k for d, (k, n) in per_dag.items() if n >= 88 and temps.get(d) is not None}
+        soort_gem = {}
+        for soort in (True, False):
+            l = [k for d, k in volledig.items() if self._vrije_dag(datetime.strptime(d, "%Y-%m-%d").timestamp() + 43200) == soort]
+            soort_gem[soort] = sum(l) / len(l) if l else None
+        paren = []
+        for d, k in volledig.items():
+            g = soort_gem[self._vrije_dag(datetime.strptime(d, "%Y-%m-%d").timestamp() + 43200)]
+            if g:
+                paren.append((temps[d], k / g))
+        if len(paren) >= 14:
+            xs, ys = [p[0] for p in paren], [p[1] for p in paren]
+            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+            sxx = sum((x - mx) ** 2 for x in xs)
+            sxy = sum((x - mx) * (y - my) for x, y in paren)
+            syy = sum((y - my) ** 2 for y in ys)
+            if sxx > 20 and syy > 0:
+                helling = sxy / sxx                      # relatief verbruik per °C (−0,02 = 2 % meer per graad kouder)
+                r2 = sxy * sxy / (sxx * syy)
+                if r2 >= 0.25 and abs(helling) * 5 >= 0.08:  # 5 °C verschil = minstens 8 % meer of minder
+                    gem_dag = sum(volledig.values()) / len(volledig)
+                    prof["temp"] = {"helling_rel": round(helling, 4), "helling": round(helling * gem_dag, 2),
+                                    "gem_temp": round(mx, 1), "r2": round(r2, 2), "dagen": len(paren)}
         self._profiel_cache = (nu, prof)
         return prof
 
+    def _temp_verwacht(self, q, nu):
+        """Verwachte gemiddelde buitentemperatuur op de dag van q: weervoorspelling als die er is, anders nu."""
+        dag = datetime.fromtimestamp(q).strftime("%Y-%m-%d")
+        vs = getattr(self, "temp_voorspelling", None) or {}
+        if dag in vs:
+            return vs[dag]
+        return getattr(self, "buiten_temp", None)
+
+    def _temp_voorspelling_ophalen(self, nu):
+        """Dagtemperaturen uit een weather-entiteit (weather.get_forecasts), elke 3 uur."""
+        ent = self.settings.get("entiteit_buitentemp") or ""
+        if not ent.startswith("weather.") or nu - getattr(self, "_tvs_t", 0) < 3 * 3600:
+            return
+        self._tvs_t = nu
+        try:
+            antw = self.ha._req("POST", "/api/services/weather/get_forecasts?return_response",
+                                {"entity_id": ent, "type": "daily"}) or {}
+            lijst = ((antw.get("service_response") or antw).get(ent) or {}).get("forecast") or []
+            vs = {}
+            for f in lijst:
+                hoog, laag = f.get("temperature"), f.get("templow")
+                if hoog is None:
+                    continue
+                gem = (float(hoog) + float(laag)) / 2 if laag is not None else float(hoog) - 3
+                vs[datetime.fromtimestamp(_tijd(f["datetime"])).strftime("%Y-%m-%d")] = round(gem, 1)
+            if vs:
+                self.temp_voorspelling = vs
+        except Exception as e:  # noqa: BLE001
+            log.info("Weervoorspelling ophalen mislukt: %s", e)
+
+    def _temp_factor(self, q, nu, prof):
+        tp = prof.get("temp")
+        t = self._temp_verwacht(q, nu) if tp else None
+        if not tp or t is None:
+            return 1.0
+        return min(max(1 + tp["helling_rel"] * (t - tp["gem_temp"]), 0.7), 1.6)
+
     def huis_kwh_op(self, q, nu):
         prof = self._profiel(nu)
-        w = prof.get(datetime.fromtimestamp(q).hour)
+        uur = datetime.fromtimestamp(q).hour
+        eigen = prof["v" if self._vrije_dag(q) else "w"].get(uur)
+        w = eigen if eigen is not None else prof["alle"].get(uur)
         if w is None:
             return self.huis_kwh_per_kwartier(nu)
-        return min(max(w, 0.02), 1.5)
+        return min(max(w * self._temp_factor(q, nu, prof), 0.02), 1.5)
 
     # ------------------------------------------------------------- groen laden (hernieuwbaar aandeel)
     GROEN_URL = "https://api.energy-charts.info/signal?country=be"
@@ -861,11 +975,22 @@ class AnalyseMixin:
         return uit
 
     def huis_profiel_info(self):
-        prof = self._profiel(time.time())
-        if not prof:
+        nu = time.time()
+        prof = self._profiel(nu)
+        alle = prof.get("alle") if prof else None
+        if not alle:
             return None
-        return {"uren": {str(u): round(w * 4000) for u, w in sorted(prof.items())},
-                "hoogste_uur": max(prof, key=prof.get), "laagste_uur": min(prof, key=prof.get)}
+        uit = {"uren": {str(u): round(w * 4000) for u, w in sorted(alle.items())},
+               "hoogste_uur": max(alle, key=alle.get), "laagste_uur": min(alle, key=alle.get),
+               "apart": bool(prof["w"]) and bool(prof["v"]), "temp": prof.get("temp")}
+        if prof["w"] and prof["v"]:
+            uit["werkdag_kwh"] = round(sum(prof["w"].get(u, alle.get(u, 0)) for u in range(24)) * 4, 1)
+            uit["vrij_kwh"] = round(sum(prof["v"].get(u, alle.get(u, 0)) for u in range(24)) * 4, 1)
+        if prof.get("temp"):
+            morgen = nu + 86400
+            uit["morgen_factor"] = round(self._temp_factor(morgen, nu, prof), 2)
+            uit["morgen_temp"] = self._temp_verwacht(morgen, nu)
+        return uit
 
     # ------------------------------------------------------------- zonnevoorspelling bijstellen
     def _zon_bijhouden(self, nu):
