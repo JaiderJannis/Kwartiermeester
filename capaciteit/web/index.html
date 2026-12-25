@@ -629,6 +629,11 @@
       <svg id="chart-m" class="chart" viewBox="0 0 600 210"></svg>
     </div>
     <div class="card" style="margin-top:14px">
+      <h2>🎯 Welk piekdoel kost je het minst?</h2>
+      <div class="sub">Met je eigen kwartieren van het voorbije jaar: wat het capaciteitstarief per jaar kost bij elk maanddoel, en hoeveel autoladen Kwartiermeester daarvoor naar een ander kwartier moet schuiven. Het verbruik van je huis zelf schuift hij niet – daarom is een te laag doel soms niet haalbaar.</div>
+      <div class="status" id="pa-uit" style="margin-top:10px">–</div>
+    </div>
+    <div class="card" style="margin-top:14px">
       <h2>Per maand</h2>
       <div style="overflow-x:auto"><table class="tabel" id="k-tabel"></table></div>
       <div class="sub">Kosten zijn berekend met de EPEX-prijs en je prijsformule. Vaste kosten en het capaciteitstarief zelf zitten er niet in.</div>
@@ -1115,6 +1120,23 @@ async function delenLaden(toon) {
 }
 $("delen-toon").addEventListener("click", () => delenLaden(true));
 
+// ---------- advies piekdoel ----------
+async function piekAdvies() {
+  let v; try { v = await (await fetch("api/piekadvies")).json(); } catch { return; }
+  const el = $("pa-uit");
+  if (!v.genoeg) { el.textContent = `Nog te weinig gegevens (${v.dagen} dagen). Na een maand – of meteen met een ingelezen Fluvius-bestand – zie je hier het advies.`; return; }
+  const kw = w => nl(w / 1000, 1).replace(/,0$/, "") + " kW";
+  const rijen = v.doelen.filter((x, i, a) => x.doel_w <= v.echte_gem_piek_w + 1500 || i < 4);
+  el.innerHTML = (v.tarief ? "" : `<div class="bad-t">Vul bij Instellingen → Prijzen je capaciteitstarief in (€ per kW per jaar), dan zie je ook de kosten.</div>`)
+    + `Over ${v.maanden} maanden was je gemiddelde maandpiek <b>${kw(v.echte_gem_piek_w)}</b>${v.tarief ? ` (± ${euro(v.echte_kost_jaar, 0)} per jaar)` : ""}. Je huis zelf – zonder auto – kwam tot ${kw(v.huis_piek_w)}.`
+    + `<table class="cv-tab"><tr><th>Doel</th><th>Gem. piek</th>${v.tarief ? "<th>Per jaar</th><th>t.o.v. voorbije jaar</th>" : ""}<th>Auto verschuiven</th></tr>`
+    + rijen.map(x => `<tr${Math.abs(x.doel_w - v.huidig_doel_w) < 250 ? ' class="cv-nu"' : ""}><td>${kw(x.doel_w)}${Math.abs(x.doel_w - v.huidig_doel_w) < 250 ? " (≈ nu)" : ""}${x.doel_w === v.laagst_haalbaar_w ? " 🎯" : ""}</td>`
+      + `<td>${kw(x.gem_piek_w)}${x.haalbaar ? "" : ' <span class="bad-t" title="je huis zelf komt soms hoger">⚠️</span>'}</td>`
+      + (v.tarief ? `<td>${euro(x.kost_jaar, 0)}</td><td>${x.verschil_jaar ? `<span class="${x.verschil_jaar < 0 ? "ok-t" : "bad-t"}">${x.verschil_jaar > 0 ? "+" : "−"} ${euro(Math.abs(x.verschil_jaar), 0)}</span>` : "–"}</td>` : "")
+      + `<td>${x.verschuiven_kwh_maand < 0.1 ? "–" : `± ${nl(x.verschuiven_kwh_maand, 0)} kWh/maand`}</td></tr>`).join("") + `</table>`
+    + `<div class="sub">🎯 = laagste doel dat je elke maand haalt zonder het huis zelf te beperken. ⚠️ = je huis (oven, wasmachine…) kwam soms boven dit doel. "Auto verschuiven" = hoeveel laden per maand naar een rustiger kwartier moet; dat kan je auto later vol maken, niet minder vol.</div>`;
+}
+
 // ---------- contract vergelijken ----------
 let CV_D = 90, CV_LIJST = null;
 function cvVeld(i, k, ph, stap) {
@@ -1256,7 +1278,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); }
+  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "batterij") voorspellingLaden(true);
   if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }
