@@ -1589,7 +1589,10 @@ function render(s) {
   const bk = s.backup_laatst;
   $("bk-status").textContent = bk ? `Laatste back-up: ${new Date(bk.ts * 1000).toLocaleString("nl-BE")} – ${bk.pad}` : "Nog geen automatische back-up.";
   const pr = s.profiel;
-  $("profiel-info").textContent = pr ? `Rekent met je eigen verbruik per uur: het meest rond ${pr.hoogste_uur} u (${nl(pr.uren[pr.hoogste_uur])} W), het minst rond ${pr.laagste_uur} u (${nl(pr.uren[pr.laagste_uur])} W).`
+  $("profiel-info").innerHTML = pr ? `Rekent met je eigen verbruik per uur: het meest rond ${pr.hoogste_uur} u (${nl(pr.uren[pr.hoogste_uur])} W), het minst rond ${pr.laagste_uur} u (${nl(pr.uren[pr.laagste_uur])} W).`
+      + (pr.apart ? ` Werkdagen en weekend/feestdagen apart: ± ${nl(pr.werkdag_kwh, 1)} kWh op een werkdag, ± ${nl(pr.vrij_kwh, 1)} kWh op een vrije dag.` : "")
+      + (pr.temp ? `<br>Je verbruik volgt de buitentemperatuur: ± ${nl(Math.abs(pr.temp.helling), 1)} kWh per dag ${pr.temp.helling < 0 ? "meer" : "minder"} per graad kouder (${pr.temp.dagen} dagen).`
+        + (pr.morgen_temp != null ? ` Morgen ± ${nl(pr.morgen_temp, 0)} °C → ${pr.morgen_factor >= 1 ? "+" : "−"}${nl(Math.abs(pr.morgen_factor - 1) * 100, 0)} % verbruik.` : "") : "")
     : "Rekent met je gemiddelde verbruik. Na een week metingen leert Kwartiermeester je verbruik per uur van de dag.";
   const up = s.update;
   $("pill-update").style.display = up ? "" : "none";

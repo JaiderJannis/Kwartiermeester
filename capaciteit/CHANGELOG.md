@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.24.0
+- **Beter weten wat je huis verbruikt:** Kwartiermeester leert je verbruik per uur nu apart voor **werkdagen** en voor **weekend en feestdagen** (Belgische feestdagen, ook Pasen, Hemelvaart en Pinksteren), over de laatste 6 weken. Is er een buitentemperatuur ingesteld, dan leert hij ook hoeveel meer je verbruikt als het kouder is (of warmer, met airco's) en rekent hij met de weervoorspelling (bij een weather-entiteit) of met de temperatuur van nu. Dat maakt netladen, sparen en de verwachting juister. Je ziet het bij Instellingen → Batterij.
+
 ## 5.23.1
 - Grafiek Stroomprijzen: de groene staafjes ("auto mag laden") verschijnen alleen nog als de laadpaal op **Slim** staat. In Snel, Zon of Uit zeiden ze niets en waren ze verwarrend.
 
