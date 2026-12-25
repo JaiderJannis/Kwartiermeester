@@ -1594,6 +1594,10 @@ function render(s) {
       + (pr.temp ? `<br>Je verbruik volgt de buitentemperatuur: ± ${nl(Math.abs(pr.temp.helling), 1)} kWh per dag ${pr.temp.helling < 0 ? "meer" : "minder"} per graad kouder (${pr.temp.dagen} dagen).`
         + (pr.morgen_temp != null ? ` Morgen ± ${nl(pr.morgen_temp, 0)} °C → ${pr.morgen_factor >= 1 ? "+" : "−"}${nl(Math.abs(pr.morgen_factor - 1) * 100, 0)} % verbruik.` : "") : "")
     : "Rekent met je gemiddelde verbruik. Na een week metingen leert Kwartiermeester je verbruik per uur van de dag.";
+  const lr = s.leren, lh = lr && lr.historiek && lr.historiek.at(-1);
+  if (lr) $("profiel-info").innerHTML += `<br>🧠 <b>Zelflerend netladen:</b> laadt ${nl(lr.factor * 100, 0)} % van het berekende verbruik in de dure uren`
+    + (lh ? ` · laatste nacht (${lh.dag.slice(8, 10)}/${lh.dag.slice(5, 7)}): ${nl(lh.geladen, 1)} kWh geladen, ${lh.tekort > 0.4 ? `<span class="bad-t">${nl(lh.tekort, 1)} kWh tekort</span>` : `${nl(lh.rest, 1)} kWh over om middernacht`}.`
+       : ". Na de eerste nacht met netladen kijkt hij elke nacht of het genoeg was en stelt hij bij.");
   const up = s.update;
   $("pill-update").style.display = up ? "" : "none";
   if (up) { $("pill-update").className = "pill upd"; $("pill-update").querySelector("span:last-child").textContent = "Versie " + up.versie; }
