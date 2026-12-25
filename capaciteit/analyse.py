@@ -1221,16 +1221,17 @@ class AnalyseMixin:
 
     # ------------------------------------------------------------- weekrapport
     def _weekrapport(self, nu):
+        """Zondagavond (19 u): de week van maandag tot nu, en wat er morgen aankomt."""
         s = self.settings
         d = datetime.fromtimestamp(nu)
-        if not s.get("m_weekrapport") or d.weekday() != 0 or d.hour < 8:
+        if not s.get("m_weekrapport") or d.weekday() != 6 or d.hour < 19:
             return
-        maandag = (d - timedelta(days=7)).strftime("%Y-%m-%d")
+        maandag = (d - timedelta(days=6)).strftime("%Y-%m-%d")
         if self._week_gemeld == maandag:
             return
         self._week_gemeld = maandag
-        zondag = (d - timedelta(days=1)).strftime("%Y-%m-%d")
-        vorige = (d - timedelta(days=14)).strftime("%Y-%m-%d")
+        zondag = d.strftime("%Y-%m-%d")
+        vorige = (d - timedelta(days=13)).strftime("%Y-%m-%d")
         alle = self.db.kosten_dagen(vorige)
         deze = [x for x in alle if maandag <= x["dag"] <= zondag]
         ervoor = [x for x in alle if x["dag"] < maandag]
@@ -1238,20 +1239,40 @@ class AnalyseMixin:
             return
         a, b = self._optellen(deze), self._optellen(ervoor) if ervoor else None
         begin = datetime.strptime(maandag, "%Y-%m-%d").timestamp()
-        kw = [r["gem_w"] for r in self.db.kwartieren(begin) if r["ts"] < begin + 7 * 86400]
-        piek = max(kw) if kw else None
+        kw = [r for r in self.db.kwartieren(begin) if r["ts"] < begin + 7 * 86400]
+        piek = max(kw, key=lambda r: r["gem_w"]) if kw else None
 
         def vgl(x, y, eenheid="€"):
             if y is None:
                 return ""
             v = x - y
             return f" ({'+' if v >= 0 else '−'}{eenheid} {_komma(abs(v), 2) if eenheid == '€' else _komma(abs(v), 0)} t.o.v. vorige week)"
-        tekst = (f"Hoogste kwartier: {_w(piek)}" if piek else "Geen kwartieren gemeten") + \
-            f"\nVan het net: {_komma(a['afname_kwh'], 0)} kWh – netto € {_komma(a['netto_eur'], 2)}" + \
-            vgl(a["netto_eur"], b["netto_eur"] if b else None) + \
-            f"\nOpgeleverd door zon, batterij en slim laden: € {_komma(a['besparing_eur'], 2)}" + \
-            (f"\nAuto: {_komma(a['auto_kwh'], 0)} kWh geladen" if a.get("auto_kwh") else "")
-        self.melding("weekrapport", f"🗓️ Week van {datetime.strptime(maandag, '%Y-%m-%d'):%d/%m}", tekst, wacht_s=3600)
+        regels = []
+        if piek:
+            regels.append(f"Hoogste kwartier: {_w(piek['gem_w'])} ({datetime.fromtimestamp(piek['ts']):%a %H:%M})".replace(
+                "Mon", "ma").replace("Tue", "di").replace("Wed", "wo").replace("Thu", "do").replace("Fri", "vr").replace("Sat", "za").replace("Sun", "zo"))
+        try:
+            mp = self.maandpiek_w(nu)
+            if mp:
+                regels.append(f"Maandpiek tot nu: {_w(mp)} (doel {_w(self.doel_w(nu))})")
+        except Exception:  # noqa: BLE001
+            pass
+        regels.append(f"Van het net: {_komma(a['afname_kwh'], 0)} kWh – netto € {_komma(a['netto_eur'], 2)}"
+                      + vgl(a["netto_eur"], b["netto_eur"] if b else None))
+        regels.append(f"Opgeleverd door zon, batterij en slim laden: € {_komma(a['besparing_eur'], 2)}")
+        if a.get("auto_kwh"):
+            regels.append(f"Auto: {_komma(a['auto_kwh'], 0)} kWh geladen")
+        if abs(self.leer_factor - 1) >= 0.03:
+            regels.append(f"Netladen leert bij: {self.leer_factor * 100:.0f} % van het berekende verbruik")
+        # Morgen: goedkoopste en duurste uur (als de prijzen er al zijn)
+        morgen = (d + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        reeks = [(q, self.allin(p)) for q, p in self.prijzen.reeks(morgen, morgen + 86400) if p is not None]
+        if len(reeks) >= 48:
+            laag, hoog = min(reeks, key=lambda x: x[1]), max(reeks, key=lambda x: x[1])
+            regels.append(f"Morgen: goedkoopst om {datetime.fromtimestamp(laag[0]):%H:%M} (€ {_komma(laag[1], 3)}), "
+                          f"duurst om {datetime.fromtimestamp(hoog[0]):%H:%M} (€ {_komma(hoog[1], 3)})")
+        self.melding("weekrapport", f"🗓️ Je week ({datetime.strptime(maandag, '%Y-%m-%d'):%d/%m}–{d:%d/%m})",
+                     "\n".join(regels), wacht_s=3600)
 
     # ------------------------------------------------------------- automatische back-up
     def backup_bewaren(self):

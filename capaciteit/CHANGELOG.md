@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.27.0
+- **Weekoverzicht op zondagavond** (19 u, in plaats van maandagochtend): hoogste kwartier van de week (met dag en uur), je maandpiek tot nu tegenover je doel, wat je van het net nam en betaalde, wat zon, batterij en slim laden opbrachten, wat de auto laadde, hoe het zelflerend netladen bijstelde, en de goedkoopste en duurste momenten van morgen.
+
 ## 5.26.0
 - **Welk piekdoel kost je het minst?** (tabblad Verbruik): met je eigen kwartieren van het voorbije jaar (tot 12 maanden) rekent Kwartiermeester per maanddoel uit wat het capaciteitstarief per jaar kost, het verschil met wat je echt betaalde, en hoeveel autoladen per maand naar een ander kwartier moet. Alleen de auto telt als verschuifbaar; een doel dat je huis zelf (oven, wasmachine) soms overschrijdt krijgt een ⚠️, het laagste haalbare doel een 🎯.
 
