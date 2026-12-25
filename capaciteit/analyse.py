@@ -108,12 +108,16 @@ class AnalyseMixin:
         self._zelfcontrole_gedaan = None
         self._profiel_cache = (0.0, None)
         self._zonf_cache = (0.0, 1.0, None)
+        self.leer_factor = 1.0        # zelflerend netladen: × het berekende verbruik in de dure uren
+        self.leer_historiek = []      # laatste beoordelingen [{dag, tekort, rest, factor}]
+        self._leer_dag = None
 
     def _analyse_state(self):
         return {"update_gemeld": self._update_gemeld, "morgen_gemeld": self._morgen_gemeld,
                 "zon_voorspeld": self.zon_voorspeld, "zon_voorspeld_uur": self.zon_voorspeld_uur, "alarm_bezig": self._alarm_bezig,
                 "week_gemeld": self._week_gemeld, "backup_laatst": self.backup_laatst,
-                "zelfcontrole_maand": self._zelfcontrole_gedaan}
+                "zelfcontrole_maand": self._zelfcontrole_gedaan,
+                "leer_factor": self.leer_factor, "leer_historiek": self.leer_historiek[-30:], "leer_dag": self._leer_dag}
 
     def _analyse_herstel(self, st):
         st = st or {}
@@ -125,6 +129,12 @@ class AnalyseMixin:
         self._week_gemeld = st.get("week_gemeld")
         self.backup_laatst = st.get("backup_laatst")
         self._zelfcontrole_gedaan = st.get("zelfcontrole_maand")
+        try:
+            self.leer_factor = min(max(float(st.get("leer_factor") or 1.0), 0.8), 1.5)
+        except (TypeError, ValueError):
+            self.leer_factor = 1.0
+        self.leer_historiek = st.get("leer_historiek") or []
+        self._leer_dag = st.get("leer_dag")
 
     def _data_map(self):
         return os.path.dirname(os.path.abspath(self.settings_bestand.pad))
@@ -789,6 +799,56 @@ class AnalyseMixin:
         if w is None:
             return self.huis_kwh_per_kwartier(nu)
         return min(max(w * self._temp_factor(q, nu, prof), 0.02), 1.5)
+
+    # ------------------------------------------------------------- zelflerend netladen
+    def _netladen_leren(self, nu):
+        """Elke nacht na middernacht: had het netladen van de vorige nacht genoeg geladen voor de dure uren?
+        - Batterij leeg terwijl het duur was (stroom van het net) → volgende keer meer laden.
+        - Om middernacht nog veel over, zonder tekort → volgende keer wat minder.
+        Past leer_factor aan (0,8–1,5), waarmee het verbruik in de dure uren vermenigvuldigd wordt."""
+        s = self.settings
+        d = datetime.fromtimestamp(nu)
+        if d.hour != 0 or d.minute < 5 or not s.get("bat_netladen") or not s.get("bat_slim", True):
+            return
+        gisteren = (d - timedelta(days=1)).strftime("%Y-%m-%d")
+        if self._leer_dag == gisteren:
+            return
+        self._leer_dag = gisteren
+        middernacht = d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        begin = middernacht - 86400
+        rijen = [r for r in self.db.details(begin) if r["ts"] < middernacht and "s1" in r and "e" in r]
+        if len(rijen) < 80:
+            return
+        nacht = [r for r in rijen if r["ts"] < begin + 7 * 3600]
+        dag = [r for r in rijen if r["ts"] >= begin + 7 * 3600]
+        # Werd er die nacht van het net geladen? (batterij laadt, geen zon)
+        geladen = sum(r.get("bl", 0.0) for r in nacht if r.get("z", 0.0) < 0.02 and r.get("a", 0.0) > r.get("bl", 0.0) * 0.8)
+        if geladen < 0.5 or not dag:
+            return
+        factor_v = 1 - s.get("bat_min_verschil", 25) / 100
+        goedkoopst = min(self.allin(r["e"]) for r in nacht)
+        drempel = (goedkoopst + s.get("bat_slijtage", 0.0)) / max(factor_v, 0.1)
+        min_soc = s["bat_min_soc"]
+        tekort = sum(r.get("a", 0.0) for r in dag
+                     if r["s1"] <= min_soc + 2 and self.allin(r["e"]) >= drempel and not r.get("lp"))
+        cap = s["batterij_capaciteit_kwh"]
+        rest = max(rijen[-1]["s1"] - min_soc, 0) / 100 * cap
+        oud = self.leer_factor
+        if tekort >= 0.5:
+            stap = min(max(tekort / max(geladen, 1.0) * 0.5, 0.03), 0.15)
+            self.leer_factor = min(oud + stap, 1.5)
+            reden = f"{tekort:.1f} kWh van het net in dure uren met een lege batterij"
+        elif rest >= 0.15 * cap:
+            self.leer_factor = max(oud - 0.05, 0.8)
+            reden = f"om middernacht nog {rest:.1f} kWh over"
+        else:
+            reden = "goed ingeschat"
+        self.leer_historiek = (self.leer_historiek + [{"dag": gisteren, "geladen": round(geladen, 1), "tekort": round(tekort, 1),
+                                                       "rest": round(rest, 1), "factor": round(self.leer_factor, 2)}])[-30:]
+        if abs(self.leer_factor - oud) >= 0.005:
+            self._bat_cache = None
+            self.gebeurtenis(f"Zelflerend netladen: {reden} → laadt voortaan {self.leer_factor * 100:.0f} % van het berekende "
+                             f"verbruik in de dure uren (was {oud * 100:.0f} %)")
 
     # ------------------------------------------------------------- groen laden (hernieuwbaar aandeel)
     GROEN_URL = "https://api.energy-charts.info/signal?country=be"
@@ -1546,4 +1606,5 @@ class AnalyseMixin:
         return {"vakantie": bool(s.get("vakantie")), "vakantie_tot": s.get("vakantie_tot") or "",
                 "update": self.update_beschikbaar, "zon_correctie": self.zon_correctie_info(),
                 "backup_laatst": self.backup_laatst, "profiel": self.huis_profiel_info(),
-                "groen": self.groen_info(time.time())}
+                "groen": self.groen_info(time.time()),
+                "leren": {"factor": round(self.leer_factor, 2), "historiek": self.leer_historiek[-7:]}}

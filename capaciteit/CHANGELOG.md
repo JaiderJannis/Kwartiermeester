@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.25.0
+- **Zelflerend netladen:** elke nacht na middernacht kijkt Kwartiermeester of het netladen van de vorige nacht genoeg was. Was de batterij leeg terwijl het duur was en kwam je stroom van het net, dan laadt hij voortaan meer (tot 150 % van het berekende verbruik). Bleef er om middernacht nog veel over, dan wat minder (tot 80 %). Elke bijstelling staat in het logboek; de huidige stand zie je bij Instellingen → Batterij.
+
 ## 5.24.0
 - **Beter weten wat je huis verbruikt:** Kwartiermeester leert je verbruik per uur nu apart voor **werkdagen** en voor **weekend en feestdagen** (Belgische feestdagen, ook Pasen, Hemelvaart en Pinksteren), over de laatste 6 weken. Is er een buitentemperatuur ingesteld, dan leert hij ook hoeveel meer je verbruikt als het kouder is (of warmer, met airco's) en rekent hij met de weervoorspelling (bij een weather-entiteit) of met de temperatuur van nu. Dat maakt netladen, sparen en de verwachting juister. Je ziet het bij Instellingen → Batterij.
 

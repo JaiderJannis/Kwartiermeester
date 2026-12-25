@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.24.0"
+VERSIE = "5.25.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2927,8 +2927,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             eerste = min(q for _, q in kandidaten)
             for _ in range(4):
                 dure = [(self.huis_kwh_op(q, nu), p) for q, p in reeks if eerste < q <= eerste + 24 * 3600 and p >= drempel]
-                dure_kwh = sum(k for k, _ in dure)
-                dure_gem = (sum(k * p for k, p in dure) / dure_kwh) if dure_kwh > 0 else None
+                ruw_kwh = sum(k for k, _ in dure)
+                dure_gem = (sum(k * p for k, p in dure) / ruw_kwh) if ruw_kwh > 0 else None
+                dure_kwh = ruw_kwh * getattr(self, "leer_factor", 1.0)  # zelflerend: bijgesteld na elke nacht
                 in_batterij = max(soc - s["bat_min_soc"], 0) / 100 * cap * 0.95
                 if s.get("bat_bron", "auto") != "net":  # bij 'Huis gebruikt: Net' levert ze tussendoor niet
                     tussendoor = sum(self.huis_kwh_op(q, nu) for q, _ in reeks if nu_q <= q < eerste)
@@ -4316,7 +4317,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
             for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
-                         self._auto_backup, self._zelfcontrole_maand):
+                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren):
                 try:
                     taak(nu)
                 except Exception as e:  # noqa: BLE001
