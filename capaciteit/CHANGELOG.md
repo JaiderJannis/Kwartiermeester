@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.27.1
+- Uitleg bij Instellingen → Meters → Buitentemperatuur: die wordt nu ook gebruikt om je stroomverbruik te voorspellen; een weather-entiteit geeft ook de temperatuur van morgen.
+
 ## 5.27.0
 - **Weekoverzicht op zondagavond** (19 u, in plaats van maandagochtend): hoogste kwartier van de week (met dag en uur), je maandpiek tot nu tegenover je doel, wat je van het net nam en betaalde, wat zon, batterij en slim laden opbrachten, wat de auto laadde, hoe het zelflerend netladen bijstelde, en de goedkoopste en duurste momenten van morgen.
 
