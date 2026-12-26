@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.27.3
+- **Temperatuur van morgen** verschijnt nu meteen na het kiezen van een weather-entiteit (voorheen pas na tot een half uur). Geeft de weerdienst geen dagvoorspelling, dan rekent Kwartiermeester het daggemiddelde uit de uurvoorspelling. Lukt het niet, dan zie je waarom als je over de temperatuur gaat.
+
 ## 5.27.2
 - **Buitentemperatuur op het overzicht:** naast "Energie op dit moment" staat nu de temperatuur van nu, en met een weather-entiteit ook de verwachte temperatuur van morgen (bv. "🌡️ 4 °C · morgen ± 1 °C").
 
