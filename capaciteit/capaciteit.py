@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.27.1"
+VERSIE = "5.27.2"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2333,6 +2333,18 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             ruimte -= max(claim - lp_nu, 0)
         toegestaan = min(max(batt + ruimte, 0), s["batterij_max_w"])
         return int(round(toegestaan / 100) * 100)
+
+    def _buiten_info(self, nu):
+        """Buitentemperatuur nu en verwacht voor morgen (voor het overzicht)."""
+        t = getattr(self, "buiten_temp", None)
+        if t is None:
+            return None
+        morgen = None
+        try:
+            morgen = self._temp_verwacht(nu + 86400, nu) if getattr(self, "temp_voorspelling", None) else None
+        except Exception:  # noqa: BLE001
+            pass
+        return {"nu": round(t, 1), "morgen": morgen}
 
     def _kalibratie_bijwerken(self, nu):
         """Huawei kalibreert af en toe de batterij (batterijcontrole / SOH-kalibratie): een volledige laad- en
@@ -4753,6 +4765,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "bat_uitleg": self.bat_uitleg(nu),
                 "bat_voorstel": self.bat_voorstel,
                 "bat_kalibratie": self.bat_kalibratie,
+                "buiten": self._buiten_info(nu),
                 "bat_toegestaan_tot": (self.settings.get("bat_prijsgrens_toestaan_tot") or 0)
                 if (self.settings.get("bat_prijsgrens_toestaan_tot") or 0) > nu else None,
                 "bat_toegestaan_van": self.settings.get("bat_prijsgrens_toestaan_van") or None,

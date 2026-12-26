@@ -268,6 +268,8 @@
   .cv-tab { width: 100%; border-collapse: collapse; margin: 10px 0 6px; }
   .cv-tab th, .cv-tab td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
   .cv-tab tr.cv-nu td { font-weight: 600; }
+  .buiten { float: right; font-size: 14px; font-weight: 500; color: var(--muted); margin-top: 4px; }
+  .buiten[hidden] { display: none; }
   .vsp { margin-top: 8px; width: 100%; }
   .vsp svg { width: 100%; height: auto; display: block; }
   .vsp text { font: 11px system-ui, sans-serif; fill: var(--muted); }
@@ -395,7 +397,7 @@
       </div>
     </div>
     <div class="card stroom" style="margin-top:14px">
-      <h2>Energie op dit moment</h2>
+      <h2>Energie op dit moment <span class="buiten" id="buiten" hidden></span></h2>
       <div class="stroom-in">
         <svg id="stroom-svg" viewBox="0 0 360 270" role="img" aria-label="Energiestroom tussen zon, net, batterij, huis en auto"></svg>
         <div>
@@ -1589,6 +1591,9 @@ async function status() {
 function render(s) {
   const ins = s.instellingen, doel = s.doel_nu_w || ins.doel_w, lp = s.laadpaal;
   tabsToepassen(ins.tabs_verbergen);
+  const bt = s.buiten, btEl = $("buiten");
+  btEl.hidden = !bt;
+  if (bt) btEl.textContent = `🌡️ ${nl(bt.nu, 0)} °C` + (bt.morgen != null ? ` · morgen ± ${nl(bt.morgen, 0)} °C` : "");
   if (tab === "batterij") voorspellingLaden(false);
   // "Delen met de maker" alleen tonen als er een server is (of als iemand het ooit aanzette)
   $("nav-delen").hidden = !(s.delen_beschikbaar || ins.deel_gebruik || ins.deel_fouten || ins.deel_meekijken);
