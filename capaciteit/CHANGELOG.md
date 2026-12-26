@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.27.2
+- **Buitentemperatuur op het overzicht:** naast "Energie op dit moment" staat nu de temperatuur van nu, en met een weather-entiteit ook de verwachte temperatuur van morgen (bv. "🌡️ 4 °C · morgen ± 1 °C").
+
 ## 5.27.1
 - Uitleg bij Instellingen → Meters → Buitentemperatuur: die wordt nu ook gebruikt om je stroomverbruik te voorspellen; een weather-entiteit geeft ook de temperatuur van morgen.
 
