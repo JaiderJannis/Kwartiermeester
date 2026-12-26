@@ -764,26 +764,41 @@ class AnalyseMixin:
             return vs[dag]
         return getattr(self, "buiten_temp", None)
 
-    def _temp_voorspelling_ophalen(self, nu):
-        """Dagtemperaturen uit een weather-entiteit (weather.get_forecasts), elke 3 uur."""
+    def _temp_voorspelling_ophalen(self, nu, forceer=False):
+        """Dagtemperaturen uit een weather-entiteit (weather.get_forecasts), elke 3 uur.
+        Eerst de dagvoorspelling; geeft de weerdienst die niet, dan het gemiddelde van de uurvoorspelling."""
         ent = self.settings.get("entiteit_buitentemp") or ""
-        if not ent.startswith("weather.") or nu - getattr(self, "_tvs_t", 0) < 3 * 3600:
+        if not ent.startswith("weather.") or (not forceer and nu - getattr(self, "_tvs_t", 0) < 3 * 3600):
             return
         self._tvs_t = nu
-        try:
+
+        def vraag(soort):
             antw = self.ha._req("POST", "/api/services/weather/get_forecasts?return_response",
-                                {"entity_id": ent, "type": "daily"}) or {}
-            lijst = ((antw.get("service_response") or antw).get(ent) or {}).get("forecast") or []
+                                {"entity_id": ent, "type": soort}) or {}
+            return ((antw.get("service_response") or antw).get(ent) or {}).get("forecast") or []
+        try:
             vs = {}
-            for f in lijst:
+            for f in vraag("daily"):
                 hoog, laag = f.get("temperature"), f.get("templow")
                 if hoog is None:
                     continue
                 gem = (float(hoog) + float(laag)) / 2 if laag is not None else float(hoog) - 3
                 vs[datetime.fromtimestamp(_tijd(f["datetime"])).strftime("%Y-%m-%d")] = round(gem, 1)
+            if len(vs) < 2:
+                per_dag = {}
+                for f in vraag("hourly"):
+                    if f.get("temperature") is None:
+                        continue
+                    dag = datetime.fromtimestamp(_tijd(f["datetime"])).strftime("%Y-%m-%d")
+                    per_dag.setdefault(dag, []).append(float(f["temperature"]))
+                vs.update({d: round(sum(l) / len(l), 1) for d, l in per_dag.items() if len(l) >= 12})
             if vs:
                 self.temp_voorspelling = vs
+                self.temp_voorspelling_fout = None
+            else:
+                self.temp_voorspelling_fout = f"{ent} gaf geen voorspelling"
         except Exception as e:  # noqa: BLE001
+            self.temp_voorspelling_fout = str(e)[:200]
             log.info("Weervoorspelling ophalen mislukt: %s", e)
 
     def _temp_factor(self, q, nu, prof):

@@ -38,7 +38,7 @@ import bronnen
 import delen
 import zoeker
 
-VERSIE = "5.27.2"
+VERSIE = "5.27.3"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -2344,7 +2344,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             morgen = self._temp_verwacht(nu + 86400, nu) if getattr(self, "temp_voorspelling", None) else None
         except Exception:  # noqa: BLE001
             pass
-        return {"nu": round(t, 1), "morgen": morgen}
+        return {"nu": round(t, 1), "morgen": morgen, "fout": getattr(self, "temp_voorspelling_fout", None)
+                if str(self.settings.get("entiteit_buitentemp") or "").startswith("weather.") else None}
 
     def _kalibratie_bijwerken(self, nu):
         """Huawei kalibreert af en toe de batterij (batterijcontrole / SOH-kalibratie): een volledige laad- en
@@ -4512,6 +4513,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             self._bat_cache = None
             self.lp_laatst_geschreven = 0  # meteen toepassen
             self._wagens_cache = None
+            if "entiteit_buitentemp" in nieuw:  # meteen de weervoorspelling ophalen, niet pas over een half uur
+                self.temp_voorspelling = {}
+                threading.Thread(target=self._temp_voorspelling_ophalen, args=(time.time(), True), daemon=True).start()
             if nieuw.get("entiteit_buitentemp") or nieuw.get("entiteit_gas"):
                 s["gas_historiek_gedaan"] = False
                 threading.Thread(target=self.gas_historiek, daemon=True).start()

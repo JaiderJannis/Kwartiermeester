@@ -1593,7 +1593,8 @@ function render(s) {
   tabsToepassen(ins.tabs_verbergen);
   const bt = s.buiten, btEl = $("buiten");
   btEl.hidden = !bt;
-  if (bt) btEl.textContent = `🌡️ ${nl(bt.nu, 0)} °C` + (bt.morgen != null ? ` · morgen ± ${nl(bt.morgen, 0)} °C` : "");
+  if (bt) { btEl.textContent = `🌡️ ${nl(bt.nu, 0)} °C` + (bt.morgen != null ? ` · morgen ± ${nl(bt.morgen, 0)} °C` : "");
+    btEl.title = bt.fout ? "Weervoorspelling: " + bt.fout : ""; }
   if (tab === "batterij") voorspellingLaden(false);
   // "Delen met de maker" alleen tonen als er een server is (of als iemand het ooit aanzette)
   $("nav-delen").hidden = !(s.delen_beschikbaar || ins.deel_gebruik || ins.deel_fouten || ins.deel_meekijken);
