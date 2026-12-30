@@ -1,9 +1,17 @@
 # Wijzigingen
 
-## 5.31.0
+## 5.34.0
 - **Alfen Eve rechtstreeks koppelen (optioneel):** Kwartiermeester kan je laadpaal zelf uitlezen en sturen via je thuisnetwerk (Modbus TCP), zonder de Alfen-integratie van Home Assistant. Vul het IP-adres in bij de add-on-opties en kies daarna bij Laadpaal → Koppeling **Rechtstreekse koppeling gebruiken**. Met één knop ga je terug naar je vorige koppeling. Laat je het IP-adres leeg, dan verandert er niets.
 - In de laadpaal moet Active Load Balancing (betalende functie van Alfen) aan staan met databron Energiebeheersysteem. De stappen staan in de documentatie.
 - Valt Kwartiermeester weg, dan gaat de laadpaal na een minuut zelf naar zijn veilige stroom. Voert de laadpaal een opdracht niet uit, dan zie je de reden in de installatiecontrole.
+
+## 5.32.0
+- **Batterij, auto en airco's samen gepland.** Per kwartier kijkt Kwartiermeester hoeveel er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat: eerst de auto (die heeft een vertrekuur), dan de batterij, dan de airco's. De batterij rekent dus niet meer op kwartieren die de auto al inneemt, ook niet als die op Snel laadt of op Slim onder je prijsgrens.
+- **Airco's voorverwarmen of voorkoelen:** tot 45 minuten voor de prijs duidelijk stijgt, als er plaats is onder je piekdoel. Alleen airco's die al aan staan met *Slim*, met de graden die je bij zon-overschot koos.
+- **Nieuw op het Overzicht: "Samen gepland"**, een grafiek met huis, auto, batterij en airco's per kwartier en je piekdoel erbij.
+- **Netladen kijkt niet meer over de eerstvolgende dure uren heen:** was de nacht erna goedkoper, dan sloeg de batterij het laden 's middags voor de avond soms over.
+- De laadpaal maakt een begonnen kwartier af en start en stopt dus minder.
+- Uitzetten kan bij Instellingen → Batterij → Samen plannen; dan werkt alles zoals voorheen.
 
 ## 5.29.0
 - **Waarschuwing als een meting stilvalt:** Kwartiermeester kijkt elke minuut na of je netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling en tellers nog waarden geven. Valt er een stil, dan krijg je één melding (onderwerp Problemen) en een kader op het overzicht: wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan hoor je dat ook.

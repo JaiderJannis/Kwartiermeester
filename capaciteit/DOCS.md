@@ -66,6 +66,20 @@ Fasen wisselen staat standaard uit. Kan je laadpaal dat, kies dan bij **Fasen wi
 - **Slim**: zon + laden van het net onder je prijsgrens of volgens je laadplan.
 - **Snel**: zo snel als je piekbudget toelaat.
 
+## Samen plannen: batterij, auto en airco's
+
+Kwartiermeester maakt één planning voor alles wat goedkope stroom van het net wil. Per kwartier kijkt hij hoeveel
+er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat:
+
+1. **De auto** eerst (met een laadplan of vertrekuur), in de goedkoopste kwartieren waar hij past.
+2. **De batterij** in wat er overblijft. Kan de auto even goed later laden en is dat samen goedkoper, dan mag zij eerst.
+   Laadt de auto op Snel, of op Slim onder je prijsgrens, dan houdt de planning daar ook rekening mee.
+3. **De airco's** verwarmen (of koelen) tot 45 minuten extra vlak voor de prijs duidelijk stijgt, als er nog plaats is.
+   Alleen airco's die al aan staan en op *Slim* staan, met de graden die je bij zon-overschot instelde.
+
+Je ziet het resultaat op het Overzicht bij **Samen gepland**. Het is een verwachting: in het kwartier zelf blijft de
+piekbewaking altijd het laatste woord hebben. Uitzetten kan bij **Instellingen → Batterij → Samen plannen**.
+
 ## Wagens en net
 
 Onder **Laadpaal → Wagens** voeg je elke wagen toe met zijn bruikbare batterij, een batterijsensor en eventueel een sensor "kabel aangesloten". Met die laatste herkent Kwartiermeester zelf welke wagen er aan de laadpaal hangt.
