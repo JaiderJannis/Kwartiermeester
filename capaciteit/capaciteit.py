@@ -41,7 +41,7 @@ import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.29.0"
+VERSIE = "5.32.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
