@@ -429,6 +429,13 @@
       <h3>Planning</h3>
       <div id="planning" class="planning">–</div>
     </div>
+    <div class="card" style="margin-top:14px" id="samen-kaart" hidden>
+      <h2>Samen gepland</h2>
+      <div class="sub">Wat je huis, de auto, de batterij en de airco's per kwartier van het net zouden vragen. Kwartiermeester verdeelt ze zo dat ze samen onder je piekdoel blijven.</div>
+      <div class="legend" style="margin:8px 0 4px"><span><i style="background:var(--bar)"></i>huis</span><span><i style="background:var(--sun)"></i>auto</span><span><i style="background:var(--bat)"></i>batterij</span><span><i style="background:var(--taak)"></i>airco's extra</span><span><i style="background:var(--bad);height:2px;vertical-align:3px"></i>piekdoel</span></div>
+      <div id="samen-grafiek"></div>
+      <div class="status" id="samen-info">–</div>
+    </div>
     <div class="card" style="margin-top:14px">
       <h2>Kwartierwaarden van de laatste 24 uur <span class="legend">in W, stippellijn is je doel</span></h2>
       <svg id="chart-q" class="chart" viewBox="0 0 1000 210"></svg>
@@ -858,7 +865,10 @@
       <div class="inst-sec" data-sec="batterij" hidden>
       <div class="card">
         <h2>Batterij <span class="saved">Opgeslagen ✓</span></h2>
-        <h3 style="margin-top:0">Algemeen</h3>
+        <h3 style="margin-top:0">Samen plannen</h3>
+        <div class="switch"><label>Batterij, auto en airco's samen plannen <span class="hint">verdeelt de goedkope kwartieren zodat ze samen onder je piekdoel blijven; uit = elk apart, zoals vroeger</span></label><label class="toggle"><input type="checkbox" data-k="samen_plannen"><span></span></label></div>
+        <div class="switch"><label>Airco's voorverwarmen of voorkoelen <span class="hint">tot 45 min voor de prijs stijgt, alleen bij airco's die aan staan met "slim sturen", met de graden die je daar bij zon-overschot koos</span></label><label class="toggle"><input type="checkbox" data-k="samen_airco"><span></span></label></div>
+        <h3>Algemeen</h3>
         <div class="switch"><label>Niet ontladen in de auto <span class="hint">blokkeert ontladen zolang de auto van het net laadt</span></label><label class="toggle"><input type="checkbox" data-k="bat_ontlaadblokkering"><span></span></label></div>
         <div class="switch"><label>Laadvermogen bewaken <span class="hint">batterij laadt nooit boven je piekbudget</span></label><label class="toggle"><input type="checkbox" data-k="batterij_sturen"><span></span></label></div>
         <h3>Sparen voor de dure uren</h3>
@@ -1243,6 +1253,45 @@ function tekenVoorspelling(v) {
     + `<div class="sub">Een verwachting: je echte verbruik en de zon kunnen afwijken. Het plan wordt elke 5 minuten herberekend.</div>`;
 }
 
+// ---------- samen gepland: huis, auto, batterij en airco's per kwartier ----------
+let SMN_T = 0;
+async function samenLaden(forceer) {
+  if (!forceer && Date.now() - SMN_T < 60000) return;
+  SMN_T = Date.now();
+  let v; try { v = await (await fetch("api/samen")).json(); } catch { return; }
+  tekenSamen(v);
+}
+function tekenSamen(v) {
+  const K = (v && v.kwartieren) || [];
+  $("samen-kaart").hidden = !(v && v.aan && K.length >= 4);
+  if ($("samen-kaart").hidden) return;
+  const DELEN = [["huis", "var(--bar)"], ["auto", "var(--sun)"], ["bat", "var(--bat)"], ["airco", "var(--taak)"]];
+  const som = k => DELEN.reduce((a, [d]) => a + k[d], 0);
+  const B = 640, H = 200, pl = 40, pr = 8, pt = 10, pb = 24, w = B - pl - pr, h = H - pt - pb, n = K.length, dx = w / n;
+  const max = Math.max(...K.map(k => Math.max(som(k), k.doel))) * 1.08, y = p => pt + h - p / max * h, x = i => pl + i * dx;
+  let svg = `<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="Gepland vermogen per kwartier">`;
+  const stap = max > 9000 ? 3000 : max > 4500 ? 2000 : 1000;
+  for (let p = 0; p <= max; p += stap) svg += `<line x1="${pl}" x2="${pl + w}" y1="${y(p)}" y2="${y(p)}" stroke="var(--line)"/><text x="${pl - 5}" y="${y(p) + 4}" text-anchor="end">${p / 1000} kW</text>`;
+  K.forEach((k, i) => { let o = 0; DELEN.forEach(([d, kl]) => { if (k[d] > 0) {
+    svg += `<rect x="${x(i)}" y="${y(o + k[d])}" width="${Math.max(dx - .6, .6)}" height="${k[d] / max * h}" fill="${kl}"/>`; o += k[d]; } }); });
+  svg += `<path d="M${K.map((k, i) => `${x(i)},${y(k.doel)} L${x(i) + dx},${y(k.doel)}`).join(" L")}" fill="none" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  K.forEach((k, i) => { const d = new Date(k.q * 1000); if (d.getMinutes() === 0 && d.getHours() % 3 === 0)
+    svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${d.getHours() === 0 ? d.toLocaleDateString("nl-BE", {weekday: "short"}) : String(d.getHours()).padStart(2, "0") + "u"}</text>`; });
+  $("samen-grafiek").innerHTML = svg + "</svg>";
+  grafiekTip($("samen-grafiek").querySelector("svg"), {pl, pt, ih: h, W: B, bw: dx, n, x: i => x(i) + dx / 2, sleutel: i => K[i].q,
+    tekst: i => { const k = K[i];
+      return [`${new Date(k.q * 1000).toLocaleDateString("nl-BE", {weekday: "short"})} ${tijd(k.q)}–${tijd(k.q + 900)} · ${euro(k.prijs)}`,
+              `samen ${fmtW(som(k))} W · huis ${fmtW(k.huis)} W`,
+              [k.auto ? `🚗 ${fmtW(k.auto)} W` : "", k.bat ? `🔋 ${fmtW(k.bat)} W` : "", k.airco ? `❄️ ${fmtW(k.airco)} W` : ""].filter(Boolean).join(" · ")]; }});
+  const r = [], g = v.hoogste;
+  if (g) r.push(`Hoogste verwachte kwartier: <b>${nl(g.w / 1000, 1)} kW</b> ${dagTijd(g.q)} (doel ${nl(g.doel / 1000, 1)} kW)`);
+  if (v.auto_kwh > 0.1) r.push(`🚗 Auto: ± <b>${nl(v.auto_kwh, 1)} kWh</b> van het net`);
+  if (v.bat_kwh > 0.1) r.push(`🔋 Batterij: ± <b>${nl(v.bat_kwh, 1)} kWh</b> van het net`);
+  (v.aircos || []).forEach(a => r.push(`❄️ ${esc(a.naam)}: ${a.modus === "cool" ? "voorkoelen" : "voorverwarmen"} vanaf <b>${dagTijd(a.kwartieren[0])}</b>, voor de prijs stijgt`));
+  if (!(v.auto_kwh > 0.1) && !(v.bat_kwh > 0.1) && !(v.aircos || []).length) r.push("Er staat nu niets gepland.");
+  $("samen-info").innerHTML = r.join("<br>");
+}
+
 // ---------- netladen boven de maximumprijs toestaan ----------
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-toestaan]");
@@ -1282,6 +1331,7 @@ function toonTab(t) {
   try { localStorage.setItem("km-tab", t); } catch {}
   if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
+  if (t === "overzicht") samenLaden(true);
   if (t === "batterij") voorspellingLaden(true);
   if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
@@ -1596,6 +1646,7 @@ function render(s) {
   if (bt) { btEl.textContent = `🌡️ ${nl(bt.nu, 0)} °C` + (bt.morgen != null ? ` · morgen ± ${nl(bt.morgen, 0)} °C` : "");
     btEl.title = bt.fout ? "Weervoorspelling: " + bt.fout : ""; }
   if (tab === "batterij") voorspellingLaden(false);
+  if (tab === "overzicht") samenLaden(false);
   // "Delen met de maker" alleen tonen als er een server is (of als iemand het ooit aanzette)
   $("nav-delen").hidden = !(s.delen_beschikbaar || ins.deel_gebruik || ins.deel_fouten || ins.deel_meekijken);
   pill($("pill-actief"), ins.actief, ins.actief ? "Beheer actief" : "Beheer uit");
@@ -2214,7 +2265,7 @@ function rijen(reeks, g, bw) {
   if (ins.bat_netladen) lijst.push({ic: "🔋", naam: "Batterij laadt van net", kleur: "var(--bat)", test: r => r.bat});
   if (ins.bat_sparen && reeks.some(r => r.dure)) lijst.push({ic: "🔋", naam: "Batterij voor dure uren", kleur: "#b9a6ee", test: r => r.dure});
   if (ins.lp_modus === "slim") lijst.push({ic: "🚗", naam: "Auto", kleur: "var(--sun)", test: r => r.plan, kleur2: "var(--cheap)", test2: r => !r.plan && r.prijs <= ins.lp_prijsgrens});
-  else if (ins.lp_modus === "snel") lijst.push({ic: "🚗", naam: "Auto (snel, nu)", kleur: "rgba(224,161,0,.35)", test: r => r.ts + 900 > nu && r.ts < nu + 3600});
+  else if (ins.lp_modus === "snel") lijst.push({ic: "🚗", naam: "Auto (snel, nu)", kleur: "rgba(224,161,0,.35)", test: r => ins.samen_plannen ? r.auto : r.ts + 900 > nu && r.ts < nu + 3600});
   (ins.verbruikers || []).filter(v => v.actief && v.schakelaar && (v.modus === "goedkoop" || v.modus === "zon_goedkoop"))
     .forEach(v => lijst.push({ic: "🔌", naam: v.naam, kleur: "var(--vb)", test: r => r.prijs <= v.prijsgrens}));
   (S.taken_planning || []).forEach(p => lijst.push({ic: "🧺", naam: p.naam, kleur: "var(--taak)", test: r => r.ts >= p.start && r.ts < p.einde}));

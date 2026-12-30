@@ -1044,7 +1044,8 @@ class AnalyseMixin:
         if s.get("bat_netladen_nu"):
             netlaad_q |= {q for q, _, _ in reeks[:16]}
         doel_kwh = (s["bat_doel_soc"] if s.get("bat_netladen_nu") else self.bat_doel_effectief(nu)[0]) / 100 * cap
-        plan_auto = set(self.plan_kwartieren)
+        plan_auto = set(self.auto_verwacht(nu) if self.samen_aan() else self.plan_kwartieren)
+        bat_w = (self.bat_laad_plan or {}).get("w") or {}      # gepland vermogen per kwartier (samen plannen)
         sp = self.spaar_plan(nu) if s.get("bat_sparen") else {}
         dure = set(sp.get("dure") or [])
         eerste_laad = min((q for q in netlaad_q if q > q0), default=None)
@@ -1066,7 +1067,7 @@ class AnalyseMixin:
                 overschot = zon - huis
                 netladen = met_sturing and q in netlaad_q and kwh < doel_kwh
                 if netladen:
-                    bat = min(net_laad, (doel_kwh - kwh) / 0.95)
+                    bat = min(net_laad, bat_w[q] / 4000 if q in bat_w else net_laad, (doel_kwh - kwh) / 0.95)
                 elif overschot > 0:
                     bat = min(overschot, max_laad, (cap - kwh) / 0.95)
                 else:
