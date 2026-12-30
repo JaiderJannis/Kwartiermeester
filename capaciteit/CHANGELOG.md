@@ -1,9 +1,17 @@
 # Wijzigingen
 
-## 5.30.0
+## 5.33.0
 - **📅 Jaaroverzicht** (tabblad Verbruik): wat je stroom per maand en over het hele jaar kostte, met het capaciteitstarief erbij, je maandpieken, en wat zon, batterij en slim laden opbrachten. Je kan het openen als pagina om af te drukken of als PDF te bewaren.
 - **Ook voor de maanden vóór Kwartiermeester:** heb je bij Analyse je Fluvius-kwartiertotalen ingelezen, dan komen de kWh en de pieken van Fluvius, en wordt de kost geschat met de EPEX-prijs van toen en je contractformule. Geschatte bedragen krijgen een *. Je ziet ook het verschil met het jaar ervoor, over dezelfde dagen.
 - Het overzicht van 2026 blijft na nieuwjaar aan de prijzen van 2026 gerekend.
+
+## 5.32.0
+- **Batterij, auto en airco's samen gepland.** Per kwartier kijkt Kwartiermeester hoeveel er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat: eerst de auto (die heeft een vertrekuur), dan de batterij, dan de airco's. De batterij rekent dus niet meer op kwartieren die de auto al inneemt, ook niet als die op Snel laadt of op Slim onder je prijsgrens.
+- **Airco's voorverwarmen of voorkoelen:** tot 45 minuten voor de prijs duidelijk stijgt, als er plaats is onder je piekdoel. Alleen airco's die al aan staan met *Slim*, met de graden die je bij zon-overschot koos.
+- **Nieuw op het Overzicht: "Samen gepland"**, een grafiek met huis, auto, batterij en airco's per kwartier en je piekdoel erbij.
+- **Netladen kijkt niet meer over de eerstvolgende dure uren heen:** was de nacht erna goedkoper, dan sloeg de batterij het laden 's middags voor de avond soms over.
+- De laadpaal maakt een begonnen kwartier af en start en stopt dus minder.
+- Uitzetten kan bij Instellingen → Batterij → Samen plannen; dan werkt alles zoals voorheen.
 
 ## 5.29.0
 - **Waarschuwing als een meting stilvalt:** Kwartiermeester kijkt elke minuut na of je netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling en tellers nog waarden geven. Valt er een stil, dan krijg je één melding (onderwerp Problemen) en een kader op het overzicht: wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan hoor je dat ook.

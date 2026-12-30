@@ -37,11 +37,12 @@ import analyse
 import bronnen
 import delen
 import jaaroverzicht
+import planner
 import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.30.0"
+VERSIE = "5.33.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -240,6 +241,9 @@ DEFAULT_SETTINGS = {
     "bat_prijsgrens_toestaan_van": 0,  # het toegestane venster: alleen dáár mag het boven de maximumprijs
     "bat_prijsgrens_toestaan_tot": 0,  # nu laden van het net, ongeacht de prijs (tot bat_doel_soc, binnen het piekbudget)
     "bat_bron": "auto",        # huis van: auto (Kwartiermeester kiest) | net (batterij levert niet) | batterij
+    # Eén planning voor batterij, auto en airco's (planner.py)
+    "samen_plannen": True,
+    "samen_airco": True,       # airco's met 'slim' kort voorverwarmen/voorkoelen vlak voor de dure uren
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
     # Negatieve prijzen
@@ -793,7 +797,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin, waakhond.WaakhondMixin):
+class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin, planner.SamenMixin, waakhond.WaakhondMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -969,6 +973,7 @@ class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin, waakhond.WaakhondM
         self.host_poort = cfg.get("poort", 8095)
         self.zoek_rapport = None
 
+        self._samen_init()
         self._analyse_init()
         self._jaar_init()
         self._waak_init()
@@ -1825,6 +1830,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 elif zon and m.get("zon_graden"):
                     doel = basis + richting * m["zon_graden"]
                     reden = "negatieve prijs" if self.neg_nu else "zon-overschot"
+                elif m.get("zon_graden") and kwartier_start(nu) in self.airco_plan(nu).get(m["id"], {}):
+                    doel = basis + richting * m["zon_graden"]
+                    reden = ("voorverwarmen" if modus == "heat" else "voorkoelen") + " voor de dure uren"
             stap = info["stap"] or 0.5
             doel = min(max(round(doel / stap) * stap, info["min"]), info["max"])
             if abs(doel - temp) < 0.05:
@@ -2126,6 +2134,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
     def plan_berekenen(self, nu):
         s = self.settings
         wagen = self.voertuig()
+        self.auto_plan_w = {}
         if s["lp_plan_actief"]:
             bron, vertrek = "handmatig", volgende_vertrek(nu, s["lp_plan_vertrek"])
             op_soc = self.auto_soc is not None
@@ -2178,15 +2187,23 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                     p -= s.get("lp_groen_weging", 0.05) * g[0] / 100
             kandidaten.append((p, q))
             q += KWARTIER
-        gekozen = sorted(kandidaten)[:nodig]
-        self.plan_kwartieren = sorted(q for _, q in gekozen)
+        if self.samen_aan():  # samen met de batterij en je huisverbruik (planner.py)
+            self.plan_kwartieren, haalbaar = self.samen_auto(nu, kandidaten, nodig_net_wh)
+            nodig = len(self.plan_kwartieren)
+            gekozen = [(p, q) for p, q in kandidaten if q in self.auto_plan_w]
+            if self.auto_plan_w:
+                plan_w = sum(self.auto_plan_w.values()) / nodig
+        else:
+            haalbaar = nodig <= len(kandidaten)
+            gekozen = sorted(kandidaten)[:nodig]
+            self.plan_kwartieren = sorted(q for _, q in gekozen)
         self.plan_info = {
             "bron": bron, "wagen": wagen["naam"] if wagen else None,
             "vertrek": vertrek, "rest_kwh": round(rest_wh / 1000, 1),
             "geladen_kwh": round(self.plan_geladen_wh / 1000, 1),
             "kwartieren": len(self.plan_kwartieren), "nodig": nodig, "op_soc": op_soc,
             "doel_soc": doel_soc if op_soc else None,
-            "haalbaar": nodig <= len(kandidaten), "plan_w": int(plan_w),
+            "haalbaar": haalbaar, "plan_w": int(plan_w),
             "gem_prijs": round(sum(p for p, _ in gekozen) / len(gekozen), 3) if gekozen else None,
             "zon_kwh": round(self.plan_zon_kwh, 1),
         }
@@ -2217,12 +2234,13 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             return 0, f"{wagen['naam']} vol ({self.auto_soc:.0f} % ≥ {wagen['max_soc']:.0f} %)"
 
         prijs = self.prijs_nu(nu)
-        net_reden = None
+        net_reden = deel_w = None
         if wagen and self.auto_soc is not None and self.auto_soc < wagen["min_soc"]:
             net_reden = f"{wagen['naam']} onder minimum ({self.auto_soc:.0f} % < {wagen['min_soc']:.0f} %)"
         elif modus == "snel":
             net_reden = "Snel"
         elif kwartier_start(nu) in self.plan_kwartieren:
+            deel_w = self.samen_auto_grens(nu)
             net_reden = ("vertrek " + DAGEN[datetime.fromtimestamp(self.plan_info["vertrek"]).weekday()] + " "
                          + lokale_tijd(self.plan_info["vertrek"]) if self.plan_info
                          and self.plan_info["bron"] == "schema" else "laadplan") + " (goedkoop kwartier)"
@@ -2245,6 +2263,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             ruimte = lp_nu + budget - net_nu
             doel = min(ruimte, self.lp_max_w())
             minw = self.lp_min_w()
+            if deel_w is not None:  # dit kwartier delen auto en batterij: elk hun deel van de gezamenlijke planning
+                doel = min(doel, deel_w)
             if doel >= minw:
                 return doel, net_reden
             # Minimumstroom past niet in het (marge-)budget: toch laden als het kwartier
@@ -2961,31 +2981,65 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                      f"tot {lokale_tijd(p['einde'])}.")
             self.melding("taken", f"🧺 Start de {p['naam'].lower()}", tekst, wacht_s=0, dringend=False)
 
-    def _bat_plan(self, nu, reeks, grens_van):
-        """Slim netladen: welke kwartieren, hoeveel kWh. grens_van(q) = maximumprijs voor kwartier q."""
+    def _bat_reeks(self, nu):
+        reeks = [(q, self.allin(p)) for q, p in self.prijzen.reeks(kwartier_start(nu), nu + 36 * 3600)]
+        return [(q, p) for q, p in reeks if p is not None]
+
+    def _bat_grens(self, nu):
+        """Maximumprijs per kwartier. Geldt niet als je ze (tijdelijk of altijd) losliet."""
+        s = self.settings
+        tot = float(s.get("bat_prijsgrens_toestaan_tot") or 0)
+        van = float(s.get("bat_prijsgrens_toestaan_van") or 0)
+        if s.get("bat_prijsgrens_modus", "vraag") == "negeren":
+            return lambda q: 99.0
+        return lambda q: 99.0 if van <= q < tot else s["bat_prijsgrens"]
+
+    def _bat_plan(self, nu, reeks, grens_van, kamer=None):
+        """Slim netladen: welke kwartieren, hoeveel kWh. grens_van(q) = maximumprijs voor kwartier q;
+        kamer = {q: W vrij onder het piekdoel} bij samen plannen (None = zelf bepalen)."""
         s = self.settings
         factor = 1 - s.get("bat_min_verschil", 25) / 100
         slijtage = s.get("bat_slijtage", 0.0)
-        plan_kw = set(self.plan_kwartieren)
+        samen = self.samen_aan()
+        # Het vermogen waarmee echt geladen kan worden: ook de grens van de omvormer voor laden van het net.
+        vermogen = s["batterij_max_w"]
+        if not samen:
+            vermogen = min(vermogen, self.doel_w(nu) - s["marge_w"] - 1000)
+        if self.netladen_max_w:
+            vermogen = min(vermogen, self.netladen_max_w)
+        vermogen = max(vermogen, 500)
+        if samen:  # per kwartier wat er naast je huis en de auto nog vrij is
+            if kamer is None:
+                kamer = self.samen_kamer_batterij(nu)
+            w_van = {q: min(vermogen, kamer.get(q, 0.0)) for q, _ in reeks}
+            w_van = {q: w for q, w in w_van.items() if w >= planner.BAT_MIN_W}
+        else:      # vast vermogen, niet in de kwartieren van het laadplan
+            w_van = {q: vermogen for q, _ in reeks if q not in self.plan_kwartieren}
         kandidaten = []
         for i, (q, p) in enumerate(reeks):
             later = [pp for qq, pp in reeks[i + 1:] if qq <= q + 24 * 3600]  # 24 u: vanuit de nacht ook de avondpiek van de volgende dag
             if later and p + slijtage <= max(later) * factor and p <= grens_van(q) \
-                    and q not in plan_kw:  # auto-laadplan gaat voor
+                    and q in w_van:
                 kandidaten.append((p, q))
         doel, _ = self.bat_doel_effectief(nu)
         soc = self.soc if self.soc is not None else 0
         cap = s["batterij_capaciteit_kwh"]
         ruimte_kwh = max(doel - soc, 0) / 100 * cap / 0.95
-        # Het vermogen waarmee echt geladen kan worden: ook de grens van de omvormer voor laden van het net.
-        vermogen = min(s["batterij_max_w"], self.doel_w(nu) - s["marge_w"] - 1000)
-        if self.netladen_max_w:
-            vermogen = min(vermogen, self.netladen_max_w)
-        vermogen = max(vermogen, 500)
-        per_kwartier = vermogen / 1000 * 0.25
+        volgorde = [q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))]
+        if samen and self._bat_bezig in volgorde and self._bat_bezig == kwartier_start(nu):
+            volgorde.sort(key=lambda q: q != self._bat_bezig)  # een begonnen kwartier afmaken
+
+        def kies(kwh):
+            """De goedkoopste kwartieren tot er genoeg kWh in past (bij gelijke prijs de laatste)."""
+            gekozen, som = set(), 0.0
+            for q in volgorde:
+                if kwh <= 0.05 or som >= kwh - 1e-6:
+                    break
+                gekozen.add(q)
+                som += w_van[q] / 4000
+            return gekozen
         nodig_kwh, reden, dure_gem = ruimte_kwh, "", None
-        aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
-        uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
+        uit = kies(nodig_kwh)
         if kandidaten:
             # Alleen bijladen wat je huis ook echt verbruikt in kwartieren die duur genoeg zijn om het
             # netladen te verantwoorden (één duur kwartier rechtvaardigt geen volle batterij).
@@ -3006,8 +3060,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                     tussendoor = sum(self.huis_kwh_op(q, nu) for q, _ in reeks if nu_q <= q < eerste)
                     in_batterij = max(in_batterij - tussendoor, 0)
                 nodig_kwh = min(ruimte_kwh, max(dure_kwh - in_batterij, 0) / 0.95)
-                aantal = math.ceil(nodig_kwh / per_kwartier) if nodig_kwh > 0.05 else 0
-                uit = {q for _, q in sorted(kandidaten, key=lambda x: (round(x[0], 3), -x[1]))[:aantal]}
+                uit = kies(nodig_kwh)
                 if not uit or min(uit) == eerste:
                     break
                 eerste = min(uit)
@@ -3016,7 +3069,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         plan = None
         if uit:
             # Wat er echt geladen wordt (voor de uitleg): niet het doel, maar wat de dure uren nodig hebben.
-            kwh = min(nodig_kwh, aantal * vermogen / 1000 * 0.25)
+            kwh = min(nodig_kwh, sum(w_van[q] for q in uit) / 4000)
             plan = {"kwh": round(kwh, 1), "tot": int(round(min(doel, soc + kwh * 0.95 / max(cap, 1) * 100))),
                     "dure_gem": dure_gem}
             # Kleine gaten (max. 45 min) opvullen als die kwartieren nauwelijks duurder zijn,
@@ -3026,8 +3079,23 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             gekozen = sorted(uit)
             for a_, b_ in zip(gekozen, gekozen[1:]):
                 gat = range(a_ + KWARTIER, b_, KWARTIER)
-                if 0 < len(gat) <= 3 and all(prijs_van.get(q, 99) <= min(grens, grens_van(q)) for q in gat):
+                if 0 < len(gat) <= 3 and all(prijs_van.get(q, 99) <= min(grens, grens_van(q)) for q in gat) \
+                        and (not samen or all(q in w_van for q in gat)):
                     uit.update(gat)
+            plan["w"] = {q: w_van.get(q, vermogen) for q in uit}
+            plan["kwh_alle"] = plan["kwh"]
+            plan["waarde"] = kwh * 0.95 * (dure_gem or 0.0)
+            if samen:
+                # De goedkoopste kwartieren kunnen pas ná de volgende dure uren liggen (bv. 's middags al de nacht
+                # erna in beeld): dan ook voor die eerdere dure uren bijladen, als dat op zich al loont.
+                vroeg = [(q, p) for q, p in reeks if q < min(uit)]
+                v_uit, v_plan, v_reden = self._bat_plan(nu, vroeg, grens_van, kamer) if len(vroeg) > 4 else (None, None, "")
+                if v_uit and v_plan:
+                    uit |= v_uit
+                    plan = {**v_plan, "w": {**plan["w"], **v_plan["w"]},
+                            "kwh_alle": round(plan["kwh_alle"] + v_plan["kwh_alle"], 1),
+                            "waarde": plan["waarde"] + v_plan["waarde"]}
+                    reden = v_reden
         return uit, plan, reden
 
     def bat_laad_kwartieren(self, nu):
@@ -3039,23 +3107,20 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         uit = set()
         self.bat_laad_plan = None
         self.bat_voorstel = None
-        reeks = [(q, self.allin(p)) for q, p in self.prijzen.reeks(kwartier_start(nu), nu + 36 * 3600)]
-        reeks = [(q, p) for q, p in reeks if p is not None]
+        reeks = self._bat_reeks(nu)
         if s.get("bat_netladen") and reeks:
             if not s.get("bat_slim", True):
                 uit = {q for q, p in reeks if p <= s["bat_prijsgrens"]}
                 self.bat_laad_plan = None  # zonder 'slim': laden tot het doel
             else:
                 nu_q = kwartier_start(nu)
-                toegestaan_tot = float(s.get("bat_prijsgrens_toestaan_tot") or 0)
-                toegestaan_van = float(s.get("bat_prijsgrens_toestaan_van") or 0)
                 negeren = s.get("bat_prijsgrens_modus", "vraag") == "negeren"
-                # Maximumprijs: geldt niet als je ze (tijdelijk of altijd) losliet
-                grens_van = (lambda q: 99.0) if negeren else (
-                    lambda q: 99.0 if toegestaan_van <= q < toegestaan_tot else s["bat_prijsgrens"])
+                grens_van = self._bat_grens(nu)
                 uit, plan, reden = self._bat_plan(nu, reeks, grens_van)
                 self.bat_laad_reden = reden if uit else ""
                 self.bat_laad_plan = plan
+                if kwartier_start(nu) in uit:
+                    self._bat_bezig = kwartier_start(nu)
                 # Voorstel: zou laden lonen als de maximumprijs er niet was? Dan tonen + melden (eenmalig toestaan).
                 self.bat_voorstel = None
                 if not negeren and s.get("bat_prijsgrens_modus", "vraag") == "vraag":
@@ -3070,7 +3135,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                                 break
                             blok.append(q)
                         laad = sum(prijs_van[q] for q in blok) / len(blok)
-                        kwh = vplan["kwh"] - ((plan or {}).get("kwh") or 0)
+                        kwh = vplan["kwh_alle"] - ((plan or {}).get("kwh_alle") or 0)
+                        if self.samen_aan():
+                            kwh = min(kwh, sum(vplan["w"].get(q, 0) for q in blok) / 4000)
                         dure = vplan.get("dure_gem")
                         winst = kwh * 0.95 * (dure or 0) - kwh * (laad + s.get("bat_slijtage", 0.0)) if dure else None
                         if kwh >= 0.5 and (winst is None or winst > 0.05):
@@ -3119,6 +3186,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             return "Wacht op prijzen."
         vensters = self.bat_vensters(nu)
         if not vensters:
+            if s.get("bat_slim", True) and self.samen_aan() \
+                    and max(self.samen_kamer_batterij(nu).values(), default=0) < planner.BAT_MIN_W:
+                return ("Laadt niet van het net: naast het verwachte verbruik van je huis en de auto is er onder je "
+                        "piekdoel geen plaats.")
             if s.get("bat_slim", True) and self.bat_voorstel:
                 return ("Laadt niet van het net: alle goedkope momenten liggen boven je maximumprijs, "
                         "maar laden loont toch – zie het voorstel hieronder.")
@@ -4577,7 +4648,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.plan_geladen_wh = 0.0
                 self.gebeurtenis(f"Laadplan: {s['lp_plan_kwh']:.0f} kWh tegen {s['lp_plan_vertrek']}")
             self.settings_bestand.bewaren(s)
-            self._bat_cache = None
+            self._bat_cache = self._voorsp_cache = None
+            self._samen_reset()
             self.lp_laatst_geschreven = 0  # meteen toepassen
             self._wagens_cache = None
             if "entiteit_buitentemp" in nieuw:  # meteen de weervoorspelling ophalen, niet pas over een half uur
@@ -4949,9 +5021,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             van = kwartier_start(nu) - 4 * 3600
             plan = set(self.plan_kwartieren)
             bat = self.bat_laad_kwartieren(nu)
+            auto = set(self.auto_verwacht(nu)) if self.samen_aan() else plan
             dure = set(self.spaar_plan(nu)["dure"]) if self.settings.get("bat_sparen") else set()
             neg = self.settings["neg_drempel"]
-            return [{"ts": q, "prijs": round(self.allin(p), 4), "plan": q in plan, "bat": q in bat,
+            return [{"ts": q, "prijs": round(self.allin(p), 4), "plan": q in plan, "bat": q in bat, "auto": q in auto,
                      "dure": q in dure, "neg": bool(self.settings.get("neg_actief") and p < neg)}
                     for q, p in self.prijzen.reeks(van, van + 48 * 3600)]
 
@@ -5353,6 +5426,12 @@ def maak_handler(regelaar):
                 except ValueError:
                     dagen = 90
                 return self._json(regelaar.contract_vergelijken(dagen))
+            if url.path == "/api/samen":
+                try:
+                    return self._json(regelaar.samen_overzicht(time.time()))
+                except Exception as e:  # noqa: BLE001
+                    log.exception("Gezamenlijke planning mislukt")
+                    return self._json({"fout": str(e)})
             if url.path == "/api/voorspelling":
                 try:
                     return self._json(regelaar.bat_voorspelling(time.time()) or {})
