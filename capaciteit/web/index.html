@@ -778,8 +778,12 @@
         <div class="f wide"><label>Bron <span class="hint">EPEX haalt de prijzen zelf op. Lukt dat niet, kies dan een prijssensor uit Home Assistant (bv. Nord Pool of EPEX Spot).</span></label><select data-k="prijs_bron"><option value="epex">EPEX rechtstreeks (energy-charts.info)</option><option value="ha">Prijssensor in Home Assistant</option></select></div>
         <div class="f wide"><label>Prijssensor <span class="hint">ook gebruikt als reserve als EPEX niet lukt</span></label><select data-k="prijs_entiteit" data-dom="sensor-prijs"></select></div>
         <div class="status" id="inj-status">–</div>
+        <h3>Nettarieven</h3>
+        <div class="f wide"><label>Netgebied <span class="hint">staat op je factuur en bij Mijn Fluvius. Kies het, dan volgt het capaciteitstarief elk jaar de tarieflijst van de Vlaamse Nutsregulator</span></label><select data-k="netgebied"><option value="">– zelf invullen –</option><option value="antwerpen">Fluvius Antwerpen</option><option value="halle_vilvoorde">Fluvius Halle-Vilvoorde</option><option value="imewo">Fluvius Imewo</option><option value="kempen">Fluvius Kempen</option><option value="limburg">Fluvius Limburg</option><option value="midden_vlaanderen">Fluvius Midden-Vlaanderen</option><option value="west">Fluvius West</option><option value="zenne_dijle">Fluvius Zenne-Dijle</option></select></div>
+        <div class="status" id="nt-uit" style="display:none"></div>
+        <button type="button" class="btn" id="nt-knop" style="display:none;margin:8px 0"></button>
         <h3>Capaciteitstarief</h3>
-        <div class="f"><label>Tarief <span class="hint">€ per kW per jaar, incl. btw – staat op je factuur of bij je netbeheerder</span></label><input type="number" data-k="cap_tarief" step="1"></div>
+        <div class="f"><label>Tarief <span class="hint">€ per kW per jaar, incl. btw – vanzelf ingevuld als je hierboven je netgebied kiest</span></label><input type="number" data-k="cap_tarief" step="0.01"></div>
         <h3>Vergelijken met een vast contract</h3>
         <div class="sub">Vul een vaste prijs in, dan toont Kwartiermeester bij Verbruik wat je met een vast contract betaald zou hebben.</div>
         <div class="f"><label>Vaste prijs <span class="hint">€/kWh all-in – 0 = niet vergelijken</span></label><input type="number" data-k="vast_prijs" step="0.005"></div>
@@ -1780,6 +1784,7 @@ function render(s) {
     toonRapport(s.zoek_rapport); document.querySelector(".zoek-rapport").dataset.getoond = "1";
   }
   tekenContractStatus(s);
+  tekenNettarief(s);
   $("inj-status").innerHTML = s.injprijs_nu != null ? `Teruglevering levert nu <b>${euro(s.injprijs_nu)}/kWh</b> op` + (s.prijs_nu != null ? ` · afname kost ${euro(s.prijs_nu)}/kWh` : "") : "–";
   const lg = s.logo || {};
   $("logo-status").innerHTML = lg.info === "ok" ? "Meldingen komen met het Kwartiermeester-logo, in een eigen groep."
@@ -2575,6 +2580,24 @@ function meetpuntenOverzicht(s) {
 // ---------- energiecontracten ----------
 let ctLijst = [], ctBewerkt = false, ctSel = null;
 const datumNL = d => d ? new Date(d + "T12:00:00").toLocaleDateString("nl-BE", {day: "numeric", month: "long", year: "numeric"}) : "";
+function tekenNettarief(s) {
+  const v = s.nettarief, cent = x => `${x > 0 ? "+" : x < 0 ? "−" : ""} ${nl(Math.abs(x) * 100, 2)} cent`;
+  document.querySelector('[data-k="cap_tarief"]').disabled = !!s.instellingen.netgebied;
+  $("nt-uit").style.display = v ? "" : "none";
+  $("nt-knop").style.display = v && !v.gedaan ? "" : "none";
+  if (!v) return;
+  $("nt-uit").innerHTML = `<b>${esc(v.netgebied)} vanaf 1 januari ${v.jaar}</b><br>Capaciteitstarief: ${euro(v.cap_oud, 2)} → <b>${euro(v.cap_nieuw, 2)}</b> per kW per jaar, gaat vanzelf in.<br>`
+    + `Per kWh, zonder btw: nettarief ${cent(v.net)}, accijns ${cent(v.accijns)}.<br>`
+    + (v.gedaan ? `✅ Er staat een contract klaar dat op 1 januari ${v.jaar} start.`
+      : `Opslag van "${esc(v.contract)}": ${nl(v.opslag_oud, 4)} → <b>${nl(v.opslag_nieuw, 4)} €/kWh</b>. Dit klopt als je opslag nu de nettarieven en accijns van eind ${v.jaar - 1} bevat. Vulde je ze langer geleden in, kijk ze dan na op je factuur.`);
+  $("nt-knop").textContent = `Tarieven ${v.jaar} overnemen`;
+}
+$("nt-knop").addEventListener("click", async () => {
+  if (ctBewerkt) { alert("Bewaar eerst je wijzigingen bij Energiecontracten."); return; }
+  const r = await fetch("api/nettarief", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+  if (!r.ok) alert((await r.json()).fout || "Overnemen mislukt");
+  await status();
+});
 function tekenContractStatus(s) {
   const c = s.contract;
   $("ct-actief").innerHTML = c ? `Nu actief: <b>${esc(c.naam)}</b>${c.leverancier ? " · " + esc(c.leverancier) : ""}${c.start ? " · sinds " + datumNL(c.start) : ""}${c.einde ? " · loopt tot " + datumNL(c.einde) : ""}` : "–";

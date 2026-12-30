@@ -441,7 +441,7 @@ class AnalyseMixin:
             x["km_bij_fl_piek_w"] = eigen.get(x["fl_ts"])
             x["fl_piek_w"], x["km_piek_w"] = round(x["fl_piek_w"]), round(x["km_piek_w"])
             x["fl_kwh"], x["km_kwh"] = round(x["fl_kwh"], 1), round(x["km_kwh"], 1)
-            tarief = self.settings.get("cap_tarief") or 0.0
+            tarief = self.cap_tarief_voor(x["maand"][:4])
             x["verschil_eur_maand"] = round((max(x["fl_piek_w"], FLUVIUS_MINIMUM_W) - max(x["km_piek_w"], FLUVIUS_MINIMUM_W))
                                            / 1000 * tarief / 12, 2) if x["kwartieren"] else None
         return {"van": van, "tot": tot, "kwartieren": len(afname), "gemeten": len(afwijkingen),
