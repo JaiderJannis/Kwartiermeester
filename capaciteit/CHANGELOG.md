@@ -1,6 +1,6 @@
 # Wijzigingen
 
-## 5.30.0
+## 5.31.0
 - **Alfen Eve rechtstreeks koppelen (optioneel):** Kwartiermeester kan je laadpaal zelf uitlezen en sturen via je thuisnetwerk (Modbus TCP), zonder de Alfen-integratie van Home Assistant. Vul het IP-adres in bij de add-on-opties en kies daarna bij Laadpaal → Koppeling **Rechtstreekse koppeling gebruiken**. Met één knop ga je terug naar je vorige koppeling. Laat je het IP-adres leeg, dan verandert er niets.
 - In de laadpaal moet Active Load Balancing (betalende functie van Alfen) aan staan met databron Energiebeheersysteem. De stappen staan in de documentatie.
 - Valt Kwartiermeester weg, dan gaat de laadpaal na een minuut zelf naar zijn veilige stroom. Voert de laadpaal een opdracht niet uit, dan zie je de reden in de installatiecontrole.
