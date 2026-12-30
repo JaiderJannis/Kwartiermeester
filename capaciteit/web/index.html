@@ -623,6 +623,14 @@
       <div class="bespaar" id="bespaar" style="margin-top:12px"></div>
       <div class="sub" style="margin-top:10px">Telt vanaf versie 4.0. Zon en batterij: wat je anders aan de prijs van dat kwartier van het net had gekocht (min wat netladen kostte). Slim laden: verschil met laden aan de gemiddelde dagprijs. Het capaciteitstarief komt daar nog bij – zie je maandpiek.</div>
     </div>
+    <div class="card" style="margin-top:14px" id="jaar-kaart">
+      <div class="periode-kop">
+        <h2 style="margin:0">📅 Jaaroverzicht</h2>
+        <select id="jo-jaar" aria-label="Jaar" style="width:auto"></select>
+      </div>
+      <div id="jo-uit" class="sub">Laden…</div>
+      <a class="btn2" id="jo-link" href="rapport/jaar" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px;text-decoration:none">🖨️ Openen om af te drukken of te bewaren</a>
+    </div>
     <h2 style="margin:22px 4px 10px">Kosten</h2>
     <div class="grid">
       <div class="card"><div class="label">Van het net vandaag</div><div class="big" id="k-net">–</div><div class="sub" id="k-net-sub">&nbsp;</div></div>
@@ -1159,6 +1167,42 @@ async function piekAdvies() {
     + `<div class="sub">🎯 = laagste doel dat je elke maand haalt zonder het huis zelf te beperken. ⚠️ = je huis (oven, wasmachine…) kwam soms boven dit doel. "Auto verschuiven" = hoeveel laden per maand naar een rustiger kwartier moet; dat kan je auto later vol maken, niet minder vol.</div>`;
 }
 
+// ---------- jaaroverzicht ----------
+let joTimer = 0;
+$("jo-jaar").addEventListener("change", () => jaarLaden());
+async function jaarLaden() {
+  clearTimeout(joTimer);
+  const sel = $("jo-jaar"), el = $("jo-uit");
+  let o;
+  try { const r = await fetch("api/jaaroverzicht?jaar=" + encodeURIComponent(sel.value)); if (!r.ok) throw 0; o = await r.json(); }
+  catch { el.textContent = "Het jaaroverzicht kon niet geladen worden. Probeer het straks opnieuw."; return; }
+  sel.innerHTML = o.jaren.map(j => `<option value="${j}">${j}</option>`).join(""); sel.value = o.jaar;
+  $("jo-link").href = "rapport/jaar?jaar=" + o.jaar;
+  const t = o.totaal, kw = w => fmtW(w) + " W", dat = d => new Date(d + "T12:00").toLocaleDateString("nl-BE", {day: "numeric", month: "long"});
+  const mnd = (m, l = "long") => new Date(o.jaar, +m.slice(5) - 1, 1).toLocaleDateString("nl-BE", {month: l});
+  const tegel = (titel, v, sub, kl = "") => `<div class="${kl}"><div class="label">${titel}</div><div class="big">${v}</div><div class="sub">${sub}</div></div>`;
+  const mist = t.verwacht - t.dagen;
+  const v = o.vorig, pct = (a, b) => b ? `${a <= b ? "−" : "+"} ${nl(Math.abs(a - b) / b * 100, 0)} %` : "–";
+  el.className = "";
+  el.innerHTML = `<div class="bespaar">`
+    + tegel("Stroom samen", o.prijzen_bezig ? "…" : `${t.zonder_prijs || mist ? "<small>minstens</small> " : ""}${euro(t.totaal_eur, 0)}`, `${euro(t.energie_eur, 0)} energie${o.cap_tarief ? ` + ${euro(t.cap_eur, 0)} capaciteitstarief` : ", zonder capaciteitstarief"}`)
+    + tegel("Van het net", `${nl(t.afname_kwh, 0)}<small>kWh</small>`, `${nl(t.injectie_kwh, 0)} kWh teruggeleverd`)
+    + tegel("Gemiddelde maandpiek", o.gem_piek_w ? `${fmtW(o.gem_piek_w)}<small>W</small>` : "–", o.hoogste ? `hoogste ${kw(o.hoogste.piek_w)} op ${new Date(o.hoogste.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"})}` : "")
+    + tegel("Opgeleverd", o.opbrengst_sinds ? euro(t.besparing_eur, 0) : "–", o.opbrengst_sinds ? `gemeten sinds ${dat(o.opbrengst_sinds)}` : "nog niet gemeten", "totaal") + `</div>`
+    + (o.opbrengst_sinds ? `<div class="status">☀️ Zon <b>${euro(t.zon_eur, 0)}</b> · 🔋 batterij <b>${euro(t.batt_besparing_eur, 0)}</b> · 🚗 slim laden <b>${euro(Math.max(t.auto_besparing_eur, 0), 0)}</b></div>` : "")
+    + (mist ? `<div class="status">⚠️ Voor <b>${mist} van de ${t.verwacht} dagen</b> zijn er nog geen gegevens. Lees je kwartiertotalen van Fluvius in, dan vult Kwartiermeester je verbruik, maandpieken en een geschatte kost aan. <button type="button" class="btn2" style="margin-top:8px" onclick="toonTab('analyse');document.getElementById('fl-res').scrollIntoView({block:'center'})">📄 Fluvius-bestand inlezen</button></div>` : "")
+    + (v ? `<div class="status">Tegenover ${v.jaar}, over dezelfde ${v.dagen} dagen: <b>${pct(v.afname_nu_kwh, v.afname_toen_kwh)}</b> van het net (${nl(v.afname_toen_kwh, 0)} → ${nl(v.afname_nu_kwh, 0)} kWh)${v.piek_maanden ? `, gemiddelde maandpiek ${kw(v.piek_toen_w)} → <b>${kw(v.piek_nu_w)}</b>` : ""}.</div>` : "")
+    + (o.duurste ? `<div class="status">Duurste maand: <b>${mnd(o.duurste)}</b> · goedkoopste: <b>${mnd(o.goedkoopste)}</b></div>` : "")
+    + (o.prijzen_bezig ? `<div class="status">⏳ De oude stroomprijzen worden opgehaald. De bedragen verschijnen vanzelf.</div>` : o.prijzen_fout ? `<div class="status warn-t">De oude stroomprijzen konden niet opgehaald worden. Kwartiermeester probeert het straks opnieuw.</div>` : "")
+    + `<h3>Maandpieken</h3><svg id="chart-j" class="chart" viewBox="0 0 1000 210"></svg>`
+    + `<h3>Per maand</h3><div style="overflow-x:auto"><table class="tabel"><thead><tr><th>Maand</th><th>Van net</th><th>Teruggeleverd</th><th>Energie</th><th>Piek</th><th>Capaciteit</th><th>Samen</th><th>Opgeleverd</th></tr></thead><tbody>`
+    + o.maanden.map(m => { const geld = m.dagen && m.zonder_prijs < m.dagen, ster = m.geschat ? "*" : "";
+      return `<tr><td>${mnd(m.maand)}${m.dagen < m.verwacht ? `<div class="sub">${m.dagen} van ${m.verwacht} dagen</div>` : ""}</td><td>${m.dagen ? nl(m.afname_kwh, 0) + " kWh" : "–"}</td><td>${m.dagen ? nl(m.injectie_kwh, 0) + " kWh" : "–"}</td><td>${geld ? euro(m.energie_eur, 2) + ster : "–"}</td><td>${m.piek_w != null ? kw(m.piek_w) + (m.piek_dekking < 0.9 ? " ⚠️" : "") : "–"}</td><td>${euro(m.cap_eur, 2)}</td><td><b>${geld ? euro(m.totaal_eur, 2) + ster : "–"}</b></td><td class="ok-t">${m.eigen_dagen ? euro(m.besparing_eur, 2) : "–"}</td></tr>`; }).join("")
+    + `</tbody></table></div><details style="margin-top:10px"><summary>Hoe dit berekend is</summary><ul class="sub" style="padding-left:18px">${o.noten.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>`;
+  svgBars($("chart-j"), o.maanden.filter(m => m.piek_w != null).map(m => ({v: m.piek_w, titel: mnd(m.maand), label: mnd(m.maand, "short")})), o.doel_w);
+  if (o.prijzen_bezig && tab === "kosten") joTimer = setTimeout(jaarLaden, 8000);
+}
+
 // ---------- contract vergelijken ----------
 let CV_D = 90, CV_LIJST = null;
 function cvVeld(i, k, ph, stap) {
@@ -1366,7 +1410,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); }
+  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); jaarLaden(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "overzicht") samenLaden(true);
   if (t === "batterij") voorspellingLaden(true);

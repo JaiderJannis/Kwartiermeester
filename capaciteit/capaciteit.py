@@ -36,12 +36,13 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import bronnen
 import delen
+import jaaroverzicht
 import planner
 import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.32.0"
+VERSIE = "5.33.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -796,7 +797,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin):
+class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin, planner.SamenMixin, waakhond.WaakhondMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -974,6 +975,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin)
 
         self._samen_init()
         self._analyse_init()
+        self._jaar_init()
         self._waak_init()
         self._herstel_state()
 
@@ -1030,6 +1032,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin)
         self.verbruik_metingen = st.get("verbruik_metingen") or {}
         self.airco = st.get("airco") or {}  # id → basis/geschreven/reden/sinds (slim sturen)
         self._analyse_herstel(st.get("analyse"))
+        self.jaar_prijzen = st.get("jaar_prijzen") or {}
         self._waak_herstel(st.get("waak"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
@@ -1050,6 +1053,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin)
                 "zon_meldingen": self.zon_meldingen,
                 "sessie": self.sessie, "verbruik_metingen": self.verbruik_metingen,
                 "analyse": self._analyse_state(),
+                "jaar_prijzen": self.jaar_prijzen,
                 "waak": self._waak_state(),
                 "airco": self.airco,
             })
@@ -4460,7 +4464,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
             for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
-                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle):
+                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle, self._jaar_prijzen_bijwerken):
                 try:
                     taak(nu)
                 except Exception as e:  # noqa: BLE001
@@ -5387,6 +5391,20 @@ def maak_handler(regelaar):
             if url.path == "/rapport/laden":
                 q_ = parse_qs(url.query)
                 body = regelaar.laadrapport_html(q_.get("maand", [""])[0], q_.get("wagen", [""])[0][:60]).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if url.path in ("/rapport/jaar", "/api/jaaroverzicht"):
+                j = parse_qs(url.query).get("jaar", [""])[0]
+                j = int(j) if re.fullmatch(r"20\d\d", j) else None
+                if url.path == "/api/jaaroverzicht":
+                    o = regelaar.jaaroverzicht(j)
+                    return self._json({**o, "noten": regelaar._jaar_noten(o)})
+                body = regelaar.jaarrapport_html(j).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")

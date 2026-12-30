@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.33.0
+- **📅 Jaaroverzicht** (tabblad Verbruik): wat je stroom per maand en over het hele jaar kostte, met het capaciteitstarief erbij, je maandpieken, en wat zon, batterij en slim laden opbrachten. Je kan het openen als pagina om af te drukken of als PDF te bewaren.
+- **Ook voor de maanden vóór Kwartiermeester:** heb je bij Analyse je Fluvius-kwartiertotalen ingelezen, dan komen de kWh en de pieken van Fluvius, en wordt de kost geschat met de EPEX-prijs van toen en je contractformule. Geschatte bedragen krijgen een *. Je ziet ook het verschil met het jaar ervoor, over dezelfde dagen.
+- Het overzicht van 2026 blijft na nieuwjaar aan de prijzen van 2026 gerekend.
+
 ## 5.32.0
 - **Batterij, auto en airco's samen gepland.** Per kwartier kijkt Kwartiermeester hoeveel er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat: eerst de auto (die heeft een vertrekuur), dan de batterij, dan de airco's. De batterij rekent dus niet meer op kwartieren die de auto al inneemt, ook niet als die op Snel laadt of op Slim onder je prijsgrens.
 - **Airco's voorverwarmen of voorkoelen:** tot 45 minuten voor de prijs duidelijk stijgt, als er plaats is onder je piekdoel. Alleen airco's die al aan staan met *Slim*, met de graden die je bij zon-overschot koos.
