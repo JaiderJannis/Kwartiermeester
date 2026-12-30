@@ -42,6 +42,20 @@ Via een SDongle (poort 502) zijn meestal meerdere verbindingen mogelijk; dan heb
 - **Slim**: zon + laden van het net onder je prijsgrens of volgens je laadplan.
 - **Snel**: zo snel als je piekbudget toelaat.
 
+## Samen plannen: batterij, auto en airco's
+
+Kwartiermeester maakt één planning voor alles wat goedkope stroom van het net wil. Per kwartier kijkt hij hoeveel
+er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat:
+
+1. **De auto** eerst (met een laadplan of vertrekuur), in de goedkoopste kwartieren waar hij past.
+2. **De batterij** in wat er overblijft. Kan de auto even goed later laden en is dat samen goedkoper, dan mag zij eerst.
+   Laadt de auto op Snel, of op Slim onder je prijsgrens, dan houdt de planning daar ook rekening mee.
+3. **De airco's** verwarmen (of koelen) tot 45 minuten extra vlak voor de prijs duidelijk stijgt, als er nog plaats is.
+   Alleen airco's die al aan staan en op *Slim* staan, met de graden die je bij zon-overschot instelde.
+
+Je ziet het resultaat op het Overzicht bij **Samen gepland**. Het is een verwachting: in het kwartier zelf blijft de
+piekbewaking altijd het laatste woord hebben. Uitzetten kan bij **Instellingen → Batterij → Samen plannen**.
+
 ## Wagens en net
 
 Onder **Laadpaal → Wagens** voeg je elke wagen toe met zijn bruikbare batterij, een batterijsensor en eventueel een sensor "kabel aangesloten". Met die laatste herkent Kwartiermeester zelf welke wagen er aan de laadpaal hangt.
@@ -57,6 +71,16 @@ Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de 
 ## Meldingen
 
 Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
+
+## Als een meting stilvalt
+
+Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling, energietellers, gas en buitentemperatuur. Valt er een stil, dan krijg je één melding (onderwerp **Problemen**) en zie je op het overzicht wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan krijg je dat ook te horen.
+
+- **Geen waarde of verdwenen:** na 15 minuten bij netmeter, batterij en laadpaal, 30 minuten bij de zonnepanelen (alleen overdag), 3 uur bij de energietellers en 6 uur bij de rest. Wagens slapen vaak, dus daar wacht hij ook 6 uur.
+- **Wel een waarde, maar ze beweegt niet meer:** bv. het batterij-% verandert niet terwijl de batterij wel laadt of ontlaadt, of het % van de wagen blijft gelijk terwijl de laadpaal laadt.
+- **Negeren tot hij weer werkt** verbergt de waarschuwing op het overzicht. Handig als je iets zelf hebt uitgezet.
+
+Slimme stekkers en grootverbruikers staan alleen bij **Instellingen → Controle**, na 24 uur en zonder melding.
 
 ## App op je gsm
 

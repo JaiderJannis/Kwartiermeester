@@ -1,5 +1,15 @@
 # Wijzigingen
 
+## 5.29.0
+- **Waarschuwing als een meting stilvalt:** Kwartiermeester kijkt elke minuut na of je netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling en tellers nog waarden geven. Valt er een stil, dan krijg je één melding (onderwerp Problemen) en een kader op het overzicht: wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan hoor je dat ook.
+- Hij merkt ook een waarde die **vastzit**: bv. een batterij-% dat niet beweegt terwijl de batterij wel laadt, of het % van je wagen terwijl de laadpaal laadt.
+- Met **Negeren tot hij weer werkt** verberg je de waarschuwing. Alles staat ook bij Instellingen → Controle, "Metingen lopen door".
+
+## 5.28.0
+- **Tarieven voor 2027.** Kies bij Instellingen → Prijzen je Fluvius-netgebied. Het capaciteitstarief gaat dan op 1 januari vanzelf over op het bedrag van 2027, en 2026 blijft aan de prijs van 2026 gerekend.
+- **Knop "Tarieven 2027 overnemen":** past de opslag per kWh van je contract aan het nieuwe nettarief en de lagere accijns aan, als nieuw contract vanaf 1 januari. Je oude contract blijft staan.
+- **Maandrapport laden:** het CREG-tarief voor januari tot maart 2027 zit erin (Vlaanderen € 0,3616, Brussel € 0,4136, Wallonië € 0,4188 per kWh). Het tarief van eind 2026 staat niet meer onder voorbehoud.
+
 ## 5.27.3
 - **Temperatuur van morgen** verschijnt nu meteen na het kiezen van een weather-entiteit (voorheen pas na tot een half uur). Geeft de weerdienst geen dagvoorspelling, dan rekent Kwartiermeester het daggemiddelde uit de uurvoorspelling. Lukt het niet, dan zie je waarom als je over de temperatuur gaat.
 

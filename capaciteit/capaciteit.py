@@ -37,9 +37,11 @@ import analyse
 import bronnen
 import delen
 import planner
+import tarieven
+import waakhond
 import zoeker
 
-VERSIE = "5.27.3"
+VERSIE = "5.29.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -278,6 +280,7 @@ DEFAULT_SETTINGS = {
     "inj_vast": 0.0,             # vaste injectievergoeding (€/kWh) als je geen dynamische injectie hebt
     # Capaciteitstarief (€ per kW per jaar, incl. btw – zie je factuur of je netbeheerder)
     "cap_tarief": 0.0,
+    "netgebied": "",             # Fluvius-netgebied: het capaciteitstarief volgt dan elk jaar vanzelf (tarieven.py)
     # Vergelijking met een vast contract
     "vast_prijs": 0.0,
     "vast_injectie": 0.0,
@@ -295,16 +298,17 @@ DEFAULT_SETTINGS = {
 }
 
 # Maximaal vast bedrag per kWh voor het terugbetalen van thuisladen van een bedrijfswagen (CREG-tarief,
-# FOD Financiën), in €/kWh per kwartaal en gewest. Bron: gepubliceerde bedragen (Partena/Securex); Q4 2026 onder voorbehoud.
+# FOD Financiën), in €/kWh per kwartaal en gewest. Bron: gepubliceerde bedragen (Partena/Securex/FLEET).
 CREG_TARIEVEN = {
     "2025-4": {"vlaanderen": 0.3070, "brussel": 0.3356, "wallonie": 0.3457},
     "2026-1": {"vlaanderen": 0.3132, "brussel": 0.3426, "wallonie": 0.3523},
     "2026-2": {"vlaanderen": 0.3191, "brussel": 0.3555, "wallonie": 0.3636},
     "2026-3": {"vlaanderen": 0.3222, "brussel": 0.3719, "wallonie": 0.3783},
     "2026-4": {"vlaanderen": 0.3225, "brussel": 0.3688, "wallonie": 0.3779},
+    "2027-1": {"vlaanderen": 0.3616, "brussel": 0.4136, "wallonie": 0.4188},
 }
 
-CREG_VOORBEHOUD = {"2026-4"}
+CREG_VOORBEHOUD = set()
 
 
 def creg_tarief(maand, gewest="vlaanderen"):
@@ -792,7 +796,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin):
+class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -970,6 +974,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin):
 
         self._samen_init()
         self._analyse_init()
+        self._waak_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -1025,6 +1030,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin):
         self.verbruik_metingen = st.get("verbruik_metingen") or {}
         self.airco = st.get("airco") or {}  # id → basis/geschreven/reden/sinds (slim sturen)
         self._analyse_herstel(st.get("analyse"))
+        self._waak_herstel(st.get("waak"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1044,6 +1050,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin):
                 "zon_meldingen": self.zon_meldingen,
                 "sessie": self.sessie, "verbruik_metingen": self.verbruik_metingen,
                 "analyse": self._analyse_state(),
+                "waak": self._waak_state(),
                 "airco": self.airco,
             })
         except OSError as e:
@@ -1106,6 +1113,53 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin):
                              f"{c['naam']} loopt af op {datetime.strptime(c['einde'], '%Y-%m-%d').strftime('%d/%m/%Y')}. "
                              "Voeg je nieuwe contract toe bij Instellingen → Prijzen, dan rekent Kwartiermeester vanaf die dag juist.",
                              wacht_s=6 * 86400)
+
+    def cap_tarief_voor(self, jaar):
+        """Capaciteitstarief van een jaar: uit de tarieflijst van het netgebied, anders wat zelf ingevuld is."""
+        return tarieven.cap_tarief(self.settings.get("netgebied"), jaar) or self.settings.get("cap_tarief") or 0.0
+
+    def _netgebied_toepassen(self, nu):
+        """Met een gekozen netgebied volgt het capaciteitstarief vanzelf het lopende jaar."""
+        s = self.settings
+        tarief = tarieven.cap_tarief(s.get("netgebied"), lokale_tijd(nu, "%Y"))
+        if tarief and s.get("cap_tarief") != tarief:
+            s["cap_tarief"] = tarief
+            self.settings_bestand.bewaren(s)
+            self.gebeurtenis(f"Capaciteitstarief {lokale_tijd(nu, '%Y')}: € {tarief:.2f} per kW per jaar".replace(".", ","))
+
+    def nettarief_voorstel(self):
+        """Wat verandert er per kWh op 1 januari van het nieuwste gekende jaar, en wat wordt de opslag dan?"""
+        gebied, jaar = self.settings.get("netgebied"), max(tarieven.NETTARIEVEN)
+        verschil = tarieven.verschil_kwh(gebied, jaar)
+        if not verschil:
+            return None
+        start = f"{jaar}-01-01"
+        lijst = self.settings.get("contracten") or []
+        oud = [c for c in lijst if (c["start"] or "0000") < start]
+        if not oud:
+            return None
+        c = oud[-1]
+        return {"jaar": jaar, "start": start, "netgebied": tarieven.NETGEBIEDEN[gebied],
+                "cap_oud": tarieven.cap_tarief(gebied, jaar - 1), "cap_nieuw": tarieven.cap_tarief(gebied, jaar),
+                "net": verschil[0], "accijns": verschil[1], "contract": c["naam"], "contract_id": c["id"],
+                "opslag_oud": c["prijs_opslag"], "opslag_nieuw": round(c["prijs_opslag"] + sum(verschil), 5),
+                "gedaan": any(x["start"] == start for x in lijst)}
+
+    def nettarief_overnemen(self):
+        """Zet een kopie van het contract klaar die op 1 januari start met de nieuwe opslag; het oude blijft staan."""
+        with self.lock:
+            v = self.nettarief_voorstel()
+            if not v:
+                raise ValueError("Kies eerst je netgebied.")
+            if v["gedaan"]:
+                raise ValueError("Er staat al een contract klaar dat op 1 januari start.")
+            lijst = [dict(c) for c in self.settings["contracten"]]
+            c = next(x for x in lijst if x["id"] == v["contract_id"])
+            lijst.append({**c, "id": f"tarief{v['jaar']}", "naam": f"{c['naam'][:40]} {v['jaar']}", "start": v["start"],
+                          "prijs_opslag": v["opslag_nieuw"]})
+            self.instellingen_bijwerken({"contracten": lijst})
+            self.gebeurtenis(f"Tarieven {v['jaar']} overgenomen: opslag {v['opslag_oud']} → {v['opslag_nieuw']} €/kWh vanaf 1 januari")
+            return {"ok": True}
 
     def injprijs(self, epex):
         """Wat je krijgt per kWh teruglevering (€/kWh)."""
@@ -2040,9 +2094,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             "prognose_w": int(round(prognose)),
         }
 
-    def cap_kost(self, gemiddelde_w):
+    def cap_kost(self, gemiddelde_w, jaar=None):
         """Kost van het capaciteitstarief per maand (€) bij dit 12-maandengemiddelde."""
-        tarief = self.settings.get("cap_tarief") or 0.0
+        tarief = self.cap_tarief_voor(jaar) if jaar else self.settings.get("cap_tarief") or 0.0
         if not tarief or gemiddelde_w is None:
             return None
         return max(gemiddelde_w, FLUVIUS_MINIMUM_W) / 1000 * tarief / 12
@@ -3441,8 +3495,12 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
 
     def _problemen(self, nu):
         if not self.verbonden() and self.laatst_ok and nu - self.laatst_ok > 300:
-            self.melding("problemen", "⚠️ Geen metingen", "Kwartiermeester krijgt al 5 minuten geen metingen uit "
-                         "Home Assistant. De piekbewaking werkt niet.", wacht_s=3600, dringend=True)
+            weg = "Home Assistant niet bereikbaar" in (self.fout or "")
+            self.melding("problemen", "⚠️ Geen metingen", "Kwartiermeester krijgt al 5 minuten geen netmeting. De piekbewaking "
+                         "werkt niet. " + ("Home Assistant antwoordt niet: wacht even als hij aan het herstarten is." if weg else
+                         f"Sensor: {self.settings.get('entiteit_net_afname') or self.ent['entiteit_net'] or 'geen gekozen'}. "
+                         "Kijk of je netmeter stroom en wifi heeft, en herlaad zijn integratie in Home Assistant."),
+                         wacht_s=3600, dringend=True)
         if self.prijzen.fout and nu - (getattr(self.prijzen, "laatst_goed", 0) or self.prijzen.laatst_opgehaald) > 7200:
             self.melding("problemen", "⚠️ Geen stroomprijzen", f"{self.prijzen.fout}", wacht_s=6 * 3600)
 
@@ -3761,7 +3819,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             alle_pieken = sorted(pieken.items())
             for rij in per_maand:
                 vorige = [max(w, FLUVIUS_MINIMUM_W) for m, w in alle_pieken if m <= rij["maand"]][-12:]
-                rij["cap_eur"] = self.cap_kost(sum(vorige) / len(vorige)) if vorige else None
+                rij["cap_eur"] = self.cap_kost(sum(vorige) / len(vorige), rij["maand"][:4]) if vorige else None
             laatste = [{**self._optellen([d]), "dag": d["dag"]} for d in dagen[-31:]]
             alle = self.db.kosten_dagen("2000-01-01")
             jaren = {}
@@ -4329,6 +4387,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 return
             try:
                 self._contract_toepassen(nu)
+                self._netgebied_toepassen(nu)
             except Exception as e:  # noqa: BLE001
                 log.info("Contract: %s", e)
             try:
@@ -4401,7 +4460,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
             for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
-                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren):
+                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle):
                 try:
                     taak(nu)
                 except Exception as e:  # noqa: BLE001
@@ -4479,6 +4538,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         if rij["prijs_dag"]:
                             lijst.append(rij)
                     s[sleutel] = lijst
+                    continue
+                if sleutel == "netgebied":
+                    if waarde == "" or waarde in tarieven.NETGEBIEDEN:
+                        s[sleutel] = waarde
                     continue
                 if sleutel == "laad_gewest":
                     if str(waarde) in ("vlaanderen", "brussel", "wallonie"):
@@ -4595,6 +4658,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 threading.Thread(target=self.historiek_ophalen, daemon=True).start()
             self.contract_id = None
             self._contract_toepassen(time.time(), melden=False)
+            self._netgebied_toepassen(time.time())
             c = self.actief_contract()
             if c and self.kosten:  # vandaag telt mee voor het contract zoals het nu is ingesteld
                 self.kosten["contract"] = c["naam"]
@@ -4783,6 +4847,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             {"naam": "Laadpaal gekoppeld", "ok": lp_ok,
              "info": s["lp_entiteit_stroom"] if lp_ok else "kies hieronder de entiteiten van je laadpaal",
              "laadpaal": True},
+            self.waak_controle_regel(time.time()),
         ]
 
     def status(self):
@@ -4875,6 +4940,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
+                "nettarief": self.nettarief_voorstel(),
                 "aircos": self.aircos_status(),
                 "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
                                 "geschat": m["id"] in getattr(self, "meet_geschat", set())}
@@ -4882,6 +4948,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "verkopen_actief": self.verkopen_actief,
                 "maanden_gemeten": len(reeks),
                 "controle": self.controle(),
+                "waak": self.waak_status(nu),
                 "meld_opties": self.meld_opties,
                 "addon": ADDON, "poort": self.host_poort, "lan_ip": self.lan_ip, "addon_slug": self.addon_slug,
                 "pin_ingesteld": bool(self.settings.get("toegang_pin")),
@@ -5429,7 +5496,7 @@ def maak_handler(regelaar):
                 return self._json({"fout": "pincode nodig"}, 401)
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
-            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen") and \
+            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5476,8 +5543,20 @@ def maak_handler(regelaar):
                     return self._json(regelaar.airco_bedienen(json.loads(self.rfile.read(lengte) or b"{}")))
                 except (ValueError, TypeError, KeyError, RuntimeError) as e:
                     return self._json({"fout": str(e)}, 400)
+            if pad == "/api/meting_negeren":
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    data = json.loads(self.rfile.read(lengte) or b"{}")
+                    return self._json(regelaar.waak_negeren([str(x) for x in data.get("entiteiten") or []][:50], data.get("aan", True)))
+                except (ValueError, TypeError, AttributeError) as e:
+                    return self._json({"fout": str(e)}, 400)
             if pad == "/api/testmelding":
                 return self._json(regelaar.testmelding())
+            if pad == "/api/nettarief":
+                try:
+                    return self._json(regelaar.nettarief_overnemen())
+                except ValueError as e:
+                    return self._json({"fout": str(e)}, 400)
             if urlparse(self.path).path == "/api/zoeken":
                 lengte = int(self.headers.get("Content-Length", 0))
                 data = json.loads(self.rfile.read(lengte) or b"{}")
