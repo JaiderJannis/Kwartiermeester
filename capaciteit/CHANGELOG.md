@@ -1,9 +1,14 @@
 # Wijzigingen
 
-## 5.29.0
+## 5.30.0
 - **📅 Jaaroverzicht** (tabblad Verbruik): wat je stroom per maand en over het hele jaar kostte, met het capaciteitstarief erbij, je maandpieken, en wat zon, batterij en slim laden opbrachten. Je kan het openen als pagina om af te drukken of als PDF te bewaren.
 - **Ook voor de maanden vóór Kwartiermeester:** heb je bij Analyse je Fluvius-kwartiertotalen ingelezen, dan komen de kWh en de pieken van Fluvius, en wordt de kost geschat met de EPEX-prijs van toen en je contractformule. Geschatte bedragen krijgen een *. Je ziet ook het verschil met het jaar ervoor, over dezelfde dagen.
 - Het overzicht van 2026 blijft na nieuwjaar aan de prijzen van 2026 gerekend.
+
+## 5.29.0
+- **Waarschuwing als een meting stilvalt:** Kwartiermeester kijkt elke minuut na of je netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling en tellers nog waarden geven. Valt er een stil, dan krijg je één melding (onderwerp Problemen) en een kader op het overzicht: wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan hoor je dat ook.
+- Hij merkt ook een waarde die **vastzit**: bv. een batterij-% dat niet beweegt terwijl de batterij wel laadt, of het % van je wagen terwijl de laadpaal laadt.
+- Met **Negeren tot hij weer werkt** verberg je de waarschuwing. Alles staat ook bij Instellingen → Controle, "Metingen lopen door".
 
 ## 5.28.0
 - **Tarieven voor 2027.** Kies bij Instellingen → Prijzen je Fluvius-netgebied. Het capaciteitstarief gaat dan op 1 januari vanzelf over op het bedrag van 2027, en 2026 blijft aan de prijs van 2026 gerekend.

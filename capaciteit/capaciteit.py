@@ -38,9 +38,10 @@ import bronnen
 import delen
 import jaaroverzicht
 import tarieven
+import waakhond
 import zoeker
 
-VERSIE = "5.29.0"
+VERSIE = "5.30.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -792,7 +793,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin):
+class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin, waakhond.WaakhondMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -970,6 +971,7 @@ class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin):
 
         self._analyse_init()
         self._jaar_init()
+        self._waak_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -1026,6 +1028,7 @@ class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin):
         self.airco = st.get("airco") or {}  # id → basis/geschreven/reden/sinds (slim sturen)
         self._analyse_herstel(st.get("analyse"))
         self.jaar_prijzen = st.get("jaar_prijzen") or {}
+        self._waak_herstel(st.get("waak"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1046,6 +1049,7 @@ class Regelaar(analyse.AnalyseMixin, jaaroverzicht.JaarMixin):
                 "sessie": self.sessie, "verbruik_metingen": self.verbruik_metingen,
                 "analyse": self._analyse_state(),
                 "jaar_prijzen": self.jaar_prijzen,
+                "waak": self._waak_state(),
                 "airco": self.airco,
             })
         except OSError as e:
@@ -3424,8 +3428,12 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
 
     def _problemen(self, nu):
         if not self.verbonden() and self.laatst_ok and nu - self.laatst_ok > 300:
-            self.melding("problemen", "⚠️ Geen metingen", "Kwartiermeester krijgt al 5 minuten geen metingen uit "
-                         "Home Assistant. De piekbewaking werkt niet.", wacht_s=3600, dringend=True)
+            weg = "Home Assistant niet bereikbaar" in (self.fout or "")
+            self.melding("problemen", "⚠️ Geen metingen", "Kwartiermeester krijgt al 5 minuten geen netmeting. De piekbewaking "
+                         "werkt niet. " + ("Home Assistant antwoordt niet: wacht even als hij aan het herstarten is." if weg else
+                         f"Sensor: {self.settings.get('entiteit_net_afname') or self.ent['entiteit_net'] or 'geen gekozen'}. "
+                         "Kijk of je netmeter stroom en wifi heeft, en herlaad zijn integratie in Home Assistant."),
+                         wacht_s=3600, dringend=True)
         if self.prijzen.fout and nu - (getattr(self.prijzen, "laatst_goed", 0) or self.prijzen.laatst_opgehaald) > 7200:
             self.melding("problemen", "⚠️ Geen stroomprijzen", f"{self.prijzen.fout}", wacht_s=6 * 3600)
 
@@ -4385,7 +4393,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
             for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
-                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._jaar_prijzen_bijwerken):
+                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle, self._jaar_prijzen_bijwerken):
                 try:
                     taak(nu)
                 except Exception as e:  # noqa: BLE001
@@ -4771,6 +4779,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             {"naam": "Laadpaal gekoppeld", "ok": lp_ok,
              "info": s["lp_entiteit_stroom"] if lp_ok else "kies hieronder de entiteiten van je laadpaal",
              "laadpaal": True},
+            self.waak_controle_regel(time.time()),
         ]
 
     def status(self):
@@ -4871,6 +4880,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "verkopen_actief": self.verkopen_actief,
                 "maanden_gemeten": len(reeks),
                 "controle": self.controle(),
+                "waak": self.waak_status(nu),
                 "meld_opties": self.meld_opties,
                 "addon": ADDON, "poort": self.host_poort, "lan_ip": self.lan_ip, "addon_slug": self.addon_slug,
                 "pin_ingesteld": bool(self.settings.get("toegang_pin")),
@@ -5425,7 +5435,7 @@ def maak_handler(regelaar):
                 return self._json({"fout": "pincode nodig"}, 401)
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
-            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief") and \
+            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5471,6 +5481,13 @@ def maak_handler(regelaar):
                     lengte = int(self.headers.get("Content-Length", 0))
                     return self._json(regelaar.airco_bedienen(json.loads(self.rfile.read(lengte) or b"{}")))
                 except (ValueError, TypeError, KeyError, RuntimeError) as e:
+                    return self._json({"fout": str(e)}, 400)
+            if pad == "/api/meting_negeren":
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    data = json.loads(self.rfile.read(lengte) or b"{}")
+                    return self._json(regelaar.waak_negeren([str(x) for x in data.get("entiteiten") or []][:50], data.get("aan", True)))
+                except (ValueError, TypeError, AttributeError) as e:
                     return self._json({"fout": str(e)}, 400)
             if pad == "/api/testmelding":
                 return self._json(regelaar.testmelding())
