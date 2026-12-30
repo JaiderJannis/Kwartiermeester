@@ -1168,7 +1168,7 @@ async function jaarLaden() {
   catch { el.textContent = "Het jaaroverzicht kon niet geladen worden. Probeer het straks opnieuw."; return; }
   sel.innerHTML = o.jaren.map(j => `<option value="${j}">${j}</option>`).join(""); sel.value = o.jaar;
   $("jo-link").href = "rapport/jaar?jaar=" + o.jaar;
-  const t = o.totaal, kw = w => nl(w / 1000, 2) + " kW", dat = d => new Date(d + "T12:00").toLocaleDateString("nl-BE", {day: "numeric", month: "long"});
+  const t = o.totaal, kw = w => fmtW(w) + " W", dat = d => new Date(d + "T12:00").toLocaleDateString("nl-BE", {day: "numeric", month: "long"});
   const mnd = (m, l = "long") => new Date(o.jaar, +m.slice(5) - 1, 1).toLocaleDateString("nl-BE", {month: l});
   const tegel = (titel, v, sub, kl = "") => `<div class="${kl}"><div class="label">${titel}</div><div class="big">${v}</div><div class="sub">${sub}</div></div>`;
   const mist = t.verwacht - t.dagen;
@@ -1177,7 +1177,7 @@ async function jaarLaden() {
   el.innerHTML = `<div class="bespaar">`
     + tegel("Stroom samen", o.prijzen_bezig ? "…" : `${t.zonder_prijs || mist ? "<small>minstens</small> " : ""}${euro(t.totaal_eur, 0)}`, `${euro(t.energie_eur, 0)} energie${o.cap_tarief ? ` + ${euro(t.cap_eur, 0)} capaciteitstarief` : ", zonder capaciteitstarief"}`)
     + tegel("Van het net", `${nl(t.afname_kwh, 0)}<small>kWh</small>`, `${nl(t.injectie_kwh, 0)} kWh teruggeleverd`)
-    + tegel("Gemiddelde maandpiek", o.gem_piek_w ? `${nl(o.gem_piek_w / 1000, 2)}<small>kW</small>` : "–", o.hoogste ? `hoogste ${kw(o.hoogste.piek_w)} op ${new Date(o.hoogste.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"})}` : "")
+    + tegel("Gemiddelde maandpiek", o.gem_piek_w ? `${fmtW(o.gem_piek_w)}<small>W</small>` : "–", o.hoogste ? `hoogste ${kw(o.hoogste.piek_w)} op ${new Date(o.hoogste.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"})}` : "")
     + tegel("Opgeleverd", o.opbrengst_sinds ? euro(t.besparing_eur, 0) : "–", o.opbrengst_sinds ? `gemeten sinds ${dat(o.opbrengst_sinds)}` : "nog niet gemeten", "totaal") + `</div>`
     + (o.opbrengst_sinds ? `<div class="status">☀️ Zon <b>${euro(t.zon_eur, 0)}</b> · 🔋 batterij <b>${euro(t.batt_besparing_eur, 0)}</b> · 🚗 slim laden <b>${euro(Math.max(t.auto_besparing_eur, 0), 0)}</b></div>` : "")
     + (mist ? `<div class="status">⚠️ Voor <b>${mist} van de ${t.verwacht} dagen</b> zijn er nog geen gegevens. Lees je kwartiertotalen van Fluvius in, dan vult Kwartiermeester je verbruik, maandpieken en een geschatte kost aan. <button type="button" class="btn2" style="margin-top:8px" onclick="toonTab('analyse');document.getElementById('fl-res').scrollIntoView({block:'center'})">📄 Fluvius-bestand inlezen</button></div>` : "")

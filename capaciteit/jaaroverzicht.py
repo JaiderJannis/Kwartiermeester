@@ -347,7 +347,7 @@ class JaarMixin:
         def g(v, n=0):
             if v is None:
                 return "–"
-            return f"{v:,.{n}f}".replace(",", " ").replace(".", ",").replace("-", "−")
+            return f"{v:,.{n}f}".replace(",", "_").replace(".", ",").replace("_", ".").replace("-", "−")
 
         def eur(v, n=0):
             return "–" if v is None else f"€ {g(v, n)}"
@@ -357,8 +357,8 @@ class JaarMixin:
         tegels = (
             tegel("Stroom samen", ("minstens " if t["zonder_prijs"] or t["dagen"] < t["verwacht"] else "") + eur(t["totaal_eur"]), f"{eur(t['energie_eur'])} energie + {eur(t['cap_eur']) if o['cap_tarief'] else '–'} capaciteitstarief")
             + tegel("Van het net", f"{g(t['afname_kwh'])} kWh", f"{g(t['injectie_kwh'])} kWh teruggeleverd")
-            + tegel("Gemiddelde maandpiek", f"{g((o['gem_piek_w'] or 0) / 1000, 2)} kW" if o["gem_piek_w"] else "–",
-                    f"hoogste {g(hoog['piek_w'] / 1000, 2)} kW op {datetime.fromtimestamp(hoog['ts']):%d/%m om %H:%M}" if hoog else "")
+            + tegel("Gemiddelde maandpiek", f"{g(o['gem_piek_w'])} W" if o["gem_piek_w"] else "–",
+                    f"hoogste {g(hoog['piek_w'])} W op {datetime.fromtimestamp(hoog['ts']):%d/%m om %H:%M}" if hoog else "")
             + tegel("Opgeleverd", eur(t["besparing_eur"]) if o["opbrengst_sinds"] else "–",
                     f"gemeten sinds {datum(o['opbrengst_sinds'])}" if o["opbrengst_sinds"] else "nog niet gemeten"))
         rijen = ""
@@ -370,7 +370,7 @@ class JaarMixin:
             rijen += (f"<tr><td>{MAANDEN[int(m['maand'][5:]) - 1]}{deel}</td>"
                       f"<td>{'–' if leeg else g(m['afname_kwh'])}</td><td>{'–' if leeg else g(m['injectie_kwh'])}</td>"
                       f"<td>{'–' if leeg or duur else eur(m['energie_eur'], 2) + ster}</td>"
-                      f"<td>{g(m['piek_w'] / 1000, 2) if m['piek_w'] is not None else '–'}</td><td>{eur(m['cap_eur'], 2)}</td>"
+                      f"<td>{g(m['piek_w']) if m['piek_w'] is not None else '–'}</td><td>{eur(m['cap_eur'], 2)}</td>"
                       f"<td>{'–' if leeg or duur else eur(m['totaal_eur'], 2) + ster}</td>"
                       f"<td>{eur(m['besparing_eur'], 2) if m['eigen_dagen'] else '–'}</td></tr>")
         noten = self._jaar_noten(o)
@@ -384,7 +384,7 @@ th:first-child,td:first-child{{text-align:left}} th{{background:#f1f4f3}} tfoot 
 <button class=knop onclick="window.print()">🖨️ Afdrukken of bewaren als PDF</button>
 <h1>Jaaroverzicht {j}</h1><div>{f"Tot en met {datum(o['tot'])} · " if o['lopend'] else ""}{t['dagen']} van {t['verwacht']} dagen met gegevens · opgemaakt {datetime.now():%d/%m/%Y}</div>
 <div class=t>{tegels}</div>
-<div class=w><table><thead><tr><th>Maand</th><th>Van net (kWh)</th><th>Terug (kWh)</th><th>Energie</th><th>Piek (kW)</th><th>Capaciteit</th><th>Samen</th><th>Opgeleverd</th></tr></thead>
+<div class=w><table><thead><tr><th>Maand</th><th>Van net (kWh)</th><th>Terug (kWh)</th><th>Energie</th><th>Piek (W)</th><th>Capaciteit</th><th>Samen</th><th>Opgeleverd</th></tr></thead>
 <tbody>{rijen}</tbody><tfoot><tr><td>Totaal</td><td>{g(t['afname_kwh'])}</td><td>{g(t['injectie_kwh'])}</td><td>{eur(t['energie_eur'], 2)}</td><td></td>
 <td>{eur(t['cap_eur'], 2) if o['cap_tarief'] else '–'}</td><td>{eur(t['totaal_eur'], 2)}</td><td>{eur(t['besparing_eur'], 2)}</td></tr></tfoot></table></div>
 <h2>Wat zon, batterij en slim laden opbrachten</h2>
@@ -407,7 +407,7 @@ th:first-child,td:first-child{{text-align:left}} th{{background:#f1f4f3}} tfoot 
         if gaten:
             uit.append("De maandpiek is onvolledig gemeten in " + ", ".join(gaten) + ". De echte piek kan hoger liggen.")
         if o["cap_tarief"]:
-            uit.append(f"Capaciteitstarief: elke maand het gemiddelde van je laatste 12 maandpieken (minstens 2,5 kW) × € {o['cap_tarief']:.2f} per kW per jaar.".replace(f"{o['cap_tarief']:.2f}", f"{o['cap_tarief']:.2f}".replace(".", ",")))
+            uit.append(f"Capaciteitstarief: elke maand het gemiddelde van je laatste 12 maandpieken (minstens 2.500 W) × € {o['cap_tarief']:.2f} per kW per jaar.".replace(f"{o['cap_tarief']:.2f}", f"{o['cap_tarief']:.2f}".replace(".", ",")))
         else:
             uit.append("Het capaciteitstarief is niet ingevuld (Instellingen → Prijzen) en zit dus niet in het totaal.")
         if o["opbrengst_sinds"]:
