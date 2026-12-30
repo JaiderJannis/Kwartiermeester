@@ -11,6 +11,7 @@ Enkel Python-standaardbibliotheek.
 import hashlib
 import hmac
 import logging
+import math
 import secrets
 import socket
 import socketserver
@@ -356,6 +357,218 @@ class HuaweiLokaal:
             self.instellingen_gelezen = 0  # meteen opnieuw inlezen
             return []
         raise RuntimeError(f"huawei_solar.{dienst} wordt lokaal (nog) niet ondersteund")
+
+
+# Registers van een Alfen Eve (NG9xx/NG910), per laadpunt op unit-id 1 (rechterkant van een Double: 2).
+# Alfen's document telt vanaf 1, maar op de draad is het adres gelijk aan het nummer in de tabel
+# (zo doen evcc en de Alfen Modbus-integratie van Home Assistant het ook).
+ALFEN_STATUS = 1200            # 16 registers: 1201-1205 toestand (tekst), 1206 F32 toegepaste max. stroom,
+#                                1208 U32 geldig nog s, 1210 F32 opdracht, 1212 F32 veilige stroom, 1214 U16 overgenomen, 1215 U16 fasen
+ALFEN_STROOM = 1210            # F32 A  schrijfbaar
+ALFEN_FASEN = 1215             # U16 1 of 3  schrijfbaar
+ALFEN_VERMOGEN = 344           # F32 W
+ALFEN_SPANNING_STROOM = 306    # 20 registers: 306-311 spanning L-N, 320-325 stroom L1-L3
+ALFEN_ENERGIE = 374            # F64 Wh
+
+
+def _f32(r):
+    """FLOAT32; None als de meter die waarde niet kent (NaN)."""
+    v = struct.unpack(">f", struct.pack(">HH", r[0], r[1]))[0]
+    return v if math.isfinite(v) else None
+
+
+def _f64(r):
+    v = struct.unpack(">d", struct.pack(">HHHH", *r[:4]))[0]
+    return v if math.isfinite(v) else None
+
+
+class AlfenLokaal:
+    """Alfen Eve rechtstreeks via Modbus TCP (Active Load Balancing met databron 'energiebeheersysteem').
+
+    De laadpaal onthoudt een opdracht maar even (standaard 60 s) en valt daarna terug op zijn eigen veilige
+    stroom. onderhoud() herhaalt ze daarom, en wordt alleen vanuit de regellus opgeroepen: loopt die vast,
+    dan stopt het herhalen en neemt de laadpaal zelf zijn veilige stroom."""
+
+    VOORVOEGSEL = "alfen_lokaal_"
+    VERS_S = 3.0
+    PAUZE_NA_FOUT_S = 30.0    # niet elke stap op een time-out wachten: de piekbewaking moet doorlopen
+    HERHAAL_S = 20.0
+    MAX_A = 32
+
+    STROOM = "number.alfen_lokaal_laadstroom"
+    VERMOGEN = "sensor.alfen_lokaal_laadvermogen"
+    STATUS = "sensor.alfen_lokaal_status"
+    ENERGIE = "sensor.alfen_lokaal_meterstand"
+    FASEN = "select.alfen_lokaal_fasen"
+    ENTITEITEN = {
+        STROOM: ("Laadstroom (Alfen rechtstreeks)", "A"),
+        VERMOGEN: ("Laadvermogen (Alfen rechtstreeks)", "W"),
+        STATUS: ("Status (Alfen rechtstreeks)", None),
+        ENERGIE: ("Meterstand (Alfen rechtstreeks)", "kWh"),
+        FASEN: ("Fasen (Alfen rechtstreeks)", None),
+    }
+    # Wat er bij Laadpaal → Koppeling komt te staan als deze koppeling in gebruik is
+    STANDAARD = {
+        "lp_entiteit_stroom": STROOM,
+        "lp_entiteit_vermogen": VERMOGEN,
+        "lp_entiteit_verbonden": STATUS,
+        "lp_entiteit_schakelaar": "",        # 0 A = niet laden
+        "lp_entiteit_veilige_stroom": "",    # via Modbus alleen leesbaar
+        "lp_entiteit_fasen": "",             # fasen wisselen kies je bewust zelf
+    }
+
+    def __init__(self, host, poort=502, unit=1, client=None):
+        self.client = client or ModbusTCP(host, poort, unit, timeout=3.0, wacht_na_verbinden=0)
+        self.host = host
+        self.waarden = {}
+        self.fout = None
+        self.gelezen = 0.0
+        self.energie_gelezen = 0.0
+        self.geschreven = 0.0
+        self.opdracht_a = None      # laatst gestuurde stroom
+        self.opdracht_sinds = 0.0
+        self.toegepast_a = self.veilig_a = self.geldig_s = self.overgenomen = None
+        self.code = None            # IEC 61851-toestand: A, B1, C2, …
+        self._auto_gezien = 0.0
+        self.lock = threading.RLock()
+
+    # ---------------------------------------------------------------- lezen
+    def eigen(self, entiteit):
+        return isinstance(entiteit, str) and entiteit.split(".", 1)[-1].startswith(self.VOORVOEGSEL)
+
+    def _status_tekst(self, code, nu):
+        letter = code[0]
+        if letter in "BCD":
+            self._auto_gezien = nu
+            return "Charging" if letter in "CD" and code[1:2] == "2" else "Connected"
+        if letter == "A":
+            self._auto_gezien = 0.0
+            return "Available"
+        # E en F: laadpunt niet beschikbaar. Alfen meldt E ook enkele seconden aan het einde van een laadbeurt,
+        # terwijl de auto er nog aan hangt: dat mag de laadsessie niet afsluiten.
+        if nu - self._auto_gezien < 60:
+            return "Connected"
+        return f"Not available ({letter})"
+
+    def _vermogen(self):
+        w = _f32(self.client.lees(ALFEN_VERMOGEN, 2))
+        if w is not None:
+            return round(w, 1)
+        # Sommige meters geven geen totaal: optellen per fase
+        r = self.client.lees(ALFEN_SPANNING_STROOM, 20)
+        delen = [(_f32(r[2 * i:]), _f32(r[14 + 2 * i:])) for i in range(3)]
+        delen = [v * a for v, a in delen if v is not None and a is not None]
+        return round(sum(delen), 1) if delen else None
+
+    def _bijwerken(self, forceer=False):
+        nu = time.time()
+        with self.lock:
+            if not forceer and nu - self.gelezen < (self.PAUZE_NA_FOUT_S if self.fout else self.VERS_S):
+                return
+            try:
+                r = self.client.lees(ALFEN_STATUS, 16)
+                code = struct.pack(">5H", *r[1:6]).split(b"\0")[0].decode("ascii", "replace").strip().upper()
+                if code[:1] not in tuple("ABCDEF"):
+                    raise ModbusFout(f"{self.host} antwoordt niet zoals een Alfen-laadpaal (toestand {code!r})")
+                w = {self.STATUS: self._status_tekst(code, nu), self.VERMOGEN: self._vermogen()}
+                self.code = code
+                self.toegepast_a, self.geldig_s = _f32(r[6:]), _u32(r[8:])
+                w[self.STROOM] = _f32(r[10:])
+                self.veilig_a, self.overgenomen = _f32(r[12:]), r[14] == 1
+                w[self.FASEN] = str(r[15]) if r[15] in (1, 3) else None
+                if nu - self.energie_gelezen >= 60:
+                    wh = _f64(self.client.lees(ALFEN_ENERGIE, 4))
+                    w[self.ENERGIE] = None if wh is None else round(wh / 1000, 3)
+                    self.energie_gelezen = nu
+                self.waarden.update(w)
+                self.fout = None
+            except ModbusFout as e:
+                if not self.fout:
+                    log.warning("Alfen rechtstreeks: %s", e)
+                self.fout = str(e)
+                self.waarden = {}
+                self.energie_gelezen = 0.0
+            self.gelezen = time.time()
+
+    def toestand(self, entiteit):
+        if entiteit not in self.ENTITEITEN:
+            raise RuntimeError(f"HTTP 404 Not Found: {entiteit} bestaat niet bij de rechtstreekse Alfen-koppeling")
+        self._bijwerken()
+        if self.fout:
+            raise RuntimeError(self.fout)
+        return self._als_entiteit(entiteit)
+
+    def _als_entiteit(self, entiteit):
+        naam, eenheid = self.ENTITEITEN[entiteit]
+        waarde = self.waarden.get(entiteit)
+        attr = {"friendly_name": naam}
+        if eenheid:
+            attr["unit_of_measurement"] = eenheid
+        if entiteit == self.STROOM:
+            attr.update({"min": 0, "max": self.MAX_A, "step": 1})
+        elif entiteit == self.FASEN:
+            attr["options"] = ["1", "3"]
+        return {"entity_id": entiteit, "state": "unavailable" if waarde is None else str(waarde), "attributes": attr}
+
+    def alle_toestanden(self):
+        self._bijwerken()
+        # Niet bereikbaar: alles als 'unavailable' tonen, zodat het geen verdwenen sensoren lijken
+        return [self._als_entiteit(e) for e in self.ENTITEITEN if self.waarden.get(e) is not None or not self.waarden]
+
+    # ---------------------------------------------------------------- sturen
+    def eigen_dienst(self, domein, data):
+        return domein in ("number", "select") and self.eigen((data or {}).get("entity_id"))
+
+    def _controleer(self):
+        """Nooit schrijven naar iets dat zich niet als een Alfen gedraagt of net niet bereikbaar was."""
+        self._bijwerken()
+        if self.fout:
+            raise RuntimeError(self.fout)
+
+    def _stroom_schrijven(self, a):
+        self.client.schrijf(ALFEN_STROOM, list(struct.unpack(">HH", struct.pack(">f", a))))
+        if a != self.opdracht_a:
+            self.opdracht_sinds = time.time()
+        self.opdracht_a = a
+        self.geschreven = time.time()
+        self.waarden[self.STROOM] = a
+
+    def dienst(self, domein, dienst, data):
+        ent = data["entity_id"]
+        with self.lock:
+            self._controleer()
+            if ent == self.STROOM and dienst == "set_value":
+                a = float(data["value"])
+                if not math.isfinite(a):
+                    raise RuntimeError("ongeldige laadstroom")
+                self._stroom_schrijven(min(max(a, 0.0), float(self.MAX_A)))
+                return []
+            if ent == self.FASEN and dienst == "select_option":
+                if str(data["option"]) not in ("1", "3"):
+                    raise RuntimeError("fasen moet 1 of 3 zijn")
+                self.client.schrijf(ALFEN_FASEN, [int(data["option"])])
+                self.waarden[self.FASEN] = str(data["option"])
+                return []
+        raise RuntimeError(f"{domein}.{dienst} op {ent} kan niet bij de rechtstreekse Alfen-koppeling")
+
+    def onderhoud(self, stroom_a):
+        """Opdracht herhalen voor ze vervalt (ook 0 A, anders begint de laadpaal zelf te laden)."""
+        if stroom_a is None or (stroom_a == self.opdracht_a and time.time() - self.geschreven < self.HERHAAL_S):
+            return
+        self.dienst("number", "set_value", {"entity_id": self.STROOM, "value": stroom_a})
+
+    def probleem(self):
+        """Uitleg als de laadpaal wel antwoordt maar onze opdracht niet (volledig) uitvoert."""
+        if self.fout or not self.opdracht_a or time.time() - self.opdracht_sinds < 30 or self.gelezen < self.geschreven:
+            return None
+        if self.overgenomen is False:
+            return ("de laadpaal negeert de laadstroom – zet in de laadpaal Active Load Balancing aan met "
+                    "databron 'Energy Management System' en modus 'Socket'")
+        if self.code and self.code[0] in "BCD" and self.toegepast_a is not None \
+                and self.toegepast_a < self.opdracht_a - 0.5:
+            return (f"gevraagd {self.opdracht_a:.0f} A, maar de laadpaal laat zelf maar {self.toegepast_a:.0f} A toe "
+                    "(een maximumstroom in de laadpaal of in de Alfen-integratie)")
+        return None
 
 
 class ModbusProxy:

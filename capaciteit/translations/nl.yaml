@@ -17,6 +17,15 @@ configuration:
   huawei_proxy_poort:
     name: "Huawei: poort doorgeefluik"
     description: "Hier verbindt de Huawei Solar-integratie met Kwartiermeester in plaats van met de omvormer (de wifi van de omvormer aanvaardt maar 1 verbinding). 0 = uit."
+  alfen_host:
+    name: "Alfen rechtstreeks: IP-adres (optioneel)"
+    description: "IP-adres van je Alfen Eve. Ingevuld = Kwartiermeester kan de laadpaal zelf uitlezen en sturen via Modbus TCP, zonder de Alfen-integratie. In de laadpaal moet Active Load Balancing aan staan met databron Energy Management System."
+  alfen_poort:
+    name: "Alfen: Modbus-poort"
+    description: "Altijd 502, tenzij je er iets tussen zet."
+  alfen_unit:
+    name: "Alfen: laadpunt"
+    description: "1 voor een Eve Single of de linkerkant van een Eve Double, 2 voor de rechterkant."
   entiteit_net:
     name: Netmeter (optioneel)
     description: Laat leeg om automatisch te zoeken. Anders bv. sensor.power_meter_active_power

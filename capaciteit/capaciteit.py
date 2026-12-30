@@ -40,7 +40,7 @@ import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.29.0"
+VERSIE = "5.30.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -84,6 +84,10 @@ DEFAULT_CONFIG = {
     "huawei_gebruiker": "installer",
     "huawei_wachtwoord": "",   # alleen nodig om te schrijven via de wifi van de omvormer
     "huawei_proxy_poort": 502,  # doorgeefluik voor de Huawei Solar-integratie; 0 = uit
+    # Alfen Eve rechtstreeks via Modbus TCP (zonder Alfen-integratie)
+    "alfen_host": "",
+    "alfen_poort": 502,
+    "alfen_unit": 1,            # laadpunt: 1, of 2 voor de rechterkant van een Eve Double
 }
 
 ENTITEIT_PATRONEN = {
@@ -267,6 +271,7 @@ DEFAULT_SETTINGS = {
     "testmodus": False,             # niets sturen, alleen tonen wat hij zou doen
     "lp_entiteit_veilige_stroom": "",  # Alfen: 'veilige stroom' als Kwartiermeester niets meer stuurt
     "lp_veilige_a": 6,
+    "lp_vorige_koppeling": {},  # de koppeling van vóór "Alfen rechtstreeks", om terug te kunnen
     "net_controle": True,           # hoofdsensor vergelijken met de netmeter (bevroren sensor herkennen)
     "net_max_afwijking_w": 1500,
     # Injectie (teruglevering): prijs = EPEX × factor − kost
@@ -368,7 +373,9 @@ VB_STANDAARD = {"naam": "Verbruiker", "schakelaar": "", "vermogen_w": 2000, "ver
 NIET_VERBONDEN = {"off", "disconnected", "available", "unavailable", "unknown", "idle",
                   "niet verbonden", "beschikbaar", "uit", "not_connected", "a", "ready",
                   # Alfen (status_code_socket_1) zonder auto aan de kabel
-                  "booting", "check mains", "suspended ev disconnected", "in operative"}
+                  "booting", "check mains", "suspended ev disconnected", "in operative",
+                  # Alfen rechtstreeks: laadpunt niet beschikbaar (IEC 61851-toestand E of F)
+                  "not available (e)", "not available (f)"}
 
 log = logging.getLogger("capaciteit")
 
@@ -576,14 +583,16 @@ class HomeAssistant:
     """Toegang tot Home Assistant, plus de lokale bronnen (bronnen.py) die zich als HA-entiteiten voordoen.
     Zonder url/token werkt alleen het lokale deel."""
 
-    def __init__(self, url, token, lokaal=None):
+    def __init__(self, url, token, lokaal=None, alfen=None):
         self.url = (url or "").rstrip("/")
         self.token = token or ""
         self.actief = bool(self.url and self.token and "PLAK" not in self.token)
         self.lokaal = lokaal  # bv. bronnen.HuaweiLokaal
+        self.alfen = alfen    # bronnen.AlfenLokaal
+        self.bronnen = [b for b in (lokaal, alfen) if b]
 
     def _lokaal_voor(self, entiteit):
-        return self.lokaal if self.lokaal and self.lokaal.eigen(entiteit) else None
+        return next((b for b in self.bronnen if b.eigen(entiteit)), None)
 
     def _req(self, methode, pad, body=None, ruw=False):
         if not self.actief:
@@ -623,7 +632,7 @@ class HomeAssistant:
         return float(self.toestand(entiteit)["state"])
 
     def alle_toestanden(self):
-        lokaal = self.lokaal.alle_toestanden() if self.lokaal else []
+        lokaal = [t for b in self.bronnen for t in b.alle_toestanden()]
         if not self.actief:
             return lokaal
         return lokaal + (self._req("GET", "/api/states") or [])
@@ -661,8 +670,9 @@ class HomeAssistant:
                 waarde = data.get("value", data.get("option", data.get("power", "")))
                 self.bij_droog(f"{domein}.{dienst} {doel} {waarde}".strip())
             return None
-        if self.lokaal and self.lokaal.eigen_dienst(domein, data):
-            return self.lokaal.dienst(domein, dienst, data)
+        for bron in self.bronnen:
+            if bron.eigen_dienst(domein, data):
+                return bron.dienst(domein, dienst, data)
         return self._req("POST", f"/api/services/{domein}/{dienst}", data)
 
 
@@ -959,6 +969,7 @@ class Regelaar(analyse.AnalyseMixin, waakhond.WaakhondMixin):
                     self.ent[k] = ent
             if not self.settings.get("entiteit_pv"):
                 self.settings["entiteit_pv"] = lokaal.STANDAARD_PV
+        self._alfen_opstart()
         self.ent_auto = {k: not self.ent[k] for k in ENTITEIT_PATRONEN}
         self.laatst_gedetecteerd = 0.0
         self.schrijven_ok = None
@@ -2826,7 +2837,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         ingevuld.append(f"{label}: {waarde}")
 
             lp = voorstel.get("laadpaal")
-            if lp:
+            if self.alfen_in_gebruik():
+                gevonden.append("Laadpaal: Alfen rechtstreeks (blijft zoals het is)")
+            elif lp:
                 nieuw_paal = not s.get("lp_entiteit_stroom")
                 gevonden.append(f"Laadpaal: {lp['naam']}")
                 zet("lp_entiteit_stroom", lp["lp_entiteit_stroom"], "Laadstroom")
@@ -4008,6 +4021,67 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         self.omvormer_pogingen = 0
         self.gebeurtenis("Omvormer: geen teruglevering meer (negatieve prijs)" if wil else "Omvormer: teruglevering weer normaal")
 
+    # ------------------------------------------------------- Alfen rechtstreeks (Modbus TCP)
+    def alfen_in_gebruik(self):
+        return str(self.settings.get("lp_entiteit_stroom") or "").split(".", 1)[-1].startswith(
+            bronnen.AlfenLokaal.VOORVOEGSEL)
+
+    def _alfen_opstart(self):
+        """IP-adres ingevuld en nog geen laadpaal gekoppeld: meteen gebruiken. IP-adres weer weg: terug naar vroeger."""
+        alfen = getattr(self.ha, "alfen", None)
+        if alfen and not self.settings.get("lp_entiteit_stroom"):
+            self._alfen_velden(True)
+        elif not alfen and self.alfen_in_gebruik():
+            self._alfen_velden(False)
+
+    def _alfen_velden(self, aan):
+        s = self.settings
+        velden = bronnen.AlfenLokaal.STANDAARD
+        if aan:
+            s["lp_vorige_koppeling"] = {k: s.get(k) or "" for k in velden}
+            s.update(velden)
+        else:
+            vorige = s.get("lp_vorige_koppeling") or {}
+            s.update({k: str(vorige.get(k) or "") for k in velden})
+            s["lp_vorige_koppeling"] = {}
+        self.settings_bestand.bewaren(s)
+
+    def alfen_koppelen(self, aan):
+        """Knop bij Laadpaal → Koppeling: overschakelen op de rechtstreekse koppeling, of terug."""
+        alfen = getattr(self.ha, "alfen", None)
+        if not alfen:
+            return {"ok": False, "fout": "Vul eerst het IP-adres van je Alfen in bij de add-on-opties."}
+        with self.lock:
+            if aan != self.alfen_in_gebruik():
+                if aan:
+                    alfen._bijwerken(forceer=True)
+                    if alfen.fout:
+                        return {"ok": False, "fout": alfen.fout}
+                self._alfen_velden(aan)
+                # Alles opnieuw sturen via de nieuwe weg
+                self.lp_aan = self.lp_ingesteld_a = self.lp_verbonden = self.lp_w = None
+                self.lp_laatst_geschreven = 0.0
+                self.fasen_gelezen = False
+                self.fasen_actief = int(self.settings["lp_fasen"])
+                self.gebeurtenis("Laadpaal: Alfen rechtstreeks in gebruik (Modbus)" if aan
+                                 else "Laadpaal: terug naar de vorige koppeling")
+        return {"ok": True}
+
+    def _alfen_onderhoud(self):
+        if getattr(self.ha, "alfen", None) and self.alfen_in_gebruik() and not self.ha.droog:
+            self.ha.alfen.onderhoud(self.lp_ingesteld_a)
+
+    def alfen_info(self):
+        alfen = getattr(self.ha, "alfen", None)
+        if not alfen:
+            return None
+        gebruikt = self.alfen_in_gebruik()
+        return {"in_gebruik": gebruikt, "fout": alfen.fout, "verbonden": bool(alfen.waarden),
+                "vorige": bool((self.settings.get("lp_vorige_koppeling") or {}).get("lp_entiteit_stroom")),
+                "status": alfen.waarden.get(alfen.STATUS), "vermogen_w": alfen.waarden.get(alfen.VERMOGEN),
+                "kwh": alfen.waarden.get(alfen.ENERGIE), "veilig_a": alfen.veilig_a, "toegepast_a": alfen.toegepast_a,
+                "probleem": alfen.probleem() if gebruikt else None}
+
     # ------------------------------------------------------- veiligheid laadpaal
     def _veilige_stroom_zetten(self, nu):
         """Alfen e.a.: de stroom waarop de laadpaal terugvalt als hij geen opdrachten meer krijgt."""
@@ -4029,6 +4103,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         s = self.settings
         if not s.get("lp_entiteit_stroom"):
             return {"ok": False, "fout": "Koppel eerst je laadpaal (laadstroom)."}
+        if self.alfen_in_gebruik():
+            return {"ok": False, "fout": "Niet nodig: je Alfen is rechtstreeks gekoppeld en valt zelf terug op zijn "
+                                         "veilige stroom als Kwartiermeester niets meer stuurt"}
         sensor = "sensor.kwartiermeester_prognose"
         acties = [{"action": "number.set_value", "target": {"entity_id": s["lp_entiteit_stroom"]},
                    "data": {"value": s["lp_min_a"]}}]
@@ -4339,6 +4416,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Laadpaal sturen mislukt: %s", e)
                 self.lp_reden = f"fout: {e}"
+            try:
+                self._alfen_onderhoud()
+            except Exception as e:  # noqa: BLE001
+                log.info("Alfen rechtstreeks: opdracht herhalen mislukt: %s", e)
             try:
                 self._batterij_sturen(nu, ber)
             except Exception as e:  # noqa: BLE001
@@ -4738,6 +4819,16 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         return uit[:10]
 
     # ------------------------------------------------------- status
+    def _alfen_controle(self):
+        a = self.alfen_info()
+        if not a:
+            return []
+        info = a["fout"] or a["probleem"] or f"verbonden met {self.ha.alfen.host}" + (
+            f" · veilige stroom {a['veilig_a']:.0f} A" if a["veilig_a"] is not None else "") + (
+            "" if a["in_gebruik"] else " · nog niet in gebruik, zie Laadpaal → Koppeling")
+        return [{"naam": "Alfen rechtstreeks (Modbus TCP)", "ok": a["verbonden"] and not a["fout"] and not a["probleem"],
+                 "info": info}]
+
     def controle(self):
         e, s = self.ent, self.settings
         lp_ok = self.lp_gekoppeld()
@@ -4756,6 +4847,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                     f"poort {self.ha.lokaal.proxy.poort}"
                     + (f" · {len(self.ha.lokaal.proxy.klanten)} verbonden" if self.ha.lokaal.proxy.klanten else " · nog niemand verbonden"))}]
               if getattr(getattr(self.ha, "lokaal", None), "proxy", None) else []),
+            *self._alfen_controle(),
             {"naam": "Netmeter", "ok": self.net_w is not None and self.net_bron != "reserve",
              "info": self.net_sensoren() or "niet gevonden – kies de sensoren bij Instellingen → Meters"},
             {"naam": "Batterij", "ok": bool(e["entiteit_batterij"]) and self.batt_w is not None,
@@ -4846,6 +4938,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                     "doel_w": self.lp_doel_w, "reden": self.lp_reden, "netladen": self.lp_netladen,
                     "min_w": self.lp_min_w(), "max_w": self.lp_max_w(),
                 },
+                "alfen": self.alfen_info(),
                 "plan": plan,
                 "volgende_vertrek": {w["id"]: volgende_vertrek_wagen(nu, w) for w in self.settings.get("voertuigen") or []},
                 "auto_soc": self.auto_soc,
@@ -5454,6 +5547,13 @@ def maak_handler(regelaar):
                     return self._json({"ok": True, "update": regelaar.update_beschikbaar})
                 except Exception as e:  # noqa: BLE001
                     return self._json({"fout": f"GitHub niet bereikbaar: {e}"}, 502)
+            if pad == "/api/alfen":
+                lengte = int(self.headers.get("Content-Length", 0))
+                try:
+                    data = json.loads(self.rfile.read(lengte) or b"{}")
+                except ValueError as e:
+                    return self._json({"fout": str(e)}, 400)
+                return self._json(regelaar.alfen_koppelen(bool(data.get("aan"))))
             if pad == "/api/noodrem":
                 return self._json(regelaar.noodrem_installeren())
             if pad == "/api/airco":
@@ -5604,6 +5704,10 @@ def main():
             lokaal.proxy_host = addon_hostnaam(cfg)
         log.info("Huawei rechtstreeks via Modbus TCP: %s:%s (unit %s)", cfg["huawei_host"],
                  cfg.get("huawei_poort") or 502, lokaal.client.unit)
+    alfen = None
+    if cfg.get("alfen_host"):
+        alfen = bronnen.AlfenLokaal(cfg["alfen_host"], cfg.get("alfen_poort") or 502, cfg.get("alfen_unit") or 1)
+        log.info("Alfen rechtstreeks via Modbus TCP: %s:%s (laadpunt %s)", alfen.host, alfen.client.poort, alfen.client.unit)
     if (not cfg["ha_token"] or "PLAK" in cfg["ha_token"]) and not lokaal:
         log.error("Vul ha_url en ha_token in %s in, of huawei_host voor gebruik zonder Home Assistant.", CONFIG_PATH)
         sys.exit(1)
@@ -5614,7 +5718,7 @@ def main():
         JsonBestand(os.path.join(DATA_DIR, "instellingen.json"), DEFAULT_SETTINGS),
         JsonBestand(os.path.join(DATA_DIR, "state.json"), {}),
         Database(os.path.join(DATA_DIR, "capaciteit.db")),
-        HomeAssistant(cfg["ha_url"], cfg["ha_token"], lokaal),
+        HomeAssistant(cfg["ha_url"], cfg["ha_token"], lokaal, alfen),
         prijzen,
     )
 

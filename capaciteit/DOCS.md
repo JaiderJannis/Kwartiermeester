@@ -35,6 +35,30 @@ Wordt de verbinding met de omvormer vernieuwd, dan sluit Kwartiermeester de verb
 
 Via een SDongle (poort 502) zijn meestal meerdere verbindingen mogelijk; dan heb je het doorgeefluik niet nodig. Zet de poort van het doorgeefluik dan op 0.
 
+## Alfen Eve rechtstreeks (zonder Alfen-integratie)
+
+Kwartiermeester kan je Alfen Eve zelf uitlezen en sturen via je thuisnetwerk (Modbus TCP). Hij leest het laadvermogen, de meterstand en of er een auto aan hangt, en stuurt hoeveel ampère de auto mag laden (0 A = niet laden). Je hebt de Alfen-integratie van Home Assistant daar niet voor nodig.
+
+**In de laadpaal** (met de app MyEve of het Windows-programma ACE Service Installer, met een installateurslogin):
+
+1. De betalende functie **Active Load Balancing** moet vrijgeschakeld zijn. Je ziet dat in MyEve bij Geavanceerd → Algemeen → Licentiecode. Heb je ze niet, dan koopt je installateur of verkoper een code voor jouw laadpaal.
+2. Zet **Active Load Balancing** aan, met als databron **Energiebeheersysteem** (*Energy Management System*).
+3. Kies bij TCP/IP EMS de modus **Socket** en laat de geldigheidsduur (*validity time*) op 60 seconden.
+4. Kies de **veilige stroom** (*safe current*), bv. 6 A. Zoveel laadt de auto als Kwartiermeester niets meer stuurt, bv. tijdens een herstart, ook als de laadmodus op Uit staat.
+5. Verbind de laadpaal met een netwerkkabel en geef hem een vast IP-adres in je router.
+
+**Gebruikte je Active Load Balancing met een P1-meter?** Met alleen het energiebeheersysteem als databron bewaakt de laadpaal je hoofdzekering niet meer zelf. Vraag je installateur eerst of dat bij jou kan.
+
+**In Kwartiermeester:**
+
+1. Vul bij de add-on-opties **Alfen rechtstreeks: IP-adres** in en herstart de add-on. Is er al een laadpaal gekoppeld, dan verandert er nog niets aan het sturen.
+2. Ga naar **Instellingen → Laadpaal → Koppeling**. In het kader "Alfen rechtstreeks" zie je of de verbinding werkt.
+3. Kies **Rechtstreekse koppeling gebruiken**. Met **Terug naar de vorige koppeling** draai je het terug. Maak je het IP-adres leeg, dan komt je vorige koppeling ook vanzelf terug.
+
+De maximumstroom die in de laadpaal zelf staat (of die de Alfen-integratie als laatste zette) blijft gelden. Zet die dus op je echte maximum voor je overschakelt. Houdt de laadpaal de stroom tegen, dan zie je dat bij **Instellingen → Installatiecontrole**.
+
+Fasen wisselen staat standaard uit. Kan je laadpaal dat, kies dan bij **Fasen wisselen** zelf "Fasen (Alfen rechtstreeks)".
+
 ## Laadmodi
 
 - **Uit**: niet laden (behalve tot je minimumpercentage).

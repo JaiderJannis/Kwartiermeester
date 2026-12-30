@@ -831,6 +831,7 @@
         <div class="sub">Kwartiermeester zoekt je laadpaal zelf. Klopt er iets niet, kies dan zelf de juiste entiteit.</div>
         <button type="button" class="btn2 zoek-knop" style="margin:8px 0">🔍 Zoek mijn laadpaal en wagens</button>
         <div class="status zoek-rapport" style="display:none"></div>
+        <div class="status" id="alfen-blok" style="display:none; margin-bottom:10px"><div id="alfen-info"></div><button type="button" class="btn2" id="alfen-knop" style="margin-top:8px"></button><div id="alfen-res"></div></div>
         <div class="f wide"><label>Laadstroom instellen (A) <span class="hint">number – verplicht</span></label><select data-k="lp_entiteit_stroom" data-dom="number"></select></div>
         <div class="f wide"><label>Laden aan/uit <span class="hint">switch – optioneel</span></label><select data-k="lp_entiteit_schakelaar" data-dom="switch"></select></div>
         <div class="f wide"><label>Laadvermogen <span class="hint">sensor in W/kW – aanbevolen</span></label><select data-k="lp_entiteit_vermogen" data-dom="sensor-w"></select></div>
@@ -1636,6 +1637,7 @@ function render(s) {
   // "Delen met de maker" alleen tonen als er een server is (of als iemand het ooit aanzette)
   $("nav-delen").hidden = !(s.delen_beschikbaar || ins.deel_gebruik || ins.deel_fouten || ins.deel_meekijken);
   pill($("pill-actief"), ins.actief, ins.actief ? "Beheer actief" : "Beheer uit");
+  toonAlfen(s.alfen);
   pill($("pill-ha"), s.verbonden, s.verbonden ? "Home Assistant" : "Geen meting");
   pill($("pill-prijs"), s.prijs_nu != null, s.prijs_nu != null ? `Nu ${euro(s.prijs_nu)}/kWh` : "Geen prijs");
   $("versie").textContent = "versie " + s.versie;
@@ -1952,6 +1954,29 @@ function renderWg(herlaad) {
 $("historiek-knop").addEventListener("click", async () => {
   await fetch("api/historiek", {method: "POST"});
   $("historiek-res").textContent = "Bezig – het resultaat verschijnt bij Gebeurtenissen en Verbruik.";
+});
+function toonAlfen(a) {
+  $("alfen-blok").style.display = a ? "" : "none";
+  if (!a) return;
+  const n = (x, d) => Number(x).toLocaleString("nl-BE", {maximumFractionDigits: d});
+  const fout = a.fout || a.probleem;
+  $("alfen-info").innerHTML = `<b>Alfen rechtstreeks (Modbus)</b> – ${a.in_gebruik ? '<span class="ok-t">in gebruik</span>' : "nog niet in gebruik"}<br>`
+    + (fout ? `<span class="bad-t">${esc(fout)}</span>` : `Status: ${esc(a.status || "–")}`
+      + (a.vermogen_w != null ? ` · ${n(a.vermogen_w, 0)} W` : "") + (a.kwh != null ? ` · meterstand ${n(a.kwh, 1)} kWh` : ""))
+    + (a.veilig_a != null && !a.fout ? `<br><span class="sub">Krijgt de laadpaal geen opdrachten meer, dan laadt hij aan zijn veilige stroom: ${n(a.veilig_a, 0)} A. Die stel je in de laadpaal zelf in.</span>` : "");
+  const k = $("alfen-knop");
+  k.dataset.aan = a.in_gebruik ? "" : "1";
+  k.textContent = a.in_gebruik ? "↩ Terug naar de vorige koppeling" : "Rechtstreekse koppeling gebruiken";
+  k.style.display = a.in_gebruik && !a.vorige ? "none" : "";
+  if (!k.dataset.bezig) k.disabled = !a.in_gebruik && !!a.fout;
+}
+$("alfen-knop").addEventListener("click", async () => {
+  const k = $("alfen-knop"); k.dataset.bezig = "1"; k.disabled = true; $("alfen-res").textContent = "";
+  try {
+    const r = await (await fetch("api/alfen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({aan: !!k.dataset.aan})})).json();
+    if (!r.ok) $("alfen-res").innerHTML = `<span class="bad-t">${esc(r.fout || "Mislukt")}</span>`;
+    await status(); await laadEntiteiten();
+  } finally { delete k.dataset.bezig; k.disabled = false; }
 });
 $("noodrem").addEventListener("click", async () => {
   const el = $("noodrem-res"); el.style.display = ""; el.textContent = "Installeren…";
