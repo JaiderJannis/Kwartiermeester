@@ -261,6 +261,11 @@
               background: rgba(201, 130, 0, .13); border: 1px solid rgba(201, 130, 0, .45); font-size: 14px; line-height: 1.5; }
   .voorstel.ok { background: rgba(31, 138, 91, .13); border-color: rgba(31, 138, 91, .45); }
   .voorstel .btn2 { margin-top: 6px; }
+  #waak { margin-top: 10px; }
+  #waak .voorstel:first-child { margin-top: 0; }
+  #waak summary { cursor: pointer; font-weight: 600; margin-top: 6px; }
+  #waak ol { margin: 6px 0 4px 20px; padding: 0; }
+  #waak li { margin-top: 4px; }
   .cv-rij { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr) auto; gap: 8px; align-items: end; margin-top: 10px; }
   .cv-rij label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
   .cv-rij input { width: 100%; min-width: 0; }
@@ -368,6 +373,7 @@
 
 <main>
   <div id="banner" class="banner"></div>
+  <div id="waak" hidden></div>
 
   <!-- ===================== OVERZICHT ===================== -->
   <section class="tab" data-tab="overzicht">
@@ -964,7 +970,7 @@
         <div class="switch"><label>💰 Prijsalarm <span class="hint">als de stroom onder je grens zakt – handig voor toestellen die je zelf start</span></label><label class="toggle"><input type="checkbox" data-k="m_prijsalarm"><span></span></label></div>
         <div class="f"><label>Grens prijsalarm <span class="hint">€/kWh all-in – 0 = uit</span></label><input type="number" data-k="prijs_alarm" step="0.01" min="0"></div>
         <div class="switch"><label>🗓️ Weekrapport <span class="hint">zondagavond: piek, maandpiek, kosten en besparing van de week, en de goedkoopste en duurste uren van morgen</span></label><label class="toggle"><input type="checkbox" data-k="m_weekrapport"><span></span></label></div>
-        <div class="switch"><label>⚠️ Problemen <span class="hint">geen metingen of geen prijzen</span></label><label class="toggle"><input type="checkbox" data-k="m_problemen"><span></span></label></div>
+        <div class="switch"><label>⚠️ Problemen <span class="hint">een meting die stilvalt (net, batterij, laadpaal, wagen…) of geen prijzen</span></label><label class="toggle"><input type="checkbox" data-k="m_problemen"><span></span></label></div>
         <div class="switch"><label>⬆️ Nieuwe versie van Kwartiermeester</label><label class="toggle"><input type="checkbox" data-k="m_update"><span></span></label></div>
         <h3>Stille uren</h3>
         <div class="switch"><label>Stille uren <span class="hint">dringende meldingen (piek, problemen) komen altijd gewoon door</span></label><label class="toggle"><input type="checkbox" data-k="m_stil"><span></span></label></div>
@@ -1246,6 +1252,33 @@ function tekenVoorspelling(v) {
     + (b != null && Math.abs(b) >= 0.05 ? `<br>${b > 0 ? "Zonder" : "Met"} sturing (netladen en sparen) zou het ± <b>${euro(Math.abs(b), 2)}</b> ${b > 0 ? "duurder" : "goedkoper"} zijn${b > 0 ? "" : " – het plan legt nu energie opzij voor later"}.` : "")
     + `<div class="sub">Een verwachting: je echte verbruik en de zon kunnen afwijken. Het plan wordt elke 5 minuten herberekend.</div>`;
 }
+
+// ---------- metingen die stilvallen ----------
+let waakHtml = "";
+function tekenWaak(s) {
+  const el = $("waak"), lijst = s.verbonden || !s.fout || !/Home Assistant niet bereikbaar/.test(s.fout) ? ((s.waak && s.waak.groepen) || []).filter(g => g.belangrijk && !g.genegeerd) : [];
+  const hoofd = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const html = lijst.map(g => `<div class="voorstel" data-waakgroep="${esc(g.groep)}"><b>${g.icoon} ${esc(g.naam)}: meting valt stil</b>`
+    + g.sensoren.map(x => `<div>${esc(hoofd(x.naam))} ${esc(x.wat)}. <span class="sub">${esc(x.entiteit)}</span></div>`).join("")
+    + `<div>${esc(g.gevolg)}</div><details><summary>Wat kan je doen?</summary><ol>${g.stappen.map(t => `<li>${esc(t)}</li>`).join("")}</ol></details>`
+    + `<button type="button" class="btn2" data-waaknegeer="${esc(g.sensoren.map(x => x.entiteit).join(","))}" title="Je krijgt pas opnieuw een waarschuwing als hij eerst weer gewerkt heeft">Negeren tot hij weer werkt</button></div>`).join("");
+  el.hidden = !html;
+  if (html === waakHtml) return;
+  waakHtml = html;
+  const open = new Set([...el.querySelectorAll("details[open]")].map(d => d.closest("[data-waakgroep]").dataset.waakgroep));
+  el.innerHTML = html;
+  el.querySelectorAll("[data-waakgroep]").forEach(d => { if (open.has(d.dataset.waakgroep)) d.querySelector("details").open = true; });
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-waaknegeer]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    const r = await fetch("api/meting_negeren", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({entiteiten: b.dataset.waaknegeer.split(",")})});
+    if (!r.ok) throw new Error();
+    S.waak = await r.json(); tekenWaak(S);
+  } catch { b.disabled = false; b.textContent = "Mislukt, probeer opnieuw"; }
+});
 
 // ---------- netladen boven de maximumprijs toestaan ----------
 document.addEventListener("click", e => {
@@ -1637,6 +1670,7 @@ function render(s) {
       (up.punten && up.punten.length ? `<ul style="margin:8px 0 0 18px;padding:0">${up.punten.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "")
     : `Je hebt de nieuwste versie (${esc(s.versie)}).`;
 
+  tekenWaak(s);
   const b = $("banner");
   if (s.fout) { b.textContent = s.fout; b.className = "banner"; b.style.display = "block"; }
   else if (s.prognose_w > doel) { b.textContent = "Kwartierpiek dreigt boven het doel te gaan – zet indien mogelijk een groot toestel even uit."; b.className = "banner warn"; b.style.display = "block"; }
