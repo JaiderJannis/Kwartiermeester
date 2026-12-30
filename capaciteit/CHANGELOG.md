@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.29.0
+- **📅 Jaaroverzicht** (tabblad Verbruik): wat je stroom per maand en over het hele jaar kostte, met het capaciteitstarief erbij, je maandpieken, en wat zon, batterij en slim laden opbrachten. Je kan het openen als pagina om af te drukken of als PDF te bewaren.
+- **Ook voor de maanden vóór Kwartiermeester:** heb je bij Analyse je Fluvius-kwartiertotalen ingelezen, dan komen de kWh en de pieken van Fluvius, en wordt de kost geschat met de EPEX-prijs van toen en je contractformule. Geschatte bedragen krijgen een *. Je ziet ook het verschil met het jaar ervoor, over dezelfde dagen.
+- Het overzicht van 2026 blijft na nieuwjaar aan de prijzen van 2026 gerekend.
+
 ## 5.28.0
 - **Tarieven voor 2027.** Kies bij Instellingen → Prijzen je Fluvius-netgebied. Het capaciteitstarief gaat dan op 1 januari vanzelf over op het bedrag van 2027, en 2026 blijft aan de prijs van 2026 gerekend.
 - **Knop "Tarieven 2027 overnemen":** past de opslag per kWh van je contract aan het nieuwe nettarief en de lagere accijns aan, als nieuw contract vanaf 1 januari. Je oude contract blijft staan.

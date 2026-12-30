@@ -150,3 +150,11 @@ In **Instellingen → Delen met de maker** kies je of je iets deelt met de maker
 
 Met **Toon wat er verstuurd wordt** zie je letterlijk wat er vertrekt. Alles gaat versleuteld (https) en ondertekend met een sleutel die alleen jouw Kwartiermeester kent. Zet je een onderdeel uit, dan worden die gegevens ook op de server van de maker gewist. Je **installatienummer** staat erbij: geef dat door als je hulp vraagt.
 
+
+## Jaaroverzicht
+
+Tabblad **Verbruik → Jaaroverzicht**: per maand en per jaar wat je stroom kostte, je maandpieken en wat zon, batterij en slim laden opbrachten.
+
+- **Eigen metingen** gaan voor de kost: die is per moment berekend aan de prijs van toen.
+- **Fluvius-kwartiertotalen** (inlezen bij *Analyse → Controle met Fluvius*) gaan voor de kWh en de pieken, en vullen de dagen aan die Kwartiermeester niet zelf mat. De kost van die dagen is een schatting: kwartierverbruik × EPEX-prijs van toen × je contractformule.
+- **Opgeleverd** kan alleen Kwartiermeester zelf meten en begint dus op de dag dat je hem in gebruik nam.
