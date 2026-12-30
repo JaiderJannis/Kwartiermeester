@@ -58,6 +58,16 @@ Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de 
 
 Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
 
+## Als een meting stilvalt
+
+Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling, energietellers, gas en buitentemperatuur. Valt er een stil, dan krijg je één melding (onderwerp **Problemen**) en zie je op het overzicht wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan krijg je dat ook te horen.
+
+- **Geen waarde of verdwenen:** na 15 minuten bij netmeter, batterij en laadpaal, 30 minuten bij de zonnepanelen (alleen overdag), 3 uur bij de energietellers en 6 uur bij de rest. Wagens slapen vaak, dus daar wacht hij ook 6 uur.
+- **Wel een waarde, maar ze beweegt niet meer:** bv. het batterij-% verandert niet terwijl de batterij wel laadt of ontlaadt, of het % van de wagen blijft gelijk terwijl de laadpaal laadt.
+- **Negeren tot hij weer werkt** verbergt de waarschuwing op het overzicht. Handig als je iets zelf hebt uitgezet.
+
+Slimme stekkers en grootverbruikers staan alleen bij **Instellingen → Controle**, na 24 uur en zonder melding.
+
 ## App op je gsm
 
 - **Home Assistant-app** (aanbevolen): tik in de zijbalk op Kwartiermeester. Werkt ook buiten huis.
