@@ -361,6 +361,10 @@ class WaakhondMixin:
             stappen += ["Kijk in de app van je omvormer (bv. FusionSolar) of de omvormer" + (" en de batterij" if groep == "batterij" else "")
                         + " online " + ("zijn." if groep == "batterij" else "is."),
                         HERLADEN.format(integratie="je omvormer (bv. Huawei Solar)")]
+        elif groep == "laadpaal" and any("alfen_lokaal_" in str(x.get("entiteit")) for x in xs):
+            stappen += ["Kijk of de laadpaal stroom en netwerk heeft, en of zijn IP-adres nog klopt met dat in de add-on-opties.",
+                        "Kijk in de laadpaal of Active Load Balancing nog aan staat, met databron Energiebeheersysteem.",
+                        "Blijft het zo, dan kan je bij Laadpaal → Koppeling terug naar de vorige koppeling."]
         elif groep == "laadpaal":
             stappen += ["Sluit de app van je laadpaal op je gsm. Een Alfen laat maar één aanmelding tegelijk toe, dus de app kan Home Assistant buitensluiten.",
                         "Kijk of de laadpaal stroom en netwerk heeft.",

@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.34.0
+- **Alfen Eve rechtstreeks koppelen (optioneel):** Kwartiermeester kan je laadpaal zelf uitlezen en sturen via je thuisnetwerk (Modbus TCP), zonder de Alfen-integratie van Home Assistant. Vul het IP-adres in bij de add-on-opties en kies daarna bij Laadpaal → Koppeling **Rechtstreekse koppeling gebruiken**. Met één knop ga je terug naar je vorige koppeling. Laat je het IP-adres leeg, dan verandert er niets.
+- In de laadpaal moet Active Load Balancing (betalende functie van Alfen) aan staan met databron Energiebeheersysteem. De stappen staan in de documentatie.
+- Valt Kwartiermeester weg, dan gaat de laadpaal na een minuut zelf naar zijn veilige stroom. Voert de laadpaal een opdracht niet uit, dan zie je de reden in de installatiecontrole.
+
 ## 5.32.0
 - **Batterij, auto en airco's samen gepland.** Per kwartier kijkt Kwartiermeester hoeveel er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat: eerst de auto (die heeft een vertrekuur), dan de batterij, dan de airco's. De batterij rekent dus niet meer op kwartieren die de auto al inneemt, ook niet als die op Snel laadt of op Slim onder je prijsgrens.
 - **Airco's voorverwarmen of voorkoelen:** tot 45 minuten voor de prijs duidelijk stijgt, als er plaats is onder je piekdoel. Alleen airco's die al aan staan met *Slim*, met de graden die je bij zon-overschot koos.

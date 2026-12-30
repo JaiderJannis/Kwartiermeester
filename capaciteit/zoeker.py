@@ -241,7 +241,8 @@ def _prefix_apparaat(entity_id):
 
 def lees(ha):
     """Alle entiteiten met apparaatinfo. Werkt in kleine stukken; valt terug op namen als HA weigert."""
-    toestanden = [t for t in (ha.alle_toestanden() or []) if t["entity_id"].startswith(DOMEINEN)]
+    toestanden = [t for t in (ha.alle_toestanden() or []) if t["entity_id"].startswith(DOMEINEN)
+                  and ".alfen_lokaal_" not in t["entity_id"]]
     info, fouten = {}, 0
     ids = [t["entity_id"] for t in toestanden]
     for i in range(0, len(ids), 120):
