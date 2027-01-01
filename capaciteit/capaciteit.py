@@ -36,14 +36,16 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import bronnen
 import delen
+import lamp
 import nacht
 import piek
 import planner
 import tarieven
 import waakhond
+import zonalarm
 import zoeker
 
-VERSIE = "5.42.0"
+VERSIE = "5.47.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -251,6 +253,17 @@ DEFAULT_SETTINGS = {
     "samen_airco": True,       # airco's met 'slim' kort voorverwarmen/voorkoelen vlak voor de dure uren
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
+    # Netlamp: kleurt volgens het netvermogen (lamp.py)
+    "lamp_actief": False,
+    "lamp_entiteiten": [],
+    "lamp_geel_w": 2500,
+    "lamp_rood_w": 4000,
+    "lamp_piek": True,         # rood op volle sterkte als de kwartierpiek dreigt
+    "lamp_goedkoop": False,    # groen bij goedkope stroom, zolang je weinig van het net haalt
+    "lamp_overgang_s": 3,      # zo lang duurt het verkleuren (0 = meteen)
+    "lamp_dag_pct": 70,        # 5-21 uur
+    "lamp_avond_pct": 50,      # 21-23 uur
+    "lamp_nacht_pct": 40,      # 23-5 uur
     # Negatieve prijzen
     "neg_actief": True,
     "neg_drempel": 0.0,        # EPEX (€/kWh, zonder opslag) onder deze waarde = "negatief"
@@ -273,6 +286,7 @@ DEFAULT_SETTINGS = {
     "m_weekrapport": True,     # zondagavond: de week + morgen
     "auto_backup": True,       # elke week een back-up in /share/kwartiermeester
     "zon_correctie": True,     # zonnevoorspelling bijstellen met wat je panelen echt opbrachten
+    "zon_alarm": True,         # waarschuwen als de panelen te weinig opbrengen (zonalarm.py)
     # Veiligheid
     "testmodus": False,             # niets sturen, alleen tonen wat hij zou doen
     "lp_entiteit_veilige_stroom": "",  # Alfen: 'veilige stroom' als Kwartiermeester niets meer stuurt
@@ -330,6 +344,8 @@ def creg_tarief(maand, gewest="vlaanderen"):
 TABS_VERBERGBAAR = ("laadpaal", "batterij", "verbruikers", "airco", "kosten", "analyse", "logboek")
 
 GRENZEN = {
+    "lamp_geel_w": (100, 20000), "lamp_rood_w": (200, 25000),
+    "lamp_overgang_s": (0, 10), "lamp_dag_pct": (1, 100), "lamp_avond_pct": (1, 100), "lamp_nacht_pct": (1, 100),
     "prijs_alarm": (0, 1),
     "doel_w": (2500, 20000), "marge_w": (0, 2000), "max_boost_w": (0, 5000),
     "prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), "prijs_btw": (0, 30),
@@ -816,8 +832,8 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin,
-               piek.PiekMixin):
+class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin, lamp.LampMixin,
+               zonalarm.ZonAlarmMixin, piek.PiekMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -898,12 +914,14 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         # Auto en zon
         self.auto_soc = None
         self.pv_w = None
+        self.pv_leeg = False  # sensor van de panelen geeft geen waarde (pv_w is dan 0)
         self.net_bron = None
         self.gas_m3 = None
         self.ontlaad_reden = ""
         self.spaar_info = {"blokkeren": False, "uitleg": "", "dure": []}
         self.neg_nu = False
         self.neg_sinds = None
+        self.neg_gemeld = 0.0      # laatste moment met een negatieve prijs waarvan de melding "weer normaal" nog moet komen
         self.omvormer_beperkt = False
         self.omvormer_device = None
         self.omvormer_oud = None
@@ -997,6 +1015,8 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_init()
         self._waak_init()
         self._nacht_init()
+        self._lamp_init()
+        self._zonalarm_init()
         self._piek_init()
         self._herstel_state()
 
@@ -1057,6 +1077,9 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_herstel(st.get("analyse"))
         self._waak_herstel(st.get("waak"))
         self._nacht_herstel(st.get("nacht"))
+        self._lamp_herstel(st.get("lamp"))
+        self.neg_gemeld = float(st.get("neg_gemeld") or 0)
+        self._zonalarm_herstel(st.get("zonalarm"))
         self._piek_herstel(st.get("piek"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
@@ -1080,6 +1103,9 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "waak": self._waak_state(),
                 "airco": self.airco,
                 "nacht": self.nacht,
+                "lamp": self.lamp_gestuurd,
+                "neg_gemeld": self.neg_gemeld,
+                "zonalarm": self._zonalarm_state(),
                 "piek": self._pk,
             })
         except OSError as e:
@@ -1282,7 +1308,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
             self.ontlaad_max = int(float(maxi)) if maxi else 5000
         # Keuzelijsten voor het koppelen van de laadpaal
         opties = {"number": [], "switch": [], "sensor": [], "binary_sensor": [], "select": [], "climate": [], "button": [],
-                  "weather": []}
+                  "weather": [], "light": []}
         for i in ids:
             dom = i.split(".", 1)[0]
             if dom in opties:
@@ -1298,6 +1324,8 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 item = {"id": i, "naam": naam, "eenheid": eenheid}
                 if dom == "select":
                     item["opties"] = attr.get("options") or []
+                if dom == "light":
+                    item["kleur"] = bool({"hs", "rgb", "rgbw", "rgbww", "xy"} & set(attr.get("supported_color_modes") or []))
                 opties[dom].append(item)
         self.entiteit_opties = opties
         if not self.batterij_device and self.ent.get("entiteit_batterij"):
@@ -1430,7 +1458,9 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 self.lp_w_fout = f"{s['lp_entiteit_vermogen']} niet leesbaar: {e}"
         else:
             self.lp_w = None
-        self.pv_w = max(self._getal_of_none(s.get("entiteit_pv")) or 0.0, 0.0) if s.get("entiteit_pv") else None
+        pv = self._getal_of_none(s["entiteit_pv"]) if s.get("entiteit_pv") else None
+        self.pv_leeg = pv is None
+        self.pv_w = max(pv or 0.0, 0.0) if s.get("entiteit_pv") else None
         if s.get("entiteit_gas") and time.time() - getattr(self, "_gas_gelezen", 0) >= 120:
             self._gas_gelezen = time.time()
             try:
@@ -3999,6 +4029,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         nieuw = bool(s.get("neg_actief") and epex is not None and epex < s["neg_drempel"])
         if nieuw and not self.neg_nu:
             self.neg_sinds = nu
+            # Was het maar even niet negatief, dan is er nog geen "weer normaal" gestuurd en is dit geen nieuws
+            bekend = self.neg_gemeld and nu - self.neg_gemeld <= 2 * 3600
             tot = kwartier_start(nu)
             while True:
                 e = self.prijzen.epex_op(tot + KWARTIER)
@@ -4006,12 +4038,24 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                     break
                 tot += KWARTIER
             self.gebeurtenis(f"Negatieve prijs ({epex * 1000:.0f} €/MWh) tot ± {lokale_tijd(tot + KWARTIER)}")
-            self.melding("neg", "➖ Negatieve stroomprijs",
-                         f"EPEX staat op {epex * 1000:.0f} €/MWh tot ± {lokale_tijd(tot + KWARTIER)}. "
-                         "Kwartiermeester laadt de auto en batterij en zet de grootverbruikers aan.", wacht_s=6 * 3600)
+            if not bekend:
+                self.melding("neg", "➖ Negatieve stroomprijs",
+                             f"EPEX staat op {epex * 1000:.0f} €/MWh tot ± {lokale_tijd(tot + KWARTIER)}. "
+                             "Kwartiermeester laadt de auto en batterij en zet de grootverbruikers aan.", wacht_s=3600)
         elif not nieuw and self.neg_nu:
             self.gebeurtenis("Prijs niet langer negatief")
         self.neg_nu = nieuw
+        if nieuw:
+            self.neg_gemeld = nu
+        elif self.neg_gemeld and epex is not None:
+            komend = [e for _, e in self.prijzen.reeks(nu, nu + 3600) if e is not None]
+            if not s.get("neg_actief") or nu - self.neg_gemeld > 2 * 3600:
+                self.neg_gemeld = 0.0  # uitgezet, of lang stilgelegen: geen nieuws meer
+            elif not any(e < s["neg_drempel"] for e in komend):
+                self.neg_gemeld = 0.0
+                self.melding("neg", "📈 Stroomprijs weer normaal",
+                             "De stroomprijs is niet langer negatief. Zet grote verbruikers die je zelf aanzette nu beter uit.",
+                             wacht_s=0)
         try:
             self._omvormer_sturen(nu)
         except Exception as e:  # noqa: BLE001
@@ -4240,7 +4284,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             if not modus:
                 return
             nieuw = {"lp_modus": modus}
-        elif sleutel in ("actief", "bat_sparen", "bat_netladen", "bat_netladen_nu", "maanddoel_slim", "neg_actief", "testmodus", "vakantie"):
+        elif sleutel in ("actief", "bat_sparen", "bat_netladen", "bat_netladen_nu", "maanddoel_slim", "neg_actief", "testmodus", "vakantie", "lamp_actief"):
             nieuw = {sleutel: waarde.upper() in ("ON", "1", "TRUE")}
         elif sleutel == "doel_w":
             nieuw = {"doel_w": float(waarde)}
@@ -4279,7 +4323,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             "bat_bron_naam": {"auto": "Automatisch", "net": "Net", "batterij": "Batterij"}.get(s.get("bat_bron", "auto"), "Automatisch"),
             "actief": s["actief"], "bat_sparen": s.get("bat_sparen"), "bat_netladen": s.get("bat_netladen"), "bat_netladen_nu": bool(s.get("bat_netladen_nu")),
             "maanddoel_slim": s.get("maanddoel_slim"), "neg_actief": s.get("neg_actief"), "doel_w": s["doel_w"],
-            "vakantie": bool(s.get("vakantie")),
+            "vakantie": bool(s.get("vakantie")), "lamp_actief": bool(s.get("lamp_actief")),
             "update": (self.update_beschikbaar or {}).get("versie") or "geen",
         })
 
@@ -4470,6 +4514,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Airco sturen mislukt: %s", e)
             try:
+                self._lamp_sturen(nu, ber)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Netlamp: %s", e)
+            try:
                 self._sessie_bijwerken(nu)
                 self._wagen_sturen(nu)
             except Exception as e:  # noqa: BLE001
@@ -4507,7 +4555,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
             for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
-                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle):
+                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle,
+                         self._zonalarm_controle):
                 try:
                     taak(nu)
                 except Exception as e:  # noqa: BLE001
@@ -4561,6 +4610,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 if sleutel == "notify_services":
                     s[sleutel] = [str(x) for x in (waarde if isinstance(waarde, list) else [])
                                   if re.match(r"^notify\.[\w-]+$", str(x))][:10]
+                    continue
+                if sleutel == "lamp_entiteiten":
+                    lijst = [str(x) for x in (waarde if isinstance(waarde, list) else [])]
+                    s[sleutel] = [x for x in dict.fromkeys(lijst) if re.match(r"^light\.\w+$", x)][:10]
                     continue
                 if sleutel == "gsm_filters":
                     schoon = {}
@@ -4687,6 +4740,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 s["actief_voertuig"] = ids[0] if ids else ""
             if s["lp_min_a"] > s["lp_max_a"]:
                 s["lp_min_a"] = s["lp_max_a"]
+            if s["lamp_geel_w"] > s["lamp_rood_w"]:
+                s["lamp_geel_w"] = s["lamp_rood_w"]
+            self._lamp_wacht_tot = 0.0  # meteen toepassen
+            self.lamp_strijd, self._lamp_herstel_n = False, 0
             if s["batterij_max_w"] != oud_batt_max:
                 s["batterij_max_handmatig"] = True
             nieuw_plan = (s["lp_plan_actief"], s["lp_plan_kwh"], s["lp_plan_vertrek"])
@@ -4997,6 +5054,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "nettarief": self.nettarief_voorstel(),
                 "aircos": self.aircos_status(),
                 "airco_nacht": self.nacht_status(),
+                "lamp": self.lamp_status(nu),
                 "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
                                 "geschat": m["id"] in getattr(self, "meet_geschat", set())}
                                for m in self.settings.get("meetpunten") or []],
@@ -5004,6 +5062,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "maanden_gemeten": len(reeks),
                 "controle": self.controle(),
                 "waak": self.waak_status(nu),
+                "zon_alarm": self.zonalarm_status(),
                 "meld_opties": self.meld_opties,
                 "addon": ADDON, "poort": self.host_poort, "lan_ip": self.lan_ip, "addon_slug": self.addon_slug,
                 "pin_ingesteld": bool(self.settings.get("toegang_pin")),
@@ -5296,6 +5355,7 @@ MQTT_ENTITEITEN = [
     ("switch", "maanddoel_slim", "Slim maanddoel", {"icon": "mdi:calendar-month"}),
     ("switch", "neg_actief", "Bescherming negatieve prijzen", {"icon": "mdi:cash-minus"}),
     ("switch", "vakantie", "Vakantiemodus", {"icon": "mdi:palm-tree"}),
+    ("switch", "lamp_actief", "Netlamp", {"icon": "mdi:lightbulb-on"}),
     ("sensor", "update", "Nieuwe versie", {"icon": "mdi:update"}),
     # Voor widgets op je gsm (Home Assistant-app): korte, kant-en-klare waarden
     ("sensor", "samenvatting", "Samenvatting", {"icon": "mdi:view-dashboard-variant"}),
@@ -5331,7 +5391,7 @@ def geheim_laden():
 
 # Instellingen die we in het logboek zetten als ze via het dashboard veranderen (wie zette wat aan?)
 LOG_INSTELLINGEN = ("bat_netladen_nu", "bat_bron", "actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
-                    "batterij_sturen", "doel_w", "airco_nacht", "airco_nacht_uur")
+                    "batterij_sturen", "doel_w", "airco_nacht", "airco_nacht_uur", "lamp_actief")
 
 
 def maak_handler(regelaar):
@@ -5553,7 +5613,8 @@ def maak_handler(regelaar):
                 return self._json({"fout": "pincode nodig"}, 401)
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
-            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren") and \
+            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren",
+                       "/api/zon_normaal") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5600,6 +5661,9 @@ def maak_handler(regelaar):
                     return self._json(regelaar.airco_bedienen(json.loads(self.rfile.read(lengte) or b"{}")))
                 except (ValueError, TypeError, KeyError, RuntimeError) as e:
                     return self._json({"fout": str(e)}, 400)
+            if pad == "/api/zon_normaal":
+                self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+                return self._json(regelaar.zonalarm_normaal())
             if pad == "/api/meting_negeren":
                 try:
                     lengte = int(self.headers.get("Content-Length", 0))
