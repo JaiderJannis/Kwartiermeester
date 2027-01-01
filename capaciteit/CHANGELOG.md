@@ -1,6 +1,6 @@
 # Wijzigingen
 
-## 5.37.0
+## 5.41.0
 - **Wat rijden kost** (tabblad Laadpaal): per wagen de kost per 100 km over de laatste 30 dagen of het laatste jaar. Je ziet het gemengd zoals je echt laadde, en apart op alleen netstroom en op alleen eigen stroom (zon en thuisbatterij), met de teruglevering die je daarvoor misliep.
 - Het laadverlies telt mee: gemeten uit je eigen laadsessies als de wagen een batterijsensor heeft, anders geschat op 10 %. Kies bij de wagen ook de kilometerstand, dan rekent Kwartiermeester met je echte verbruik.
 - De app toonde na de vorige update nog versie 5.32.0 en bleef daardoor een update melden. Dat is opgelost.
