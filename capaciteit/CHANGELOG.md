@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.42.0
+- **Uitleg bij elke nieuwe piek.** Je ziet wat er in dat kwartier draaide (auto, airco's, toestellen met een meter, de rest van het huis), wat je batterij deed en wat de piek had voorkomen. Bijvoorbeeld: de auto trager laden, of wat meer in de batterij overhouden.
+- De uitleg staat in de melding "Nieuwe maandpiek", op het Overzicht bij Hoogste kwartier deze maand, in het logboek en op het tabblad Verbruik bij **Wat veroorzaakte je pieken?**
+- Oudere pieken krijgen ook uitleg als hun kwartierdetails bewaard zijn. Je toestellen staan daar niet apart bij.
+
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
 - Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.

@@ -37,12 +37,13 @@ import analyse
 import bronnen
 import delen
 import nacht
+import piek
 import planner
 import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.32.0"
+VERSIE = "5.42.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -458,6 +459,7 @@ class Database:
         self.conn.execute("CREATE TABLE IF NOT EXISTS kwartier (ts INTEGER PRIMARY KEY, gem_w REAL NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS kosten (dag TEXT PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS sessies (start INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS piek (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS detail (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS gebeurtenis (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, "
                           "soort TEXT NOT NULL, tekst TEXT NOT NULL)")
@@ -493,6 +495,16 @@ class Database:
             self.conn.execute("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
             self.conn.commit()
 
+    def piek_opslaan(self, ts, data):
+        with self.lock:
+            self.conn.execute("INSERT OR REPLACE INTO piek (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
+            self.conn.commit()
+
+    def piek(self, ts):
+        with self.lock:
+            r = self.conn.execute("SELECT data FROM piek WHERE ts = ?", (int(ts),)).fetchone()
+        return json.loads(r[0]) if r else None
+
     def details_aanvullen(self, rijen):
         """Alleen kwartieren die er nog niet zijn (gemeten waarden gaan voor)."""
         with self.lock:
@@ -517,7 +529,8 @@ class Database:
             return {"kwartier": self.conn.execute("SELECT ts, gem_w FROM kwartier").fetchall(),
                     "kosten": self.conn.execute("SELECT dag, data FROM kosten").fetchall(),
                     "sessies": self.conn.execute("SELECT start, data FROM sessies").fetchall(),
-                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall()}
+                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall(),
+                    "piek": self.conn.execute("SELECT ts, data FROM piek").fetchall()}
 
     def alles_terugzetten(self, g):
         with self.lock:
@@ -529,6 +542,8 @@ class Database:
                                   [(int(a), str(b)) for a, b in g.get("sessies") or []])
             self.conn.executemany("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)",
                                   [(int(a), str(b)) for a, b in g.get("detail") or []])
+            self.conn.executemany("INSERT OR REPLACE INTO piek (ts, data) VALUES (?, ?)",
+                                  [(int(a), str(b)) for a, b in g.get("piek") or []])
             self.conn.commit()
 
     def sessies(self, sinds_ts=0):
@@ -801,7 +816,8 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin):
+class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin,
+               piek.PiekMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -981,12 +997,15 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_init()
         self._waak_init()
         self._nacht_init()
+        self._piek_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
     @staticmethod
     def gebeurtenis_soort(tekst):
         t = tekst.lower()
+        if t.startswith("piekuitleg"):
+            return "piek"
         if t.startswith("via dashboard") or t.startswith("via home assistant") or "instellingen" in t:
             return "instelling"
         if "test" in t and ("zou" in t or "testmodus" in t):
@@ -1038,6 +1057,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_herstel(st.get("analyse"))
         self._waak_herstel(st.get("waak"))
         self._nacht_herstel(st.get("nacht"))
+        self._piek_herstel(st.get("piek"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1060,6 +1080,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "waak": self._waak_state(),
                 "airco": self.airco,
                 "nacht": self.nacht,
+                "piek": self._pk,
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -2042,6 +2063,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
     def _integreren(self, nu):
         afname = max(self.net_w or 0.0, 0.0) if self.verbonden() else 0.0
         lp = self._lp_vermogen_schatting()
+        foto = self._piek_foto_nemen(lp)
         if self.vorige_t is None or nu - self.vorige_t > 60:
             q = kwartier_start(nu)
             if q != self.q_start:
@@ -2051,6 +2073,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 sinds = q
             if sinds is not None:
                 self.q_wh += afname * (nu - sinds) / 3600
+                self._piek_tellen(foto, nu - sinds)
         else:
             dt = nu - self.vorige_t
             if self.settings["lp_plan_actief"]:
@@ -2060,25 +2083,35 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 q_einde = self.q_start + KWARTIER
                 if nu < q_einde:
                     self.q_wh += self.vorige_afname * (nu - t0) / 3600
+                    self._piek_tellen(self._pk_foto, nu - t0)
                     break
                 self.q_wh += self.vorige_afname * (q_einde - t0) / 3600
+                self._piek_tellen(self._pk_foto, q_einde - t0)
                 self._kwartier_afsluiten()
                 t0 = q_einde
                 self.q_start, self.q_wh = q_einde, 0.0
         self.vorige_t = nu
         self.vorige_afname = afname
+        self._pk_foto = foto
 
     def _kwartier_afsluiten(self):
         gem = self.q_wh * 4
-        self.db.kwartier_opslaan(self.q_start, gem)
         maand = lokale_tijd(self.q_start, "%Y-%m")
+        vorig = next((p["piek_w"] for p in self.db.maandpieken(2) if p["maand"] == maand), 0)
+        self.db.kwartier_opslaan(self.q_start, gem)
         pieken = {p["maand"]: p for p in self.db.maandpieken(2)}
         if maand in pieken and pieken[maand]["ts"] == self.q_start and gem > FLUVIUS_MINIMUM_W:
             self.gebeurtenis(f"Nieuwe maandpiek: {w_tekst(gem)} om {lokale_tijd(self.q_start)}")
+            u = self._piek_bewaren(gem, vorig)
+            toen = piek.toen_draaide(u) if u else ""
+            if toen and gem > self.settings["doel_w"]:
+                self.gebeurtenis(f"Piekuitleg {lokale_tijd(self.q_start)}: {toen}. {u['advies']}")
             if self.settings.get("melding_nieuwe_piek") and gem > self.settings["doel_w"]:
                 self._melden("📈 Nieuwe maandpiek",
                              f"Het kwartier van {lokale_tijd(self.q_start)} kwam uit op {w_tekst(gem)}, "
-                             f"boven je doel van {w_tekst(self.settings['doel_w'])}.")
+                             f"boven je doel van {w_tekst(self.settings['doel_w'])}."
+                             + (f"\nToen draaide: {toen}." + (f" {u['batterij']}" if u["batterij"] else "") + f"\n💡 {u['advies']}"
+                                if toen else ""))
         self._maandpiek_cache = (0.0, None, 0)
         if gem > self.settings["doel_w"]:
             self.gebeurtenis(f"Kwartier {lokale_tijd(self.q_start)} boven doel: {w_tekst(gem)}")
@@ -4957,6 +4990,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "maandpiek": maandpiek,
                 "gemiddelde_12m_w": round(sum(reeks) / len(reeks)) if reeks else None,
                 "cap_kost_maand": None if not reeks else self.cap_kost(sum(reeks) / len(reeks)),
+                "piek_uitleg": self.piek_status(maandpiek),
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
@@ -5458,6 +5492,8 @@ def maak_handler(regelaar):
                 return self._json(regelaar.db.kwartieren(time.time() - uren * 3600))
             if url.path == "/api/maandpieken":
                 return self._json(regelaar.db.maandpieken(13))
+            if url.path == "/api/piekuitleg":
+                return self._json(regelaar.piek_overzicht())
             if url.path == "/api/export.csv":
                 soort = parse_qs(url.query).get("soort", ["dagen"])[0]
                 body = regelaar.export_csv(soort).encode("utf-8")
