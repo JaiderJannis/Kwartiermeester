@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import bronnen
 import delen
+import nacht
 import planner
 import tarieven
 import waakhond
@@ -242,6 +243,10 @@ DEFAULT_SETTINGS = {
     "bat_bron": "auto",        # huis van: auto (Kwartiermeester kiest) | net (batterij levert niet) | batterij
     # Eén planning voor batterij, auto en airco's (planner.py)
     "samen_plannen": True,
+    # Nachtcontrole: vergeten airco's uitzetten (nacht.py)
+    "airco_nacht": False,
+    "airco_nacht_uur": "00:30",
+    "m_airco": True,           # melding als de nachtcontrole een airco uitzette (of als dat niet lukte)
     "samen_airco": True,       # airco's met 'slim' kort voorverwarmen/voorkoelen vlak voor de dure uren
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
@@ -796,7 +801,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin):
+class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -975,6 +980,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin)
         self._samen_init()
         self._analyse_init()
         self._waak_init()
+        self._nacht_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -1031,6 +1037,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin)
         self.airco = st.get("airco") or {}  # id → basis/geschreven/reden/sinds (slim sturen)
         self._analyse_herstel(st.get("analyse"))
         self._waak_herstel(st.get("waak"))
+        self._nacht_herstel(st.get("nacht"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1052,6 +1059,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin)
                 "analyse": self._analyse_state(),
                 "waak": self._waak_state(),
                 "airco": self.airco,
+                "nacht": self.nacht,
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -1794,12 +1802,14 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
 
     def _airco_sturen(self, nu, ber):
         """Slim: bij een dreigende piek even zachter (verwarmen: lager, koelen: hoger), bij zon-overschot of een
-        negatieve prijs wat extra (voorverwarmen/voorkoelen). Nooit aan- of uitzetten, alleen de doeltemperatuur
+        negatieve prijs wat extra (voorverwarmen/voorkoelen). Nooit aan- of uitzetten (dat doet enkel nacht.py), alleen de doeltemperatuur
         tijdelijk verschuiven t.o.v. jouw eigen instelling (basis). Verander je zelf de temperatuur, dan wordt dat
         de nieuwe basis."""
         s = self.settings
         for m in self._aircos():
             a = self.airco.setdefault(m["id"], {"basis": None, "geschreven": None, "reden": "", "sinds": 0.0})
+            if self.nacht_bezig(m["id"]):  # wordt net uitgezet: geen nieuwe temperatuur sturen
+                continue
             try:
                 info = self._airco_lees(m)
             except Exception as e:  # noqa: BLE001
@@ -4419,6 +4429,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Verbruikers sturen mislukt: %s", e)
             try:
+                self._nacht_controle(nu)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Nachtcontrole airco's mislukt: %s", e)
+            try:
                 self._airco_sturen(nu, ber)
             except Exception as e:  # noqa: BLE001
                 log.warning("Airco sturen mislukt: %s", e)
@@ -4506,6 +4520,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             s = self.settings
             oud_batt_max = s["batterij_max_w"]
             oud_plan = (s["lp_plan_actief"], s["lp_plan_kwh"], s["lp_plan_vertrek"])
+            oud_nacht = (s["airco_nacht"], s["airco_nacht_uur"])
             for sleutel, waarde in nieuw.items():
                 if sleutel not in DEFAULT_SETTINGS or sleutel in ("batterij_max_handmatig", "auto_zoeken_gedaan"):
                     continue
@@ -4617,6 +4632,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         continue
                     if sleutel in ("lp_plan_vertrek", "m_stil_van", "m_stil_tot") and not re.match(r"^\d{1,2}:\d{2}$", w):
                         continue
+                    if sleutel == "airco_nacht_uur" and not nacht.uur_geldig(w):
+                        continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
                         continue
                     if sleutel == "vakantie_tot" and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
@@ -4643,6 +4660,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             if nieuw_plan != oud_plan and s["lp_plan_actief"]:
                 self.plan_geladen_wh = 0.0
                 self.gebeurtenis(f"Laadplan: {s['lp_plan_kwh']:.0f} kWh tegen {s['lp_plan_vertrek']}")
+            if (s["airco_nacht"], s["airco_nacht_uur"]) != oud_nacht:
+                self._nacht_overslaan(time.time())
             self.settings_bestand.bewaren(s)
             self._bat_cache = self._voorsp_cache = None
             self._samen_reset()
@@ -4714,6 +4733,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         "schatting_w": schatting,
                         # alleen voor airco's (climate): slim sturen
                         "slim": bool(v.get("slim", False)),
+                        "nacht_uit": bool(v.get("nacht_uit", True)),
                         "piek_graden": Regelaar._getal_tussen(v.get("piek_graden"), 0, 5, 2),
                         "zon_graden": Regelaar._getal_tussen(v.get("zon_graden"), 0, 3, 1)})
         return uit[:12]
@@ -4942,6 +4962,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "contract": self.actief_contract(nu),
                 "nettarief": self.nettarief_voorstel(),
                 "aircos": self.aircos_status(),
+                "airco_nacht": self.nacht_status(),
                 "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
                                 "geschat": m["id"] in getattr(self, "meet_geschat", set())}
                                for m in self.settings.get("meetpunten") or []],
@@ -5276,7 +5297,7 @@ def geheim_laden():
 
 # Instellingen die we in het logboek zetten als ze via het dashboard veranderen (wie zette wat aan?)
 LOG_INSTELLINGEN = ("bat_netladen_nu", "bat_bron", "actief", "testmodus", "bat_netladen", "bat_sparen", "bat_verkopen", "lp_modus", "vakantie",
-                    "batterij_sturen", "doel_w")
+                    "batterij_sturen", "doel_w", "airco_nacht", "airco_nacht_uur")
 
 
 def maak_handler(regelaar):

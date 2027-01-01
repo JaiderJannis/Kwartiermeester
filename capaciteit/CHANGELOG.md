@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 5.35.0
+- **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
+- Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.
+- Moet een airco 's nachts aan blijven, zet dan bij die airco "'s Nachts uitzetten" af. Zet je een airco na de controle zelf weer aan, dan blijft hij die nacht aan.
+- De nachtcontrole staat standaard uit.
+
 ## 5.32.0
 - **Batterij, auto en airco's samen gepland.** Per kwartier kijkt Kwartiermeester hoeveel er onder je piekdoel nog vrij is naast het verwachte verbruik van je huis, en verdeelt dat: eerst de auto (die heeft een vertrekuur), dan de batterij, dan de airco's. De batterij rekent dus niet meer op kwartieren die de auto al inneemt, ook niet als die op Snel laadt of op Slim onder je prijsgrens.
 - **Airco's voorverwarmen of voorkoelen:** tot 45 minuten voor de prijs duidelijk stijgt, als er plaats is onder je piekdoel. Alleen airco's die al aan staan met *Slim*, met de graden die je bij zon-overschot koos.

@@ -508,6 +508,7 @@
     <div class="card" id="airco-kaart" >
       <h2>❄️ Airco's <span class="sub" id="airco-fout" style="font-weight:400"></span></h2>
       <div id="airco-lijst"></div>
+      <div class="sub" id="airco-nacht" style="margin-top:10px"></div>
     </div>
     <div class="sub" id="airco-leeg" style="padding:14px 4px">Nog geen airco's. Voeg ze toe bij <b>Instellingen → Verbruikers → Alleen meten → + Airco zonder meter</b>.</div>
   </section>
@@ -939,6 +940,13 @@
           <button type="button" class="btn" id="mp-opslaan">Opslaan</button>
         </div>
       </div>
+      <div class="card" style="margin-top:14px" id="nacht-kaart">
+        <h2>🌙 Airco's 's nachts uitzetten <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Vergeten een airco uit te zetten? Kwartiermeester kijkt elke nacht op dit uur welke nog aan staan en zet ze uit. Dat gebeurt één keer per nacht: zet je er daarna zelf een aan, dan blijft die aan.</div>
+        <div class="switch"><label>Aan</label><label class="toggle"><input type="checkbox" data-k="airco_nacht"><span></span></label></div>
+        <div class="f"><label>Controleren om</label><input type="time" data-k="airco_nacht_uur"></div>
+        <div class="status" id="nacht-status">–</div>
+      </div>
       </div>
       <div class="inst-sec" data-sec="negatief" hidden>
       <div class="card">
@@ -974,6 +982,7 @@
         <div class="switch"><label>➖ Negatieve stroomprijs</label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
         <div class="switch"><label>🧺 Goed moment voor wasmachine, droogkast…</label><label class="toggle"><input type="checkbox" data-k="m_taken"><span></span></label></div>
         <div class="switch"><label>🔌 Grootverbruikers aan/uit</label><label class="toggle"><input type="checkbox" data-k="m_verbruikers"><span></span></label></div>
+        <div class="switch"><label>🌙 Vergeten airco uitgezet <span class="hint">door de nachtcontrole, of als dat niet lukte</span></label><label class="toggle"><input type="checkbox" data-k="m_airco"><span></span></label></div>
         <div class="switch"><label>📅 Dagoverzicht <span class="hint">elke avond om 21.30 u</span></label><label class="toggle"><input type="checkbox" data-k="m_dagrapport"><span></span></label></div>
         <div class="switch"><label>📊 Maandrapport <span class="hint">de 1e van de maand om 9 u</span></label><label class="toggle"><input type="checkbox" data-k="rapport_maand"><span></span></label></div>
         <div class="switch"><label>💡 Stroomprijzen van morgen <span class="hint">elke middag zodra ze bekend zijn: goedkoopste en duurste uren</span></label><label class="toggle"><input type="checkbox" data-k="m_prijzen"><span></span></label></div>
@@ -1426,6 +1435,25 @@ $("lb-zoek").addEventListener("input", () => { clearTimeout(lbZoekT); lbZoekT = 
 const AC_ACTIE = {heating: "verwarmt", cooling: "koelt", idle: "wacht", off: "uit", drying: "droogt", fan: "ventileert", preheating: "warmt op", defrosting: "ontdooit"};
 const AC_MODI = {off: "Uit", heat: "Verwarmen", cool: "Koelen", auto: "Auto", heat_cool: "Auto", dry: "Drogen", fan_only: "Ventileren"};
 let acBezig = 0;
+// Nachtcontrole: wanneer, en wat de laatste controle deed
+function nachtLaatst(n) {
+  const l = n.laatst; if (!l) return "";
+  const namen = x => esc(x.join(", ")), r = [];
+  if (l.uitgezet) r.push(`uitgezet <b>${namen(l.uitgezet)}</b>`);
+  if (l.mislukt) r.push(`<span class="bad-t">niet gelukt ${namen(l.mislukt)}</span>`);
+  if (l.onbereikbaar) r.push(`niet bereikbaar: ${namen(l.onbereikbaar)}`);
+  if (l.test) r.push(`testmodus, zou uitzetten: ${namen(l.test)}`);
+  if (l.bezig) r.push(`${l.klaar ? "afgebroken bij" : "bezig met"} ${namen(l.bezig)}`);
+  return `Laatste controle ${dagTijd(l.ts)}: ${r.join(" · ") || "alles was al uit"}.`;
+}
+function tekenNacht(s) {
+  const n = s.airco_nacht; if (!n) return;
+  const wat = !n.aan ? "" : !n.beheer ? "Nachtcontrole staat stil: Beheer actief staat uit." : !n.aantal ? "" : `Nachtcontrole elke nacht om ${esc(n.uur)}.`;
+  $("airco-nacht").innerHTML = wat ? `🌙 ${wat} ${nachtLaatst(n)}` : "";
+  $("nacht-status").innerHTML = !(s.aircos || []).length ? "Nog geen airco's. Voeg ze hierboven toe met <b>+ Airco zonder meter</b>."
+    : !n.aantal ? "Geen enkele airco doet mee. Zet hierboven bij een airco <b>'s Nachts uitzetten</b> aan."
+    : !n.aan ? "Staat uit." : `${wat} ${n.aantal === 1 ? "1 airco doet" : n.aantal + " airco's doen"} mee. ${nachtLaatst(n)}`;
+}
 function tekenAirco(s) {
   const lijst = s.aircos || [], kaart = $("airco-kaart");
   $("tab-airco").hidden = !lijst.length || VERBORGEN.has("airco");
@@ -1744,7 +1772,7 @@ function render(s) {
   $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
   tekenKlok(s, kleur);
   tekenStroom(s);
-  tekenAirco(s);
+  tekenAirco(s); tekenNacht(s);
   if ($("net-bron")) $("net-bron").innerHTML = s.net_bron === "hoofd" ? `Netvermogen = afname − injectie. Valt dat weg, dan neemt de netmeter het over.`
     : s.net_bron === "reserve" ? `<span class="bad-t">Afname/injectie niet leesbaar – de netmeter wordt nu als reserve gebruikt (${esc(s.net_sensoren)}).</span>`
     : `Leeg = de netmeter uit de add-on-configuratie${s.net_sensoren ? ` (${esc(s.net_sensoren)})` : ""}. Die blijft altijd de reserve.`;
@@ -2639,6 +2667,7 @@ function renderMp(herlaad) {
       <div class="f"><label>Geschat vermogen als hij aan staat <span class="hint">W – airco 2,5 kW: ± 500, 5 kW: ± 1.000</span></label><input type="number" step="50" data-m="${i}" data-v="schatting_w" data-num="1" value="${m.schatting_w || ""}"></div>
       ${(m.aan_entiteit || "").startsWith("climate.") ? `
       <div class="switch"><label>Slim sturen <span class="hint">verschuift alleen tijdelijk de temperatuur t.o.v. jouw instelling; zet nooit aan of uit</span></label><label class="toggle"><input type="checkbox" data-m="${i}" data-v="slim" ${m.slim ? "checked" : ""}><span></span></label></div>
+      <div class="switch"><label>'s Nachts uitzetten <span class="hint">doet mee met de nachtcontrole hieronder; zet af als hij 's nachts aan mag blijven</span></label><label class="toggle"><input type="checkbox" data-m="${i}" data-v="nacht_uit" ${m.nacht_uit !== false ? "checked" : ""}><span></span></label></div>
       <div class="f"><label>Bij dreigende kwartierpiek <span class="hint">°C zachter (verwarmen: lager, koelen: hoger)</span></label><input type="number" step="0.5" min="0" max="5" data-m="${i}" data-v="piek_graden" data-num="1" value="${m.piek_graden ?? 2}"></div>
       <div class="f"><label>Bij zon-overschot of negatieve prijs <span class="hint">°C extra voorverwarmen/-koelen</span></label><input type="number" step="0.5" min="0" max="3" data-m="${i}" data-v="zon_graden" data-num="1" value="${m.zon_graden ?? 1}"></div>` : ""}
       <button type="button" class="btn-weg" data-mweg="${i}">Verwijderen</button></div>`).join("")
@@ -2923,7 +2952,7 @@ function gsmNaam(d) {
   return d.replace("notify.", "").replace(/^mobile_app_/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 }
 const ONDERWERPEN = [["waarschuwing", "⚡ Piek dreigt"], ["laadpaal", "🚗 Laden"], ["auto", "✅ Auto"], ["batterij", "🔋 Batterij"],
-  ["batterij_zon", "☀️ Zon in batterij"], ["neg", "➖ Negatieve prijs"], ["taken", "🧺 Toestellen"], ["verbruikers", "🔌 Verbruikers"],
+  ["batterij_zon", "☀️ Zon in batterij"], ["neg", "➖ Negatieve prijs"], ["taken", "🧺 Toestellen"], ["verbruikers", "🔌 Verbruikers"], ["airco", "🌙 Airco's"],
   ["problemen", "⚠️ Problemen"], ["rapport", "📊 Rapporten"]];
 function tekenGsmFilters(s) {
   const ins = s.instellingen, gekozen = (ins.notify_services || []).filter(d => !["notify.send_message", "notify.notify", "notify.persistent_notification"].includes(d));

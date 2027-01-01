@@ -104,7 +104,9 @@ heet *Rest van huis*. **Automatisch zoeken** vindt die sensoren meestal zelf.
 
 ## Airco's
 
-Voeg je airco's toe bij **Verbruikers → Alleen meten → + Airco zonder meter**. Kies de airco (climate-entiteit) en een geschat vermogen. Op het Overzicht bedien je ze dan: temperatuur, modus en ventilator. Met **Slim** zet Kwartiermeester de temperatuur even zachter als je kwartierpiek dreigt, en wat hoger (of lager bij koelen) bij zon-overschot. Hij zet ze nooit aan of uit.
+Voeg je airco's toe bij **Verbruikers → Alleen meten → + Airco zonder meter**. Kies de airco (climate-entiteit) en een geschat vermogen. Op het Overzicht bedien je ze dan: temperatuur, modus en ventilator. Met **Slim** zet Kwartiermeester de temperatuur even zachter als je kwartierpiek dreigt, en wat hoger (of lager bij koelen) bij zon-overschot. Slim sturen zet ze nooit aan of uit.
+
+**Vergeten uit te zetten?** Zet bij **Instellingen → Verbruikers → Airco's 's nachts uitzetten** de nachtcontrole aan en kies een uur. Elke nacht op dat uur zet Kwartiermeester de airco's uit die nog aan staan, kijkt na of ze echt uit gingen (hoogstens drie pogingen, telkens 5 minuten later) en stuurt je een melding. Een airco die 's nachts aan moet blijven sluit je uit bij **Alleen meten**, met de schakelaar *'s Nachts uitzetten*. De controle gebeurt één keer per nacht: zet je een airco daarna zelf weer aan, dan blijft hij aan. Was Kwartiermeester op dat uur even weg, dan haalt hij de controle tot een uur later in. Staat *Beheer actief* uit, dan gebeurt er niets; in testmodus komt het alleen in het logboek.
 
 ## Nieuw in 4.0
 
