@@ -36,6 +36,8 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import bronnen
 import delen
+import factuur
+import jaarkost
 import lamp
 import nacht
 import piek
@@ -301,6 +303,10 @@ DEFAULT_SETTINGS = {
     # Capaciteitstarief (€ per kW per jaar, incl. btw – zie je factuur of je netbeheerder)
     "cap_tarief": 0.0,
     "netgebied": "",             # Fluvius-netgebied: het capaciteitstarief volgt dan elk jaar vanzelf (tarieven.py)
+    # Verwachte jaarkost naast het voorschot (jaarkost.py)
+    "voorschotten": [],          # [{"vanaf": "2026-09-01" of "", "bedrag": €/maand}]
+    "afrekening_start": "",      # eerste dag van een afrekeningsjaar; schuift vanzelf elk jaar door
+    "voorschot_gas": False,      # het voorschot is voor stroom én gas
     # Vergelijking met een vast contract
     "vast_prijs": 0.0,
     "vast_injectie": 0.0,
@@ -833,7 +839,7 @@ class Prijzen:
 #  Regelaar
 # ---------------------------------------------------------------------------
 class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin, lamp.LampMixin,
-               zonalarm.ZonAlarmMixin, piek.PiekMixin):
+               zonalarm.ZonAlarmMixin, factuur.FactuurMixin, jaarkost.JaarkostMixin, piek.PiekMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -1013,6 +1019,8 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
 
         self._samen_init()
         self._analyse_init()
+        self._factuur_init()
+        self._jaarkost_init()
         self._waak_init()
         self._nacht_init()
         self._lamp_init()
@@ -4640,6 +4648,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                             lijst.append(rij)
                     s[sleutel] = lijst
                     continue
+                if sleutel == "voorschotten":
+                    s[sleutel] = jaarkost.voorschotten_normaliseren(waarde)
+                    continue
                 if sleutel == "netgebied":
                     if waarde == "" or waarde in tarieven.NETGEBIEDEN:
                         s[sleutel] = waarde
@@ -4722,7 +4733,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
                         continue
-                    if sleutel == "vakantie_tot" and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
+                    if sleutel in ("vakantie_tot", "afrekening_start") and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
                         continue
                     s[sleutel] = w
                 else:
@@ -5110,7 +5121,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             self._kosten_bewaren()
             return {"programma": "Kwartiermeester", "versie": VERSIE, "datum": lokale_tijd(time.time(), "%Y-%m-%d %H:%M"),
                     "instellingen": {k: v for k, v in self.settings.items() if k != "toegang_pin"},
-                    "geschiedenis": self.db.alles()}
+                    "geschiedenis": self.db.alles(), "facturen": self.facturen()}
 
     def herstellen(self, data):
         inst = data.get("instellingen") if isinstance(data, dict) else None
@@ -5122,6 +5133,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.db.alles_terugzetten(data["geschiedenis"])
                 self.kosten = None  # opnieuw inlezen
                 self._maandpiek_cache = (0.0, None, 0)
+        self.facturen_terugzetten(data.get("facturen"))
         self.gebeurtenis(f"Instellingen teruggezet uit back-up van {data.get('datum', '?')}")
         return uit
 
@@ -5568,6 +5580,14 @@ def maak_handler(regelaar):
                                   else regelaar.wat_als(dagen))
             if url.path == "/api/fluvius":
                 return self._json(regelaar.fluvius_vergelijken())
+            if url.path == "/api/jaarkost":
+                return self._json(regelaar.jaarkost())
+            if url.path == "/api/factuur":
+                id_ = (parse_qs(url.query).get("id") or [""])[0]
+                try:
+                    return self._json(regelaar.factuur_controle(id_) if id_ else {"facturen": regelaar.facturen()})
+                except ValueError as e:
+                    return self._json({"fout": str(e)}, 400)
             if url.path == "/api/zelfcontrole":
                 return self._json(regelaar.zelfcontrole())
             if url.path == "/api/dashboard.yaml":
@@ -5614,7 +5634,7 @@ def maak_handler(regelaar):
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
             if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren",
-                       "/api/zon_normaal") and \
+                       "/api/zon_normaal", "/api/factuur") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5669,6 +5689,16 @@ def maak_handler(regelaar):
                     lengte = int(self.headers.get("Content-Length", 0))
                     data = json.loads(self.rfile.read(lengte) or b"{}")
                     return self._json(regelaar.waak_negeren([str(x) for x in data.get("entiteiten") or []][:50], data.get("aan", True)))
+                except (ValueError, TypeError, AttributeError) as e:
+                    return self._json({"fout": str(e)}, 400)
+            if pad == "/api/factuur":
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    data = json.loads(self.rfile.read(lengte) or b"{}")
+                    if data.get("weg"):
+                        regelaar.factuur_verwijderen(str(data["weg"]))
+                        return self._json({"ok": True})
+                    return self._json(regelaar.factuur_controle(regelaar.factuur_bewaren(data.get("factuur"))["id"]))
                 except (ValueError, TypeError, AttributeError) as e:
                     return self._json({"fout": str(e)}, 400)
             if pad == "/api/testmelding":
