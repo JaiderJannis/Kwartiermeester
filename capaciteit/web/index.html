@@ -86,6 +86,9 @@
   .toggle input:checked + span::after { transform: translateX(20px); }
   .status { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 14px; }
   .status b { font-variant-numeric: tabular-nums; }
+  .ov-lamp { margin-top: 14px; display: flex; align-items: center; gap: 14px; }
+  .ov-lamp[hidden] { display: none; }
+  .ov-lamp .bol { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--soft); transition: background 1s, box-shadow 1s; }
   .lb-filters { display: grid; gap: 10px; margin: 6px 0 12px; }
   .lb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .lb-chips button { border: 1px solid var(--line); background: var(--soft); color: var(--ink); padding: 6px 11px; border-radius: 99px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
@@ -421,6 +424,10 @@
           <div class="row"><span>Budget rest kwartier</span><b id="budget">–</b></div>
         </div>
       </div>
+    </div>
+    <div class="card klik ov-lamp" id="ov-lamp" hidden>
+      <div class="bol" id="ov-lamp-bol"></div>
+      <div><div class="label">💡 Lamp</div><div><b id="ov-lamp-kleur">–</b> <span id="ov-lamp-uitleg"></span></div><div class="sub" id="ov-lamp-sub"></div></div>
     </div>
     <div class="card stroom" style="margin-top:14px">
       <h2>Energie op dit moment <span class="buiten" id="buiten" hidden></span></h2>
@@ -1707,7 +1714,28 @@ function tekenInsteken(s) {
 // Netlamp: welke lampen, en wat ze nu tonen
 const LAMP_BOL = {wit: "⚪", groen: "🟢", blauw: "🔵", geel: "🟡", rood: "🔴"};
 const LAMP_REDEN = {piek: "kwartierpiek dreigt", injectie: "je levert terug", goedkoop: "goedkope stroom"};
+const LAMP_KLEUR = {wit: "#ffffff", groen: "#22c55e", blauw: "#2563eb", geel: "#ffaa00", rood: "#ef2b2b"};
+$("ov-lamp").addEventListener("click", () => { toonTab("instellingen"); toonSec("lamp"); });
+function tekenOvLamp(s) {
+  const ins = s.instellingen, l = s.lamp, n = (ins.lamp_entiteiten || []).length;
+  $("ov-lamp").hidden = !(l && ins.lamp_actief && n && l.kleur);
+  if ($("ov-lamp").hidden) return;
+  const g = fmtW(ins.lamp_geel_w), r = fmtW(ins.lamp_rood_w), c = LAMP_KLEUR[l.kleur];
+  const weg = (l.weg || []).length, uit = (l.uit || []).length, donker = weg + uit >= n;
+  $("ov-lamp-bol").style.background = donker ? "" : c;
+  $("ov-lamp-bol").style.boxShadow = donker ? "none" : `0 0 14px ${l.kleur === "wit" ? "#9ca3af" : c}`;
+  $("ov-lamp-kleur").textContent = l.kleur[0].toUpperCase() + l.kleur.slice(1) + ":";
+  $("ov-lamp-uitleg").textContent = LAMP_REDEN[l.reden] || {wit: "bijna niets van het net, of net begonnen met terugleveren", blauw: `tot ${g} W van het net`,
+    geel: `${g} tot ${r} W van het net`, rood: `meer dan ${r} W van het net`}[l.kleur] || "";
+  const een = n === 1;
+  $("ov-lamp-sub").textContent = s.testmodus ? "Testmodus: de lamp zelf verandert niet."
+    : weg ? (een ? "De lamp is niet bereikbaar." : `${weg} van de ${n} lampen niet bereikbaar.`)
+    : l.fout ? "De laatste opdracht aan de lamp mislukte."
+    : l.strijd ? "Iets anders verandert de kleur telkens."
+    : uit ? (een ? "De lamp staat nu uit." : uit === n ? "De lampen staan nu uit." : `${uit} van de ${n} lampen staat uit.`) : "";
+}
 function tekenLamp(s) {
+  if (s) tekenOvLamp(s);
   const ins = s.instellingen, l = s.lamp, el = $("lamp-lijst"), gekozen = ins.lamp_entiteiten || [];
   if (!l) return;
   $("lamp-status").innerHTML = !ins.lamp_actief ? "Staat uit." : !gekozen.length ? "Kies hieronder minstens één lamp."

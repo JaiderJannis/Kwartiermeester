@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.59.0
+- **De kleur van je lamp op het Overzicht**, met wat ze betekent. Je ziet er ook of de lamp uit staat of niet bereikbaar is. Tik erop voor de instellingen.
+
 ## 5.58.0
 - **De kost van de auto en van netladen bleef op € 0 staan** als je een afnameteller (kWh) gekoppeld had. Dat is opgelost. "Opgeleverd" (batterij en slim laden) was daardoor te hoog en wordt dus lager.
 - Voorbije dagen worden bij de eerste start aangevuld, met de prijs van de kwartieren waarin geladen werd. Zijn die kwartieren niet bewaard, dan telt de gemiddelde netprijs van die dag.

@@ -71,6 +71,7 @@ class LampMixin:
         self._lamp_terug_sinds = None
         self._lamp_nagekeken = 0.0
         self._lamp_gekeken = 0.0
+        self.lamp_uit = []        # lampen die uit staan (zelf uitgezet)
         self.lamp_weg = []        # lampen die Home Assistant niet kan bereiken (bv. een ESPHome-lamp zonder wifi)
         self._lamp_herstel_n = 0
         self.lamp_strijd = False  # iets anders (bv. Node-RED) zet de lamp telkens weer anders
@@ -139,7 +140,7 @@ class LampMixin:
                 self.lamp_kleur, self.lamp_reden = nieuw
                 self._lamp_kandidaat = None
         elif not lampen:
-            self.lamp_weg = []
+            self.lamp_weg, self.lamp_uit = [], []
             self.lamp_kleur, self.lamp_reden, self._lamp_kandidaat = None, "", None
         if self.ha.droog or self._lamp_bezig or nu < self._lamp_wacht_tot:
             return
@@ -157,7 +158,7 @@ class LampMixin:
             self._lamp_opdracht("turn_on", {"entity_id": lampen, "rgb_color": doel["rgb"],
                                             "brightness_pct": doel["pct"]}, doel)
             self._lamp_nagekeken, self._lamp_herstel_n, self.lamp_strijd = nu, 0, False
-            self._lamp_gekeken = nu
+            self._lamp_gekeken, self.lamp_uit = nu, []  # een opdracht steekt ze allemaal aan
         elif nu - self._lamp_gekeken >= BEREIKBAAR_S:
             self._lamp_gekeken = nu
             kleur = nu - self._lamp_nagekeken >= NAKIJKEN_S and not self.lamp_strijd
@@ -189,6 +190,7 @@ class LampMixin:
                                                 "brightness_pct": doel["pct"]})
             self.gebeurtenis(f"Netlamp weer bereikbaar: {', '.join(terug)}")
         self.lamp_weg = weg
+        self.lamp_uit = [x for x, t in st.items() if t.get("state") == "off" and x not in terug]
         return {x: t for x, t in st.items() if x not in terug}
 
     def _lamp_nakijken(self, doel, kleur=True):
@@ -275,5 +277,6 @@ class LampMixin:
     def lamp_status(self, nu):
         return {"kleur": self.lamp_kleur, "reden": self.lamp_reden, "fout": self.lamp_fout, "strijd": self.lamp_strijd,
                 "weg": [x for x in self.lamp_weg if x in self.settings["lamp_entiteiten"]],
+                "uit": [x for x in self.lamp_uit if x in self.settings["lamp_entiteiten"]],
                 "pct": None if self.lamp_kleur is None else self._lamp_pct(nu, self.lamp_reden),
                 "pauze": datetime.fromtimestamp(nu).hour == PAUZE_UUR}
