@@ -1,8 +1,11 @@
 # Wijzigingen
 
-## 5.49.0
+## 5.56.0
 - **Wat rijden kost** (tabblad Laadpaal): per wagen de kost per 100 km over de laatste 30 dagen of het laatste jaar. Je ziet het gemengd zoals je echt laadde, en apart op alleen netstroom en op alleen eigen stroom (zon en thuisbatterij), met de teruglevering die je daarvoor misliep.
 - Het laadverlies telt mee: gemeten uit je eigen laadsessies als de wagen een batterijsensor heeft, anders geschat op 10 %. Kies bij de wagen ook de kilometerstand, dan rekent Kwartiermeester met je echte verbruik.
+
+## 5.51.0
+- **Je ziet het als een netlamp onbereikbaar is** (bv. een ESPHome-lamp zonder wifi), bij Instellingen → Lamp en in het logboek. Komt ze terug, dan krijgt ze vanzelf weer de juiste kleur. Vroeger bleef ze uit of op de oude kleur tot er iets veranderde.
 
 ## 5.44.0
 - **De lamp verkleurt vloeiend** in plaats van ineens, ook als ze dat zelf niet kan. Standaard duurt dat 3 seconden; aanpassen kan bij Instellingen → Lamp (0 = meteen).
