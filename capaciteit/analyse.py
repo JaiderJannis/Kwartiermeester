@@ -160,8 +160,14 @@ class AnalyseMixin:
                 except Exception as e:  # noqa: BLE001
                     log.info("Kwartierdetail bewaren: %s", e)
             self._det = {"q": q, "t": nu, "a": 0.0, "i": 0.0, "bl": 0.0, "bo": 0.0, "z": 0.0, "lp": 0.0,
-                         "soc0": self.soc, "tellers": stand}
+                         "soc0": self.soc, "tellers": stand,
+                         # kwartier half gemist (herstart) → de zonopbrengst ervan is onvolledig, zie zonalarm.py
+                         "gat": nu - q > 90 and "zon" not in stand, "zb": self.zon_blind()}
             return
+        if nu - d["t"] > 90 and "zon" not in d["tellers"] or not self.verbonden():
+            d["gat"] = True
+        if self.zon_blind():
+            d["zb"] = True
         dt = min(max(nu - d["t"], 0.0), 60.0)
         d["t"] = nu
         if not self.verbonden():
@@ -190,6 +196,8 @@ class AnalyseMixin:
                 delta = stand[naam] - oud[naam]
                 if 0 <= delta < 30:
                     rij[sleutel] = round(delta, 4)
+        if d.get("zb") or d.get("gat") and not ("zon" in oud and "zon" in stand):
+            rij["zb"] = 1  # opbrengst zegt niets over de panelen (begrensd of niet volledig gemeten)
         e = self.prijzen.epex_op(d["q"])
         if e is not None:
             rij["e"] = round(e, 5)
@@ -1383,6 +1391,8 @@ class AnalyseMixin:
             punten.append(f"De zonnevoorspelling zat de laatste {zi['dagen']} dagen {_komma(abs(zi['verhouding'] - 1) * 100, 0)} % "
                           f"{'te hoog' if zi['verhouding'] < 1 else 'te laag'}. Kwartiermeester corrigeert dat, maar kijk "
                           "de instellingen van je panelen in Solcast of Forecast.Solar eens na.")
+        if self.za_alarm:
+            punten.append(f"Je panelen brengen te weinig op: op zonnige dagen maar {self.za_alarm['pct']} % van normaal.")
         if self.prijzen.fout:
             punten.append(self.prijzen.fout)
         if not self._gsms():
