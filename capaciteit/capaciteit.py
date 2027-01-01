@@ -44,7 +44,7 @@ import waakhond
 import zonalarm
 import zoeker
 
-VERSIE = "5.38.0"
+VERSIE = "5.44.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -259,6 +259,7 @@ DEFAULT_SETTINGS = {
     "lamp_rood_w": 4000,
     "lamp_piek": True,         # rood op volle sterkte als de kwartierpiek dreigt
     "lamp_goedkoop": False,    # groen bij goedkope stroom, zolang je weinig van het net haalt
+    "lamp_overgang_s": 3,      # zo lang duurt het verkleuren (0 = meteen)
     "lamp_dag_pct": 70,        # 5-21 uur
     "lamp_avond_pct": 50,      # 21-23 uur
     "lamp_nacht_pct": 40,      # 23-5 uur
@@ -343,7 +344,7 @@ TABS_VERBERGBAAR = ("laadpaal", "batterij", "verbruikers", "airco", "kosten", "a
 
 GRENZEN = {
     "lamp_geel_w": (100, 20000), "lamp_rood_w": (200, 25000),
-    "lamp_dag_pct": (1, 100), "lamp_avond_pct": (1, 100), "lamp_nacht_pct": (1, 100),
+    "lamp_overgang_s": (0, 10), "lamp_dag_pct": (1, 100), "lamp_avond_pct": (1, 100), "lamp_nacht_pct": (1, 100),
     "prijs_alarm": (0, 1),
     "doel_w": (2500, 20000), "marge_w": (0, 2000), "max_boost_w": (0, 5000),
     "prijs_vermenigvuldiger": (0, 5), "prijs_opslag": (-1, 2), "prijs_btw": (0, 30),

@@ -8,6 +8,7 @@ lamp zelf uit, dan blijft ze dus uit tot de volgende verandering.
 Anders dan in de flow:
   * rood op volle sterkte zolang de kwartierpiek dreigt, en (als je dat wil) groen bij goedkope stroom;
   * groen pas als je een halve minuut teruglevert: valt een groot toestel uit, dan levert de batterij nog even door;
+  * de lamp verkleurt vloeiend;
   * geel is oranjer: zuiver geel lijkt op veel ledlampen groen;
   * we kijken na of de lamp de kleur echt toont. In de flow bleef ze na een gemiste opdracht op de oude kleur staan.
 """
@@ -24,6 +25,8 @@ STABIEL_S = 4          # zo lang moet een nieuwe kleur aanhouden voor de lamp ve
 GROEN_NA_S = 30        # zo lang terugleveren voor de lamp groen wordt; tot dan wit
 NAKIJKEN_S = 30        # zo vaak kijken of de lamp de gevraagde kleur toont
 MAX_HERSTEL = 3        # zo vaak na elkaar verbeteren; daarna stuurt blijkbaar iets anders de lamp ook
+STAP_S = 0.3           # tussen twee tussenkleuren, voor lampen die zelf niet vloeiend kunnen verkleuren
+KAN_OVERGANG = 32      # Home Assistant: LightEntityFeature.TRANSITION
 PAUZE_UUR = 4          # tussen 4 en 5 uur geen opdrachten: Home Assistant ruimt dan zijn database op
 OPNIEUW_S = 60         # na een mislukte opdracht
 KLEUREN = {
@@ -178,10 +181,14 @@ class LampMixin:
     def _lamp_opdracht(self, dienst, data, daarna):
         """Apart van de regellus: een trage of onbereikbare lamp mag de piekbewaking nooit ophouden."""
         self._lamp_bezig = True
+        van = self.lamp_gestuurd
 
         def doe():
             try:
-                self.ha.dienst("light", dienst, data)
+                if dienst == "turn_on":
+                    self._lamp_verkleuren(data, van)
+                else:
+                    self.ha.dienst("light", dienst, data)
                 self.lamp_gestuurd, self.lamp_fout = daarna, ""
             except Exception as e:  # noqa: BLE001
                 if not self.lamp_fout:
@@ -191,6 +198,42 @@ class LampMixin:
             finally:
                 self._lamp_bezig = False
         threading.Thread(target=doe, daemon=True).start()
+
+    def _lamp_verkleuren(self, data, van):
+        """Vloeiend naar de nieuwe kleur. Kan de lamp dat zelf, dan doet zij het; anders sturen we tussenkleuren.
+        Die gaan rechtstreeks van rood/groen/blauw naar rood/groen/blauw, dus nooit langs groen van blauw naar geel."""
+        duur = self.settings["lamp_overgang_s"]
+        zelf, stappen = [], []
+        for x in data["entity_id"]:
+            st = {}
+            if duur:
+                try:
+                    st = self.ha.toestand(x)
+                except Exception as e:  # noqa: BLE001
+                    log.info("Netlamp %s lezen: %s", x, e)
+            kan = int((st.get("attributes") or {}).get("supported_features") or 0) & KAN_OVERGANG
+            # Een lamp die uit staat of nog niet door ons gekleurd was heeft geen beginkleur: meteen goed zetten
+            if kan or not duur or st.get("state") != "on" or x not in (van.get("lampen") or []):
+                zelf.append(x)
+            else:
+                stappen.append(x)
+        if zelf:
+            self.ha.dienst("light", "turn_on", {**data, "entity_id": zelf, **({"transition": duur} if duur else {})})
+        if not stappen:
+            return
+        begin = time.monotonic()
+        while not self.stoppen:
+            # Volgens de klok en niet per stap: een trage lamp krijgt minder tussenkleuren, geen langere overgang
+            f = (time.monotonic() - begin + STAP_S) / duur
+            if f >= 1:
+                break
+            t0 = time.monotonic()
+            self.ha.dienst("light", "turn_on", {
+                "entity_id": stappen,
+                "rgb_color": [round(a + (b - a) * f) for a, b in zip(van["rgb"], data["rgb_color"])],
+                "brightness_pct": round(van["pct"] + (data["brightness_pct"] - van["pct"]) * f)})
+            time.sleep(max(STAP_S - (time.monotonic() - t0), 0.05))
+        self.ha.dienst("light", "turn_on", {**data, "entity_id": stappen})
 
     def lamp_status(self, nu):
         return {"kleur": self.lamp_kleur, "reden": self.lamp_reden, "fout": self.lamp_fout, "strijd": self.lamp_strijd,
