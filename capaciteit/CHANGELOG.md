@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.51.0
+- **Je ziet het als een netlamp onbereikbaar is** (bv. een ESPHome-lamp zonder wifi), bij Instellingen → Lamp en in het logboek. Komt ze terug, dan krijgt ze vanzelf weer de juiste kleur. Vroeger bleef ze uit of op de oude kleur tot er iets veranderde.
+
 ## 5.44.0
 - **De lamp verkleurt vloeiend** in plaats van ineens, ook als ze dat zelf niet kan. Standaard duurt dat 3 seconden; aanpassen kan bij Instellingen → Lamp (0 = meteen).
 
