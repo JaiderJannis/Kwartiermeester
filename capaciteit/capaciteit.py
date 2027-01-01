@@ -36,8 +36,12 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import bronnen
 import delen
+import insteken
+import factuur
+import jaarkost
 import lamp
 import nacht
+import piek
 import planner
 import tarieven
 import toestellen
@@ -250,6 +254,10 @@ DEFAULT_SETTINGS = {
     "airco_nacht": False,
     "airco_nacht_uur": "00:30",
     "m_airco": True,           # melding als de nachtcontrole een airco uitzette (of als dat niet lukte)
+    # Insteekherinnering: 's avonds melden als een wagen die vertrekt niet aan de laadpaal hangt (insteken.py)
+    "m_insteken": True,
+    "insteken_uur": "20:00",
+    "insteken_zon": True,      # ook een tip als er morgen veel zon over is
     "samen_airco": True,       # airco's met 'slim' kort voorverwarmen/voorkoelen vlak voor de dure uren
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
@@ -301,6 +309,10 @@ DEFAULT_SETTINGS = {
     # Capaciteitstarief (€ per kW per jaar, incl. btw – zie je factuur of je netbeheerder)
     "cap_tarief": 0.0,
     "netgebied": "",             # Fluvius-netgebied: het capaciteitstarief volgt dan elk jaar vanzelf (tarieven.py)
+    # Verwachte jaarkost naast het voorschot (jaarkost.py)
+    "voorschotten": [],          # [{"vanaf": "2026-09-01" of "", "bedrag": €/maand}]
+    "afrekening_start": "",      # eerste dag van een afrekeningsjaar; schuift vanzelf elk jaar door
+    "voorschot_gas": False,      # het voorschot is voor stroom én gas
     # Vergelijking met een vast contract
     "vast_prijs": 0.0,
     "vast_injectie": 0.0,
@@ -375,6 +387,7 @@ AUTO_STANDAARD = {"naam": "Mijn auto", "capaciteit_kwh": 60.0, "soc_entiteit": "
                   "min_soc": 20, "max_soc": 100, "vertrek": {}, "bereik_entiteit": "", "verbruik_kwh_100km": 17.0,
                   "km_entiteit": "", "verbruik_gemeten": None, "laaddoel_entiteit": "", "klimaat_entiteit": "",
                   "voorverwarmen_min": 0}
+LAAD_RENDEMENT = 0.9  # zolang het laadverlies van een wagen niet gemeten is
 DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
 # Meldingsdiensten die geen gsm zijn: send_message wil een entiteit en geen extra opmaak (HTTP 400),
 # notify.notify stuurt naar alle toestellen tegelijk (dubbel), persistent_notification is alleen in HA.
@@ -475,6 +488,7 @@ class Database:
         self.conn.execute("CREATE TABLE IF NOT EXISTS kwartier (ts INTEGER PRIMARY KEY, gem_w REAL NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS kosten (dag TEXT PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS sessies (start INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS piek (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS detail (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS gebeurtenis (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, "
                           "soort TEXT NOT NULL, tekst TEXT NOT NULL)")
@@ -510,6 +524,16 @@ class Database:
             self.conn.execute("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
             self.conn.commit()
 
+    def piek_opslaan(self, ts, data):
+        with self.lock:
+            self.conn.execute("INSERT OR REPLACE INTO piek (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
+            self.conn.commit()
+
+    def piek(self, ts):
+        with self.lock:
+            r = self.conn.execute("SELECT data FROM piek WHERE ts = ?", (int(ts),)).fetchone()
+        return json.loads(r[0]) if r else None
+
     def details_aanvullen(self, rijen):
         """Alleen kwartieren die er nog niet zijn (gemeten waarden gaan voor)."""
         with self.lock:
@@ -534,7 +558,8 @@ class Database:
             return {"kwartier": self.conn.execute("SELECT ts, gem_w FROM kwartier").fetchall(),
                     "kosten": self.conn.execute("SELECT dag, data FROM kosten").fetchall(),
                     "sessies": self.conn.execute("SELECT start, data FROM sessies").fetchall(),
-                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall()}
+                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall(),
+                    "piek": self.conn.execute("SELECT ts, data FROM piek").fetchall()}
 
     def alles_terugzetten(self, g):
         with self.lock:
@@ -546,6 +571,8 @@ class Database:
                                   [(int(a), str(b)) for a, b in g.get("sessies") or []])
             self.conn.executemany("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)",
                                   [(int(a), str(b)) for a, b in g.get("detail") or []])
+            self.conn.executemany("INSERT OR REPLACE INTO piek (ts, data) VALUES (?, ?)",
+                                  [(int(a), str(b)) for a, b in g.get("piek") or []])
             self.conn.commit()
 
     def sessies(self, sinds_ts=0):
@@ -819,7 +846,12 @@ class Prijzen:
 #  Regelaar
 # ---------------------------------------------------------------------------
 class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin, lamp.LampMixin,
-               zonalarm.ZonAlarmMixin, toestellen.ToestelMixin):
+               zonalarm.ZonAlarmMixin, factuur.FactuurMixin, jaarkost.JaarkostMixin, piek.PiekMixin,
+               insteken.InstekenMixin, toestellen.ToestelMixin):
+    VERBONDEN_JA = VERBONDEN_JA
+    vertrek_om = staticmethod(volgende_vertrek)
+    vertrek_van = staticmethod(volgende_vertrek_wagen)
+
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -999,10 +1031,14 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
 
         self._samen_init()
         self._analyse_init()
+        self._factuur_init()
+        self._jaarkost_init()
         self._waak_init()
         self._nacht_init()
+        self._insteken_init()
         self._lamp_init()
         self._zonalarm_init()
+        self._piek_init()
         self._toestel_init()
         self._herstel_state()
 
@@ -1010,6 +1046,8 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
     @staticmethod
     def gebeurtenis_soort(tekst):
         t = tekst.lower()
+        if t.startswith("piekuitleg"):
+            return "piek"
         if t.startswith("via dashboard") or t.startswith("via home assistant") or "instellingen" in t:
             return "instelling"
         if "test" in t and ("zou" in t or "testmodus" in t):
@@ -1061,9 +1099,11 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_herstel(st.get("analyse"))
         self._waak_herstel(st.get("waak"))
         self._nacht_herstel(st.get("nacht"))
+        self._insteken_herstel(st.get("insteken"))
         self._lamp_herstel(st.get("lamp"))
         self.neg_gemeld = float(st.get("neg_gemeld") or 0)
         self._zonalarm_herstel(st.get("zonalarm"))
+        self._piek_herstel(st.get("piek"))
         self._toestel_herstel(st.get("batt_stroom_eur"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
@@ -1087,9 +1127,11 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "waak": self._waak_state(),
                 "airco": self.airco,
                 "nacht": self.nacht,
+                "insteken": self.insteken,
                 "lamp": self.lamp_gestuurd,
                 "neg_gemeld": self.neg_gemeld,
                 "zonalarm": self._zonalarm_state(),
+                "piek": self._pk,
                 "batt_stroom_eur": self.batt_stroom_eur,
             })
         except OSError as e:
@@ -1664,9 +1706,64 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
             r["sessies"] += 1
             for k in ("kwh", "kwh_zon", "kost"):
                 r[k] += x.get(k, 0.0)
-        return {"sessies": list(reversed(lijst))[:50],
+        return {"sessies": list(reversed(lijst))[:50], "rijden": self.rijkost(lijst),
                 "maanden": sorted(({k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()} for r in maanden.values()),
                                   key=lambda r: (r["maand"], r["wagen"]), reverse=True)}
+
+    def rijkost(self, sessies, nu=None):
+        """Per wagen wat 100 km rijden op thuis geladen stroom kost, over 30 dagen en over een jaar: gemengd zoals
+        echt geladen, en apart op alleen netstroom en alleen eigen stroom (zon en thuisbatterij).
+        Eigen stroom kost niets, maar je loopt er de vergoeding voor teruglevering door mis ('gemist')."""
+        nu = nu or time.time()
+        with self.lock:
+            wagens = [dict(w) for w in self.settings.get("voertuigen") or []]
+            dagen = self.db.kosten_dagen(lokale_tijd(nu - 366 * 86400, "%Y-%m-%d"))
+        inj = {d["dag"]: (d.get("injectie_eur") or 0.0, d.get("injectie_kwh") or 0.0) for d in dagen}
+        inj_kwh = sum(k for _, k in inj.values())
+        inj_gem = sum(e for e, _ in inj.values()) / inj_kwh if inj_kwh > 0.5 else 0.0
+
+        def inj_prijs(ts):  # gemiddelde vergoeding van die dag; ging er die dag niets terug, dan van het hele jaar
+            eur, kwh = inj.get(lokale_tijd(ts, "%Y-%m-%d"), (0.0, 0.0))
+            return eur / kwh if kwh > 0.5 else inj_gem
+
+        ids, uit = {w["id"] for w in wagens}, []
+        for w in wagens:
+            # op id; sessies van een verwijderde en opnieuw toegevoegde wagen tellen mee op naam
+            eigen = [x for x in sessies if x.get("wagen_id") == w["id"]
+                     or (x.get("wagen_id") not in ids and x.get("wagen") == w["naam"])]
+            eigen = [x for x in eigen if x["start"] >= nu - 365 * 86400]
+            verbruik = w.get("verbruik_gemeten") or w.get("verbruik_kwh_100km") or 17.0
+            # Laadverlies: wat de laadpaal gaf tegenover wat er volgens het batterij-% bij kwam
+            geladen = erin = 0.0
+            for x in eigen:
+                if x.get("soc_start") is not None and x.get("soc_einde") is not None \
+                        and x["soc_einde"] - x["soc_start"] >= 10 and not x.get("bezig"):
+                    geladen += x.get("kwh", 0.0)
+                    erin += (x["soc_einde"] - x["soc_start"]) / 100 * w["capaciteit_kwh"]
+            rendement = erin / geladen if geladen >= 30 else None
+            gemeten = rendement is not None and 0.75 <= rendement <= 1
+            if not gemeten:
+                rendement = LAAD_RENDEMENT
+            kwh100 = verbruik / rendement  # aan de laadpaal
+            perioden = {}
+            for d in (30, 365):
+                lijst = [x for x in eigen if x["start"] >= nu - d * 86400]
+                kwh = sum(x.get("kwh", 0.0) for x in lijst)
+                if kwh < 1:
+                    perioden[str(d)] = None
+                    continue
+                zon = min(sum(x.get("kwh_zon", 0.0) for x in lijst), kwh)
+                net, kost = kwh - zon, sum(x.get("kost", 0.0) for x in lijst)
+                gemist = sum(x.get("kwh_zon", 0.0) * inj_prijs(x["start"]) for x in lijst)
+                perioden[str(d)] = {
+                    "kwh": round(kwh, 1), "km": round(kwh / kwh100 * 100), "zon_pct": round(zon / kwh * 100),
+                    "kost": round(kwh100 * kost / kwh, 2),
+                    "net": round(kwh100 * kost / net, 2) if net >= 0.5 else None,
+                    "gemist": round(kwh100 * gemist / zon, 2) if zon >= 0.5 else None}
+            uit.append({"id": w["id"], "naam": w["naam"], "verbruik": round(verbruik, 1),
+                        "verbruik_gemeten": bool(w.get("verbruik_gemeten")), "kwh100": round(kwh100, 1),
+                        "verlies_pct": round((1 - rendement) * 100), "verlies_gemeten": gemeten, "perioden": perioden})
+        return uit
 
     def laadrapport_html(self, maand, wagen):
         """Afdrukbaar maandrapport van de laadsessies van één wagen (bv. voor de terugbetaling door je werkgever)."""
@@ -2077,6 +2174,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
     def _integreren(self, nu):
         afname = max(self.net_w or 0.0, 0.0) if self.verbonden() else 0.0
         lp = self._lp_vermogen_schatting()
+        foto = self._piek_foto_nemen(lp)
         if self.vorige_t is None or nu - self.vorige_t > 60:
             q = kwartier_start(nu)
             if q != self.q_start:
@@ -2086,6 +2184,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 sinds = q
             if sinds is not None:
                 self.q_wh += afname * (nu - sinds) / 3600
+                self._piek_tellen(foto, nu - sinds)
         else:
             dt = nu - self.vorige_t
             if self.settings["lp_plan_actief"]:
@@ -2095,25 +2194,35 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 q_einde = self.q_start + KWARTIER
                 if nu < q_einde:
                     self.q_wh += self.vorige_afname * (nu - t0) / 3600
+                    self._piek_tellen(self._pk_foto, nu - t0)
                     break
                 self.q_wh += self.vorige_afname * (q_einde - t0) / 3600
+                self._piek_tellen(self._pk_foto, q_einde - t0)
                 self._kwartier_afsluiten()
                 t0 = q_einde
                 self.q_start, self.q_wh = q_einde, 0.0
         self.vorige_t = nu
         self.vorige_afname = afname
+        self._pk_foto = foto
 
     def _kwartier_afsluiten(self):
         gem = self.q_wh * 4
-        self.db.kwartier_opslaan(self.q_start, gem)
         maand = lokale_tijd(self.q_start, "%Y-%m")
+        vorig = next((p["piek_w"] for p in self.db.maandpieken(2) if p["maand"] == maand), 0)
+        self.db.kwartier_opslaan(self.q_start, gem)
         pieken = {p["maand"]: p for p in self.db.maandpieken(2)}
         if maand in pieken and pieken[maand]["ts"] == self.q_start and gem > FLUVIUS_MINIMUM_W:
             self.gebeurtenis(f"Nieuwe maandpiek: {w_tekst(gem)} om {lokale_tijd(self.q_start)}")
+            u = self._piek_bewaren(gem, vorig)
+            toen = piek.toen_draaide(u) if u else ""
+            if toen and gem > self.settings["doel_w"]:
+                self.gebeurtenis(f"Piekuitleg {lokale_tijd(self.q_start)}: {toen}. {u['advies']}")
             if self.settings.get("melding_nieuwe_piek") and gem > self.settings["doel_w"]:
                 self._melden("📈 Nieuwe maandpiek",
                              f"Het kwartier van {lokale_tijd(self.q_start)} kwam uit op {w_tekst(gem)}, "
-                             f"boven je doel van {w_tekst(self.settings['doel_w'])}.")
+                             f"boven je doel van {w_tekst(self.settings['doel_w'])}."
+                             + (f"\nToen draaide: {toen}." + (f" {u['batterij']}" if u["batterij"] else "") + f"\n💡 {u['advies']}"
+                                if toen else ""))
         self._maandpiek_cache = (0.0, None, 0)
         if gem > self.settings["doel_w"]:
             self.gebeurtenis(f"Kwartier {lokale_tijd(self.q_start)} boven doel: {w_tekst(gem)}")
@@ -3391,8 +3500,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         nu_m = d.hour * 60 + d.minute
         return (van <= nu_m < tot) if van < tot else (nu_m >= van or nu_m < tot)
 
-    def melding(self, categorie, titel, tekst, wacht_s=120, dringend=False):
-        """Pushmelding naar de gsm voor één onderwerp, met stille uren en zonder spam."""
+    def melding(self, categorie, titel, tekst, wacht_s=120, dringend=False, wagens=None):
+        """Pushmelding naar de gsm voor één onderwerp, met stille uren en zonder spam.
+        wagens = de id's waarover het gaat (anders: de wagen aan de laadpaal), voor wie enkel zijn eigen wagen volgt."""
         s = self.settings
         if not s.get("m_" + categorie, False) or not self._gsms():
             return
@@ -3408,11 +3518,11 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         laatst[categorie + titel] = nu
         self._melding_laatst = laatst
         try:
-            self._naar_gsm(titel, tekst, categorie, dringend, stil=stil)
+            self._naar_gsm(titel, tekst, categorie, dringend, stil=stil, wagens=wagens)
         except Exception as e:  # noqa: BLE001
             log.warning("Melding versturen mislukt: %s", e)
 
-    def _gsm_wil(self, dienst, categorie):
+    def _gsm_wil(self, dienst, categorie, over=None):
         """Wil deze gsm meldingen over dit onderwerp (en deze wagen)?"""
         if categorie == "test":
             return True
@@ -3420,6 +3530,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         if categorie in (f.get("uit") or []):
             return False
         wagens = f.get("wagens") or []
+        if wagens and over:
+            return any(w in wagens for w in over)
         if wagens and categorie in ("laadpaal", "auto"):
             wagen = self.voertuig()
             return bool(wagen and wagen["id"] in wagens)
@@ -3455,9 +3567,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 return
         self.logo_info = "geen toegang tot de Home Assistant-configuratie"
 
-    def _naar_gsm(self, titel, tekst, categorie="algemeen", dringend=False, stil=False):
+    def _naar_gsm(self, titel, tekst, categorie="algemeen", dringend=False, stil=False, wagens=None):
         """Pushmelding via de Home Assistant-app naar alle gekozen gsm's, opgemaakt als Kwartiermeester."""
-        gsms = [g for g in self._gsms() if self._gsm_wil(g, categorie)]
+        gsms = [g for g in self._gsms() if self._gsm_wil(g, categorie, wagens)]
         if not gsms:
             return
         data = {
@@ -4490,6 +4602,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Nachtcontrole airco's mislukt: %s", e)
             try:
+                self._insteken_controle(nu)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Insteekherinnering mislukt: %s", e)
+            try:
                 self._airco_sturen(nu, ber)
             except Exception as e:  # noqa: BLE001
                 log.warning("Airco sturen mislukt: %s", e)
@@ -4583,6 +4699,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             oud_batt_max = s["batterij_max_w"]
             oud_plan = (s["lp_plan_actief"], s["lp_plan_kwh"], s["lp_plan_vertrek"])
             oud_nacht = (s["airco_nacht"], s["airco_nacht_uur"])
+            oud_insteken = (s["m_insteken"], s["insteken_uur"])
             for sleutel, waarde in nieuw.items():
                 if sleutel not in DEFAULT_SETTINGS or sleutel in ("batterij_max_handmatig", "auto_zoeken_gedaan"):
                     continue
@@ -4619,6 +4736,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         if rij["prijs_dag"]:
                             lijst.append(rij)
                     s[sleutel] = lijst
+                    continue
+                if sleutel == "voorschotten":
+                    s[sleutel] = jaarkost.voorschotten_normaliseren(waarde)
                     continue
                 if sleutel == "netgebied":
                     if waarde == "" or waarde in tarieven.NETGEBIEDEN:
@@ -4698,11 +4818,11 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         continue
                     if sleutel in ("lp_plan_vertrek", "m_stil_van", "m_stil_tot") and not re.match(r"^\d{1,2}:\d{2}$", w):
                         continue
-                    if sleutel == "airco_nacht_uur" and not nacht.uur_geldig(w):
+                    if sleutel in ("airco_nacht_uur", "insteken_uur") and not nacht.uur_geldig(w):
                         continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
                         continue
-                    if sleutel == "vakantie_tot" and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
+                    if sleutel in ("vakantie_tot", "afrekening_start") and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
                         continue
                     s[sleutel] = w
                 else:
@@ -4732,6 +4852,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.gebeurtenis(f"Laadplan: {s['lp_plan_kwh']:.0f} kWh tegen {s['lp_plan_vertrek']}")
             if (s["airco_nacht"], s["airco_nacht_uur"]) != oud_nacht:
                 self._nacht_overslaan(time.time())
+            if (s["m_insteken"], s["insteken_uur"]) != oud_insteken:
+                self._insteken_overslaan(time.time())
+            self._kabel_cache = None
             self.settings_bestand.bewaren(s)
             self._bat_cache = self._voorsp_cache = None
             self._samen_reset()
@@ -5027,12 +5150,14 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "maandpiek": maandpiek,
                 "gemiddelde_12m_w": round(sum(reeks) / len(reeks)) if reeks else None,
                 "cap_kost_maand": None if not reeks else self.cap_kost(sum(reeks) / len(reeks)),
+                "piek_uitleg": self.piek_status(maandpiek),
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
                 "nettarief": self.nettarief_voorstel(),
                 "aircos": self.aircos_status(),
                 "airco_nacht": self.nacht_status(),
+                "insteken": self.insteken_status(nu),
                 "lamp": self.lamp_status(nu),
                 "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
                                 "geschat": m["id"] in getattr(self, "meet_geschat", set())}
@@ -5089,7 +5214,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             self._kosten_bewaren()
             return {"programma": "Kwartiermeester", "versie": VERSIE, "datum": lokale_tijd(time.time(), "%Y-%m-%d %H:%M"),
                     "instellingen": {k: v for k, v in self.settings.items() if k != "toegang_pin"},
-                    "geschiedenis": self.db.alles()}
+                    "geschiedenis": self.db.alles(), "facturen": self.facturen()}
 
     def herstellen(self, data):
         inst = data.get("instellingen") if isinstance(data, dict) else None
@@ -5101,6 +5226,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.db.alles_terugzetten(data["geschiedenis"])
                 self.kosten = None  # opnieuw inlezen
                 self._maandpiek_cache = (0.0, None, 0)
+        self.facturen_terugzetten(data.get("facturen"))
         self.gebeurtenis(f"Instellingen teruggezet uit back-up van {data.get('datum', '?')}")
         return uit
 
@@ -5533,6 +5659,8 @@ def maak_handler(regelaar):
                 return self._json(regelaar.db.kwartieren(time.time() - uren * 3600))
             if url.path == "/api/maandpieken":
                 return self._json(regelaar.db.maandpieken(13))
+            if url.path == "/api/piekuitleg":
+                return self._json(regelaar.piek_overzicht())
             if url.path == "/api/export.csv":
                 soort = parse_qs(url.query).get("soort", ["dagen"])[0]
                 body = regelaar.export_csv(soort).encode("utf-8")
@@ -5547,6 +5675,14 @@ def maak_handler(regelaar):
                                   else regelaar.wat_als(dagen))
             if url.path == "/api/fluvius":
                 return self._json(regelaar.fluvius_vergelijken())
+            if url.path == "/api/jaarkost":
+                return self._json(regelaar.jaarkost())
+            if url.path == "/api/factuur":
+                id_ = (parse_qs(url.query).get("id") or [""])[0]
+                try:
+                    return self._json(regelaar.factuur_controle(id_) if id_ else {"facturen": regelaar.facturen()})
+                except ValueError as e:
+                    return self._json({"fout": str(e)}, 400)
             if url.path == "/api/zelfcontrole":
                 return self._json(regelaar.zelfcontrole())
             if url.path == "/api/dashboard.yaml":
@@ -5593,7 +5729,7 @@ def maak_handler(regelaar):
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
             if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren",
-                       "/api/zon_normaal") and \
+                       "/api/zon_normaal", "/api/factuur") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5648,6 +5784,16 @@ def maak_handler(regelaar):
                     lengte = int(self.headers.get("Content-Length", 0))
                     data = json.loads(self.rfile.read(lengte) or b"{}")
                     return self._json(regelaar.waak_negeren([str(x) for x in data.get("entiteiten") or []][:50], data.get("aan", True)))
+                except (ValueError, TypeError, AttributeError) as e:
+                    return self._json({"fout": str(e)}, 400)
+            if pad == "/api/factuur":
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    data = json.loads(self.rfile.read(lengte) or b"{}")
+                    if data.get("weg"):
+                        regelaar.factuur_verwijderen(str(data["weg"]))
+                        return self._json({"ok": True})
+                    return self._json(regelaar.factuur_controle(regelaar.factuur_bewaren(data.get("factuur"))["id"]))
                 except (ValueError, TypeError, AttributeError) as e:
                     return self._json({"fout": str(e)}, 400)
             if pad == "/api/testmelding":

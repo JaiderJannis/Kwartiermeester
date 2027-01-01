@@ -5,6 +5,31 @@
 - Airco's zonder meter tellen mee met het vermogen dat je zelf invulde. Daar staat "schatting" bij.
 - Het tellen begint bij deze versie; eerdere maanden zijn er niet.
 
+## 5.56.0
+- **Wat rijden kost** (tabblad Laadpaal): per wagen de kost per 100 km over de laatste 30 dagen of het laatste jaar. Je ziet het gemengd zoals je echt laadde, en apart op alleen netstroom en op alleen eigen stroom (zon en thuisbatterij), met de teruglevering die je daarvoor misliep.
+- Het laadverlies telt mee: gemeten uit je eigen laadsessies als de wagen een batterijsensor heeft, anders geschat op 10 %. Kies bij de wagen ook de kilometerstand, dan rekent Kwartiermeester met je echte verbruik.
+
+## 5.55.0
+- **Herinnering om de auto in te steken.** Elke avond om 20 u kijkt Kwartiermeester of een wagen die binnen de 30 uur vertrekt nog moet laden en niet aan de laadpaal hangt. Dan krijg je één melding met het vertrekuur en het batterij-%. Hangt de andere wagen eraan, dan zegt hij dat je moet wisselen.
+- **Tip bij veel zon:** is er morgen minstens 8 kWh zon over (na je huis en de thuisbatterij) en hangt er geen wagen aan de laadpaal, dan zegt hij welke wagen je best aanhangt.
+- Het uur kiezen of uitzetten doe je bij Instellingen → Meldingen. Daar zie je ook per wagen of hij aan de laadpaal hangt. Wie enkel meldingen over zijn eigen wagen wil, krijgt ook enkel daarvoor een herinnering.
+
+## 5.54.0
+- **Uitleg bij elke nieuwe piek.** Je ziet wat er in dat kwartier draaide (auto, airco's, toestellen met een meter, de rest van het huis), wat je batterij deed en wat de piek had voorkomen. Bijvoorbeeld: de auto trager laden, of wat meer in de batterij overhouden.
+- De uitleg staat in de melding "Nieuwe maandpiek", op het Overzicht bij Hoogste kwartier deze maand, in het logboek en op het tabblad Verbruik bij **Wat veroorzaakte je pieken?**
+- Oudere pieken krijgen ook uitleg als hun kwartierdetails bewaard zijn. Je toestellen staan daar niet apart bij.
+
+## 5.53.0
+- **📆 Verwachte jaarkost naast je voorschot** (tabblad Verbruik): vul in wat je per maand betaalt en wanneer je afrekeningsjaar begint. Je ziet wat het jaar waarschijnlijk kost, of je moet bijbetalen of geld terugkrijgt, en welk voorschot wel past.
+- De voorbije dagen rekent hij zoals de factuurcontrole. De komende dagen schat hij met je verbruik van een jaar eerder, bijgesteld met je laatste zes weken. Daarvoor zijn je Fluvius-kwartiertotalen van het voorbije jaar nodig.
+- Betaal je één voorschot voor stroom en gas samen, dan telt het gas mee.
+
+## 5.52.0
+- **🧾 Factuurcontrole** (tabblad Analyse): vul de periode en de bedragen van je afrekening in, en Kwartiermeester legt ze regel per regel naast zijn eigen berekening. Je ziet wat klopt, wat afwijkt en waar het waarschijnlijk aan ligt.
+- **Verkeerde opslag valt op:** wijkt de prijs per kWh af, dan zie je welke opslag bij je factuur past en welke er bij je contract staat.
+- Nettarief, heffingen en databeheer worden vergeleken met de officiële tarieven van 2026 en 2027. Kies daarvoor je netgebied bij Instellingen → Prijzen.
+- Je hoeft niet alles in te vullen. Ingevulde facturen worden bewaard en zitten mee in je back-up.
+
 ## 5.51.0
 - **Je ziet het als een netlamp onbereikbaar is** (bv. een ESPHome-lamp zonder wifi), bij Instellingen → Lamp en in het logboek. Komt ze terug, dan krijgt ze vanzelf weer de juiste kleur. Vroeger bleef ze uit of op de oude kleur tot er iets veranderde.
 

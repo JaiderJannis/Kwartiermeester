@@ -64,6 +64,16 @@ Kies onder **Koppeling** ook de soort net: 3×400 V + N (690 W per A op 3 fasen)
 
 Met een batterijsensor van de auto laad je tot een percentage, met een minimum dat altijd geladen wordt en een maximum dat nooit overschreden wordt. Kan je laadpaal wisselen tussen 1 en 3 fasen, dan kiest Kwartiermeester automatisch: 1 fase bij weinig zon of ruimte (vanaf ± 1,4 kW), 3 fasen als er genoeg is.
 
+## Wat rijden kost
+
+Op het tabblad **Laadpaal** zie je per wagen de kost per 100 km, over de laatste 30 dagen of het laatste jaar:
+
+- **Kost per 100 km:** wat je echt betaalde, met de mix van net en eigen stroom waarmee je laadde.
+- **Op netstroom:** alsof je alleen netstroom had geladen, aan de gemiddelde prijs die je er tijdens het laden voor betaalde.
+- **Op eigen stroom:** zon en thuisbatterij tellen als gratis. Ernaast staat wat je misliep door die stroom niet terug te leveren.
+
+De berekening gebruikt het verbruik van de wagen (gemeten als je een kilometerstand koos, anders wat je zelf instelde) plus het laadverlies. Dat verlies meet Kwartiermeester uit je laadsessies zodra er 30 kWh met een bekend batterij-% geladen is; tot dan rekent hij met 10 %. Laden onderweg telt niet mee.
+
 ## Kosten en meldingen
 
 Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de auto en de batterij kosten en hoeveel je met slim laden bespaart. Elke 1e van de maand om 9 u krijg je een maandrapport.
@@ -71,6 +81,16 @@ Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de 
 ## Meldingen
 
 Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
+
+### Herinnering om de auto in te steken
+
+Zonder kabel kan Kwartiermeester niet laden. Daarom kijkt hij elke avond (standaard om 20 u, te kiezen bij **Instellingen → Meldingen**) welke wagens binnen de 30 uur vertrekken, volgens hun vertrektijden of het laadplan. Hangt zo'n wagen niet aan de laadpaal en zit hij nog onder zijn laaddoel, dan krijg je één melding. Die komt ook tijdens de stille uren gewoon door.
+
+Is er morgen minstens 8 kWh zon over voor de auto, na je huis en de thuisbatterij, en hangt er geen wagen aan de laadpaal, dan krijg je een tip welke wagen je best aanhangt. Dat kan alleen met een zonnevoorspelling, een batterijsensor van de wagen en de laadpaal op Zon of Slim.
+
+- Hij kijkt naar de sensor *auto verbonden* van je laadpaal en naar *Kabel aangesloten* van elke wagen. Met meer dan één wagen heb je die laatste nodig om te weten wélke wagen er hangt.
+- Is dat niet duidelijk, dan probeert hij het tot een uur later en zwijgt hij daarna. Wat hij nu ziet, staat onder de schakelaar.
+- Staat de laadpaal op **Uit** of de vakantiemodus aan, dan krijg je geen herinnering.
 
 ## Lamp die je verbruik toont
 
@@ -162,6 +182,12 @@ verhoogde rechten nodig; of een eigen number-entiteit). *Instellingen → Negati
 Staat er deze maand al een hogere piek, dan stuurt hij tot net onder die piek (tot het maximum dat je
 instelt): dat kost niets extra. Volgende maand begint hij weer bij je gewone doel.
 
+### Uitleg bij een nieuwe piek
+Komt een kwartier boven je doel uit en is het de hoogste van de maand, dan krijg je te zien wat er toen draaide, wat
+je batterij deed en wat genoeg was geweest om eronder te blijven. Toestellen zonder meter staan samen onder *Rest van
+het huis*. Geef een toestel een slimme stekker (*Instellingen → Verbruikers*) om het apart te zien. ± = geschat.
+*Verbruik → Wat veroorzaakte je pieken?*
+
 ### Vertrekschema per wagen
 Per wagen en per weekdag een vertrektijd en laaddoel. Staat die wagen aan de laadpaal, dan plant hij de
 goedkoopste kwartieren tot dan – ook in Zon-modus. *Laadpaal → Wagens.*
@@ -202,6 +228,27 @@ injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, mel
 
 - **Automatische back-up:** de add-on heeft nu toegang tot de map `share`. Daarom vraagt Home Assistant bij het bijwerken misschien om de add-on opnieuw op te bouwen. De back-ups staan in `share/kwartiermeester`.
 - **Dashboard:** het dashboard gebruikt de entiteiten van het MQTT-apparaat Kwartiermeester. Zonder MQTT werkt het niet.
+
+## Factuurcontrole
+
+Tabblad **Analyse → Factuurcontrole**. Vul de periode van je afrekening in en de regels die je wilt nakijken. Lege velden worden overgeslagen.
+
+- **Alleen stroom**, en het totaal vóór aftrek van je voorschotten. Duid aan of de bedragen op je factuur met of zonder btw staan; het totaal is altijd met btw, de vergoeding voor teruglevering is zonder.
+- **Verbruik en pieken** komen van je Fluvius-kwartiertotalen als je die ingelezen hebt, anders uit de eigen metingen. Lees ze best eerst in.
+- **Prijs per kWh:** elk kwartier × de EPEX-prijs van toen × je contractformule. De vergelijking gebeurt op de kWh van je factuur, zodat een verschil in kWh en een verschil in prijs apart te zien zijn.
+- **Afwijking:** meer dan ongeveer 3 % en € 2. Pas je daarna je contract aan bij Instellingen → Prijzen, klik dan opnieuw op **Vergelijken**.
+- **Niet te beoordelen** betekent dat er gegevens of tarieven ontbreken. Onder de tabel staat welke.
+
+## Verwachte jaarkost en voorschot
+
+Tabblad **Verbruik → Verwachte jaarkost**. Vul je voorschot per maand in en de eerste dag van je afrekeningsjaar (de dag na de einddatum van je laatste jaarafrekening). Die datum schuift elk jaar vanzelf door. Verandert je voorschot, voeg dan een regel toe met de datum vanaf wanneer het nieuwe bedrag geldt.
+
+- **Voorbije dagen:** zelfde berekening als de factuurcontrole.
+- **Komende dagen:** dezelfde weekdag een jaar eerder, bijgesteld met hoe je laatste zes weken afwijken van een jaar geleden, aan de EPEX-prijzen van toen en je huidige contractformule. Dat verschil telt minder mee hoe verder de dag ligt.
+- **Capaciteitstarief:** de komende maanden krijgen je gemiddelde maandpiek van de laatste 12 maanden.
+- **Gas:** de gemeten m³, en voor de komende maanden de graaddagen van een normaal jaar (KMI, Ukkel). Daarvoor zijn een gasmeter en een buitentemperatuur nodig.
+- **Marge:** op wat nog moet komen rekent Kwartiermeester 40 % speling voor stroom, en 15 % voor gas en voor het capaciteitstarief. De marge wordt dus kleiner naarmate het jaar vordert. Ligt je voorschot binnen de helft van die marge, dan heet het "klopt ongeveer".
+- **Grote verandering** (nieuwe batterij, auto of warmtepomp): die kent hij pas als ze in je verbruik zit. De schatting past zich dan in de weken erna aan.
 
 ## Delen met de maker
 
