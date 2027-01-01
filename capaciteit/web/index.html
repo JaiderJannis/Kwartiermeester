@@ -167,6 +167,10 @@
   .vb-naam { font: 700 16px system-ui, sans-serif; border: 0; border-bottom: 1px dashed var(--line); background: none; color: var(--ink); padding: 4px 0; width: 100%; }
   .kaartlijst, #vb-lijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 12px; }
   .smal { display: none; }
+  .fc-velden { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  .fc-velden > *, .fc-velden .eenh input { min-width: 0; }
+  .fc-velden .f:not(.datum) { grid-template-columns: minmax(0, 1fr) 140px; }
+  @media (max-width: 860px) { .fc-velden { grid-template-columns: 1fr; } }
   .rij-kaart > div:last-child { white-space: nowrap; flex-shrink: 0; }
   .rij-kaart { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px; border-bottom: 1px dashed var(--line); font-size: 14px; }
   @media (max-width: 700px) { .smal { display: block; } .breed { display: none; } }
@@ -694,6 +698,35 @@
       <label class="btn2" style="cursor:pointer;display:inline-block">📄 Fluvius-bestand kiezen<input type="file" id="fl-bestand" accept=".csv,text/csv" hidden></label>
       <span class="sub" id="fl-bezig"></span>
       <div id="fl-res" class="status" style="margin-top:10px">Nog geen Fluvius-gegevens ingelezen.</div>
+    </div>
+    <div class="card" style="margin-top:14px" id="fc-kaart">
+      <h2>🧾 Factuurcontrole</h2>
+      <div class="sub">Neem de bedragen van je afrekening over en zie of ze kloppen met wat Kwartiermeester berekent. Alleen stroom, geen gas. Vul in wat je vindt; lege velden worden overgeslagen. Lees voor de beste vergelijking eerst je Fluvius-kwartiertotalen in.</div>
+      <div class="wv-kop" id="fc-kop" style="margin:12px 0 0;display:none"><select id="fc-keuze" aria-label="Kies een factuur"></select></div>
+      <div class="fc-velden">
+        <div>
+          <h3>Periode en verbruik</h3>
+          <div class="f datum"><label for="fc-van">Van</label><input type="date" id="fc-van" data-fc="van"></div>
+          <div class="f datum"><label for="fc-tot">Tot en met</label><input type="date" id="fc-tot" data-fc="tot"></div>
+          <div class="f"><label for="fc-a">Afname <span class="hint">dag en nacht samen</span></label><div class="eenh"><input type="number" step="any" id="fc-a" data-fc="afname_kwh"><span>kWh</span></div></div>
+          <div class="f"><label for="fc-i">Teruglevering</label><div class="eenh"><input type="number" step="any" id="fc-i" data-fc="injectie_kwh"><span>kWh</span></div></div>
+          <h3>Totaal</h3>
+          <div class="f"><label for="fc-t">Totaal stroom <span class="hint">met btw, vóór aftrek van je voorschotten</span></label><div class="eenh"><input type="number" step="any" id="fc-t" data-fc="totaal_eur"><span>€</span></div></div>
+        </div>
+        <div>
+          <h3>Regels op je factuur</h3>
+          <div class="switch"><label for="fc-btw">Bedragen zijn met btw</label><label class="toggle"><input type="checkbox" id="fc-btw" data-fc="incl_btw" checked><span></span></label></div>
+          <div class="f"><label for="fc-e">Energie <span class="hint">verbruik, met groene stroom en WKK</span></label><div class="eenh"><input type="number" step="any" id="fc-e" data-fc="energie_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-v">Vaste vergoeding</label><div class="eenh"><input type="number" step="any" id="fc-v" data-fc="vaste_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-c">Capaciteitstarief</label><div class="eenh"><input type="number" step="any" id="fc-c" data-fc="cap_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-n">Nettarief per kWh <span class="hint">afnametarief, zonder capaciteitstarief en databeheer</span></label><div class="eenh"><input type="number" step="any" id="fc-n" data-fc="net_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-d">Databeheer</label><div class="eenh"><input type="number" step="any" id="fc-d" data-fc="data_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-h">Heffingen <span class="hint">accijns en bijdrage op de energie</span></label><div class="eenh"><input type="number" step="any" id="fc-h" data-fc="heffing_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-o">Vergoeding teruglevering <span class="hint">wat je kreeg, zonder btw</span></label><div class="eenh"><input type="number" step="any" id="fc-o" data-fc="injectie_eur"><span>€</span></div></div>
+        </div>
+      </div>
+      <div class="knoppen" style="margin-top:12px"><button type="button" class="btn" id="fc-ga">Vergelijken</button><button type="button" class="btn-weg" id="fc-weg" style="margin-top:0" hidden>Factuur verwijderen</button></div>
+      <div id="fc-res" aria-live="polite"></div>
     </div>
   </section>
 
@@ -1442,7 +1475,7 @@ function toonTab(t) {
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
   if (t === "kosten") grafieken();
-  if (t === "analyse") analyse();
+  if (t === "analyse") { analyse(); fcLaden(); }
   if (t === "logboek") logboek();
   if (t === "batterij") batterijGezondheid();
   window.scrollTo({top: 0});
@@ -2964,6 +2997,74 @@ function flCompact(tekst) {
   }
   return uit.join("\n");
 }
+// ---------- factuurcontrole ----------
+let fcLijst = [], fcId = "", fcBeurt = 0, fcGeladen = false;
+const fcVelden = () => [...document.querySelectorAll("[data-fc]")];
+function fcVul(f) {
+  fcId = f ? f.id : "";
+  fcVelden().forEach(el => { const v = f ? f[el.dataset.fc] : null; if (el.type === "checkbox") el.checked = f ? v : true; else el.value = v ?? ""; });
+  $("fc-weg").hidden = !f;
+}
+function fcKeuze() {
+  const d = x => x.split("-").reverse().join("/");
+  $("fc-kop").style.display = fcLijst.length ? "" : "none";
+  $("fc-keuze").innerHTML = `<option value="">+ Nieuwe factuur</option>` + fcLijst.slice().reverse().map(f => `<option value="${esc(f.id)}">${d(f.van)} – ${d(f.tot)}</option>`).join("");
+  $("fc-keuze").value = fcId;
+}
+async function fcLijstLaden() { fcLijst = (await (await fetch("api/factuur")).json()).facturen || []; fcKeuze(); }
+async function fcLaden() {
+  if (fcGeladen) return;  // wat je aan het invullen bent, blijft staan
+  try { await fcLijstLaden(); fcGeladen = true; } catch { return; }
+  if (fcLijst.length && !fcVelden().some(el => el.type !== "checkbox" && el.value)) { fcVul(fcLijst.at(-1)); fcKeuze(); fcHaal(fcId, ++fcBeurt); }
+}
+async function fcHaal(id, beurt) {
+  try { const r = await (await fetch("api/factuur?id=" + encodeURIComponent(id))).json(); if (beurt === fcBeurt) fcTeken(r, beurt); }
+  catch { if (beurt === fcBeurt) $("fc-res").innerHTML = `<div class="status">Kon de vergelijking niet laden.</div>`; }
+}
+function fcTeken(r, beurt) {
+  if (!r.rijen) { $("fc-res").innerHTML = `<div class="voorstel">${esc(r.fout || "Vergelijken is mislukt.")}</div>`; return; }
+  const w = (v, e) => v == null ? "–" : (v < 0 ? "− " : "") + (e === "kWh" ? nl(Math.abs(v), 0) + " kWh" : euro(Math.abs(v), 2));
+  const dif = x => x.verschil == null ? "–" : (x.verschil > 0 ? "+ " : "") + w(x.verschil, x.eenheid);
+  const st = x => x.status === "ok" ? `<span class="ok-t">✓ klopt</span>` : r.bezig ? `<span class="sub">…</span>` : x.status === "anders" ? `<b class="bad-t">⚠ wijkt af</b>` : `<span class="sub">niet te beoordelen</span>`;
+  const n = r.rijen.filter(x => x.status === "anders").length;
+  const kop = r.bezig ? `<div class="status">⏳ De EPEX-prijzen van toen worden opgehaald. De vergelijking wordt vanzelf aangevuld.</div>`
+    : r.oordeel === "ok" ? `<div class="voorstel ok"><b>Geen afwijkingen gevonden</b>${r.rijen.some(x => x.status === "onbekend") ? " in de regels die te beoordelen zijn" : ""}.</div>`
+    : r.oordeel === "anders" ? `<div class="voorstel"><b>${n === 1 ? "Eén regel wijkt" : n + " regels wijken"} af.</b> Dat kan aan je factuur liggen, maar ook aan je instellingen.</div>`
+    : `<div class="status">Er zijn te weinig gegevens om deze factuur te beoordelen.</div>`;
+  const smal = `<div class="smal">` + r.rijen.map(x => `<div class="rij-kaart"><div><b>${esc(x.naam)}</b><div class="sub">berekend: ${w(x.eigen, x.eenheid)}</div><div class="sub">${esc(x.sub)}</div></div><div style="text-align:right"><b>${w(x.factuur, x.eenheid)}</b><div>${st(x)}</div>${x.status === "anders" ? `<div class="sub">${dif(x)}</div>` : ""}</div></div>`).join("") + `</div>`;
+  const breed = `<div class="breed" style="overflow-x:auto;margin-top:8px"><table class="tabel"><thead><tr><th></th><th>Op je factuur</th><th>Berekend</th><th>Verschil</th><th></th></tr></thead><tbody>` +
+    r.rijen.map(x => `<tr><td><b>${esc(x.naam)}</b><div class="sub">${esc(x.sub)}</div></td><td>${w(x.factuur, x.eenheid)}</td><td>${w(x.eigen, x.eenheid)}</td><td>${dif(x)}</td><td>${st(x)}</td></tr>`).join("") + `</tbody></table></div>`;
+  const tips = r.uitleg.filter(u => u.soort === "let"), info = r.uitleg.filter(u => u.soort !== "let");
+  $("fc-res").innerHTML = kop + smal + breed +
+    (tips.length && !r.bezig ? `<h3>Wat kan je nakijken?</h3><ul class="stappen">${tips.map(u => `<li>${esc(u.tekst)}</li>`).join("")}</ul>` : "") +
+    (r.fout && !r.bezig ? `<div class="sub">De EPEX-prijzen ophalen is niet gelukt (${esc(r.fout)}). Klik later opnieuw op Vergelijken.</div>` : "") +
+    (r.bezig ? "" : info.map(u => `<div class="sub" style="margin-top:4px">${esc(u.tekst)}</div>`).join("")) +
+    `<div class="sub" style="margin-top:8px">Bedragen in de tabel zijn met btw, behalve de vergoeding voor teruglevering. Dit is een eigen berekening, geen officiële controle.</div>`;
+  if (r.bezig) setTimeout(() => { if (beurt === fcBeurt) fcHaal(r.factuur.id, beurt); }, 2500);
+}
+$("fc-keuze").addEventListener("change", e => {
+  const f = fcLijst.find(x => x.id === e.target.value);
+  fcVul(f); $("fc-res").innerHTML = ""; fcBeurt++;
+  if (f) fcHaal(f.id, fcBeurt);
+});
+$("fc-ga").addEventListener("click", async () => {
+  const f = {id: fcId}, knop = $("fc-ga"), beurt = ++fcBeurt;
+  fcVelden().forEach(el => { f[el.dataset.fc] = el.type === "checkbox" ? el.checked : el.value === "" ? null : el.type === "number" ? Number(el.value) : el.value; });
+  knop.disabled = true;
+  try {
+    const r = await (await fetch("api/factuur", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({factuur: f})})).json();
+    if (beurt !== fcBeurt) return;
+    if (r.factuur) { fcId = r.factuur.id; $("fc-weg").hidden = false; await fcLijstLaden(); }
+    fcTeken(r, beurt);
+  } catch { $("fc-res").innerHTML = `<div class="status">Vergelijken is mislukt. Probeer het opnieuw.</div>`; }
+  finally { knop.disabled = false; }
+});
+$("fc-weg").addEventListener("click", async () => {
+  if (!fcId || !confirm("Deze factuur verwijderen?")) return;
+  fcBeurt++;
+  await fetch("api/factuur", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({weg: fcId})});
+  fcVul(null); $("fc-res").innerHTML = ""; await fcLijstLaden();
+});
 async function batterijGezondheid() {
   let g; try { g = await (await fetch("api/batterij")).json(); } catch { return; }
   if (g.leeg) { $("bg-res").textContent = g.uitleg; return; }

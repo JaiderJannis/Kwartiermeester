@@ -193,6 +193,16 @@ injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, mel
 - **Automatische back-up:** de add-on heeft nu toegang tot de map `share`. Daarom vraagt Home Assistant bij het bijwerken misschien om de add-on opnieuw op te bouwen. De back-ups staan in `share/kwartiermeester`.
 - **Dashboard:** het dashboard gebruikt de entiteiten van het MQTT-apparaat Kwartiermeester. Zonder MQTT werkt het niet.
 
+## Factuurcontrole
+
+Tabblad **Analyse → Factuurcontrole**. Vul de periode van je afrekening in en de regels die je wilt nakijken. Lege velden worden overgeslagen.
+
+- **Alleen stroom**, en het totaal vóór aftrek van je voorschotten. Duid aan of de bedragen op je factuur met of zonder btw staan; het totaal is altijd met btw, de vergoeding voor teruglevering is zonder.
+- **Verbruik en pieken** komen van je Fluvius-kwartiertotalen als je die ingelezen hebt, anders uit de eigen metingen. Lees ze best eerst in.
+- **Prijs per kWh:** elk kwartier × de EPEX-prijs van toen × je contractformule. De vergelijking gebeurt op de kWh van je factuur, zodat een verschil in kWh en een verschil in prijs apart te zien zijn.
+- **Afwijking:** meer dan ongeveer 3 % en € 2. Pas je daarna je contract aan bij Instellingen → Prijzen, klik dan opnieuw op **Vergelijken**.
+- **Niet te beoordelen** betekent dat er gegevens of tarieven ontbreken. Onder de tabel staat welke.
+
 ## Delen met de maker
 
 In **Instellingen → Delen met de maker** kies je of je iets deelt met de maker van Kwartiermeester. Alles staat standaard uit; elk onderdeel zet je apart aan en weer uit.
