@@ -1,10 +1,13 @@
 # Wijzigingen
 
-## 5.45.0
+## 5.52.0
 - **🧾 Factuurcontrole** (tabblad Analyse): vul de periode en de bedragen van je afrekening in, en Kwartiermeester legt ze regel per regel naast zijn eigen berekening. Je ziet wat klopt, wat afwijkt en waar het waarschijnlijk aan ligt.
 - **Verkeerde opslag valt op:** wijkt de prijs per kWh af, dan zie je welke opslag bij je factuur past en welke er bij je contract staat.
 - Nettarief, heffingen en databeheer worden vergeleken met de officiële tarieven van 2026 en 2027. Kies daarvoor je netgebied bij Instellingen → Prijzen.
 - Je hoeft niet alles in te vullen. Ingevulde facturen worden bewaard en zitten mee in je back-up.
+
+## 5.51.0
+- **Je ziet het als een netlamp onbereikbaar is** (bv. een ESPHome-lamp zonder wifi), bij Instellingen → Lamp en in het logboek. Komt ze terug, dan krijgt ze vanzelf weer de juiste kleur. Vroeger bleef ze uit of op de oude kleur tot er iets veranderde.
 
 ## 5.44.0
 - **De lamp verkleurt vloeiend** in plaats van ineens, ook als ze dat zelf niet kan. Standaard duurt dat 3 seconden; aanpassen kan bij Instellingen → Lamp (0 = meteen).
