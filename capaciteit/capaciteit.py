@@ -45,7 +45,7 @@ import waakhond
 import zonalarm
 import zoeker
 
-VERSIE = "5.47.0"
+VERSIE = "5.54.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
