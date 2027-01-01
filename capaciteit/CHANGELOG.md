@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.37.0
+- **Wat rijden kost** (tabblad Laadpaal): per wagen de kost per 100 km over de laatste 30 dagen of het laatste jaar. Je ziet het gemengd zoals je echt laadde, en apart op alleen netstroom en op alleen eigen stroom (zon en thuisbatterij), met de teruglevering die je daarvoor misliep.
+- Het laadverlies telt mee: gemeten uit je eigen laadsessies als de wagen een batterijsensor heeft, anders geschat op 10 %. Kies bij de wagen ook de kilometerstand, dan rekent Kwartiermeester met je echte verbruik.
+- De app toonde na de vorige update nog versie 5.32.0 en bleef daardoor een update melden. Dat is opgelost.
+
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
 - Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.

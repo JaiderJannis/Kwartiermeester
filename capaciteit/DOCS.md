@@ -64,6 +64,16 @@ Kies onder **Koppeling** ook de soort net: 3×400 V + N (690 W per A op 3 fasen)
 
 Met een batterijsensor van de auto laad je tot een percentage, met een minimum dat altijd geladen wordt en een maximum dat nooit overschreden wordt. Kan je laadpaal wisselen tussen 1 en 3 fasen, dan kiest Kwartiermeester automatisch: 1 fase bij weinig zon of ruimte (vanaf ± 1,4 kW), 3 fasen als er genoeg is.
 
+## Wat rijden kost
+
+Op het tabblad **Laadpaal** zie je per wagen de kost per 100 km, over de laatste 30 dagen of het laatste jaar:
+
+- **Kost per 100 km:** wat je echt betaalde, met de mix van net en eigen stroom waarmee je laadde.
+- **Op netstroom:** alsof je alleen netstroom had geladen, aan de gemiddelde prijs die je er tijdens het laden voor betaalde.
+- **Op eigen stroom:** zon en thuisbatterij tellen als gratis. Ernaast staat wat je misliep door die stroom niet terug te leveren.
+
+De berekening gebruikt het verbruik van de wagen (gemeten als je een kilometerstand koos, anders wat je zelf instelde) plus het laadverlies. Dat verlies meet Kwartiermeester uit je laadsessies zodra er 30 kWh met een bekend batterij-% geladen is; tot dan rekent hij met 10 %. Laden onderweg telt niet mee.
+
 ## Kosten en meldingen
 
 Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de auto en de batterij kosten en hoeveel je met slim laden bespaart. Elke 1e van de maand om 9 u krijg je een maandrapport.

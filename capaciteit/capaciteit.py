@@ -42,7 +42,7 @@ import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.32.0"
+VERSIE = "5.37.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -358,6 +358,7 @@ AUTO_STANDAARD = {"naam": "Mijn auto", "capaciteit_kwh": 60.0, "soc_entiteit": "
                   "min_soc": 20, "max_soc": 100, "vertrek": {}, "bereik_entiteit": "", "verbruik_kwh_100km": 17.0,
                   "km_entiteit": "", "verbruik_gemeten": None, "laaddoel_entiteit": "", "klimaat_entiteit": "",
                   "voorverwarmen_min": 0}
+LAAD_RENDEMENT = 0.9  # zolang het laadverlies van een wagen niet gemeten is
 DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
 # Meldingsdiensten die geen gsm zijn: send_message wil een entiteit en geen extra opmaak (HTTP 400),
 # notify.notify stuurt naar alle toestellen tegelijk (dubbel), persistent_notification is alleen in HA.
@@ -1629,9 +1630,64 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
             r["sessies"] += 1
             for k in ("kwh", "kwh_zon", "kost"):
                 r[k] += x.get(k, 0.0)
-        return {"sessies": list(reversed(lijst))[:50],
+        return {"sessies": list(reversed(lijst))[:50], "rijden": self.rijkost(lijst),
                 "maanden": sorted(({k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()} for r in maanden.values()),
                                   key=lambda r: (r["maand"], r["wagen"]), reverse=True)}
+
+    def rijkost(self, sessies, nu=None):
+        """Per wagen wat 100 km rijden op thuis geladen stroom kost, over 30 dagen en over een jaar: gemengd zoals
+        echt geladen, en apart op alleen netstroom en alleen eigen stroom (zon en thuisbatterij).
+        Eigen stroom kost niets, maar je loopt er de vergoeding voor teruglevering door mis ('gemist')."""
+        nu = nu or time.time()
+        with self.lock:
+            wagens = [dict(w) for w in self.settings.get("voertuigen") or []]
+            dagen = self.db.kosten_dagen(lokale_tijd(nu - 366 * 86400, "%Y-%m-%d"))
+        inj = {d["dag"]: (d.get("injectie_eur") or 0.0, d.get("injectie_kwh") or 0.0) for d in dagen}
+        inj_kwh = sum(k for _, k in inj.values())
+        inj_gem = sum(e for e, _ in inj.values()) / inj_kwh if inj_kwh > 0.5 else 0.0
+
+        def inj_prijs(ts):  # gemiddelde vergoeding van die dag; ging er die dag niets terug, dan van het hele jaar
+            eur, kwh = inj.get(lokale_tijd(ts, "%Y-%m-%d"), (0.0, 0.0))
+            return eur / kwh if kwh > 0.5 else inj_gem
+
+        ids, uit = {w["id"] for w in wagens}, []
+        for w in wagens:
+            # op id; sessies van een verwijderde en opnieuw toegevoegde wagen tellen mee op naam
+            eigen = [x for x in sessies if x.get("wagen_id") == w["id"]
+                     or (x.get("wagen_id") not in ids and x.get("wagen") == w["naam"])]
+            eigen = [x for x in eigen if x["start"] >= nu - 365 * 86400]
+            verbruik = w.get("verbruik_gemeten") or w.get("verbruik_kwh_100km") or 17.0
+            # Laadverlies: wat de laadpaal gaf tegenover wat er volgens het batterij-% bij kwam
+            geladen = erin = 0.0
+            for x in eigen:
+                if x.get("soc_start") is not None and x.get("soc_einde") is not None \
+                        and x["soc_einde"] - x["soc_start"] >= 10 and not x.get("bezig"):
+                    geladen += x.get("kwh", 0.0)
+                    erin += (x["soc_einde"] - x["soc_start"]) / 100 * w["capaciteit_kwh"]
+            rendement = erin / geladen if geladen >= 30 else None
+            gemeten = rendement is not None and 0.75 <= rendement <= 1
+            if not gemeten:
+                rendement = LAAD_RENDEMENT
+            kwh100 = verbruik / rendement  # aan de laadpaal
+            perioden = {}
+            for d in (30, 365):
+                lijst = [x for x in eigen if x["start"] >= nu - d * 86400]
+                kwh = sum(x.get("kwh", 0.0) for x in lijst)
+                if kwh < 1:
+                    perioden[str(d)] = None
+                    continue
+                zon = min(sum(x.get("kwh_zon", 0.0) for x in lijst), kwh)
+                net, kost = kwh - zon, sum(x.get("kost", 0.0) for x in lijst)
+                gemist = sum(x.get("kwh_zon", 0.0) * inj_prijs(x["start"]) for x in lijst)
+                perioden[str(d)] = {
+                    "kwh": round(kwh, 1), "km": round(kwh / kwh100 * 100), "zon_pct": round(zon / kwh * 100),
+                    "kost": round(kwh100 * kost / kwh, 2),
+                    "net": round(kwh100 * kost / net, 2) if net >= 0.5 else None,
+                    "gemist": round(kwh100 * gemist / zon, 2) if zon >= 0.5 else None}
+            uit.append({"id": w["id"], "naam": w["naam"], "verbruik": round(verbruik, 1),
+                        "verbruik_gemeten": bool(w.get("verbruik_gemeten")), "kwh100": round(kwh100, 1),
+                        "verlies_pct": round((1 - rendement) * 100), "verlies_gemeten": gemeten, "perioden": perioden})
+        return uit
 
     def laadrapport_html(self, maand, wagen):
         """Afdrukbaar maandrapport van de laadsessies van één wagen (bv. voor de terugbetaling door je werkgever)."""
