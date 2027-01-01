@@ -149,6 +149,16 @@ Geef je wasmachine, droogkast of vaatwasser een **vermogensensor** (bv. van een 
 Overzicht. Grootverbruikers met een vermogensensor (bv. een boiler) komen er ook bij. Wat overblijft
 heet *Rest van huis*. **Automatisch zoeken** vindt die sensoren meestal zelf.
 
+## Verbruik en kost per toestel
+
+Onderaan het tabblad **Verbruikers** zie je per maand wat elk toestel verbruikte en kostte. Het werkt voor elk toestel met een **vermogensensor**: toestellen die je zelf start, grootverbruikers en *Alleen meten*. Een airco zonder meter telt met het geschatte vermogen dat je invulde en krijgt het label *schatting*.
+
+- **Van het net:** aan je all-in prijs van dat kwartier.
+- **Uit de batterij:** wat het laden van die stroom gemiddeld kostte, met 10 % verlies. Zon is gratis, netladen telt aan de prijs van toen.
+- **Rechtstreeks van de zon:** gratis.
+
+Elk toestel krijgt dezelfde mix van zon, batterij en net als je hele huis op dat moment. Het capaciteitstarief en vaste vergoedingen zitten er niet in. Ligt Kwartiermeester of de stekker stil, dan telt die tijd niet mee.
+
 ## Airco's
 
 Voeg je airco's toe bij **Verbruikers → Alleen meten → + Airco zonder meter**. Kies de airco (climate-entiteit) en een geschat vermogen. Op het Overzicht bedien je ze dan: temperatuur, modus en ventilator. Met **Slim** zet Kwartiermeester de temperatuur even zachter als je kwartierpiek dreigt, en wat hoger (of lager bij koelen) bij zon-overschot. Slim sturen zet ze nooit aan of uit.

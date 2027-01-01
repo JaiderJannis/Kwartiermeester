@@ -44,11 +44,12 @@ import nacht
 import piek
 import planner
 import tarieven
+import toestellen
 import waakhond
 import zonalarm
 import zoeker
 
-VERSIE = "5.56.0"
+VERSIE = "5.57.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -846,7 +847,7 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin, lamp.LampMixin,
                zonalarm.ZonAlarmMixin, factuur.FactuurMixin, jaarkost.JaarkostMixin, piek.PiekMixin,
-               insteken.InstekenMixin):
+               insteken.InstekenMixin, toestellen.ToestelMixin):
     VERBONDEN_JA = VERBONDEN_JA
     vertrek_om = staticmethod(volgende_vertrek)
     vertrek_van = staticmethod(volgende_vertrek_wagen)
@@ -1038,6 +1039,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._lamp_init()
         self._zonalarm_init()
         self._piek_init()
+        self._toestel_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -1102,6 +1104,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self.neg_gemeld = float(st.get("neg_gemeld") or 0)
         self._zonalarm_herstel(st.get("zonalarm"))
         self._piek_herstel(st.get("piek"))
+        self._toestel_herstel(st.get("batt_stroom_eur"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1129,6 +1132,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "neg_gemeld": self.neg_gemeld,
                 "zonalarm": self._zonalarm_state(),
                 "piek": self._pk,
+                "batt_stroom_eur": self.batt_stroom_eur,
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -1845,14 +1849,14 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 if k & gezien:
                     continue
                 gezien |= k
-                uit.append({"naam": t["naam"], "w": round(self.toestel_w[t["id"]]), "soort": "taak"})
+                uit.append({"id": t["id"], "naam": t["naam"], "w": round(self.toestel_w[t["id"]]), "soort": "taak"})
         for m in self.settings.get("meetpunten") or []:
             if m["id"] in getattr(self, "meet_w", {}):
                 k = sleutels(m["naam"], m.get("sensor"))
                 if k & gezien:
                     continue
                 gezien |= k
-                uit.append({"naam": m["naam"], "w": round(self.meet_w[m["id"]]), "soort": "meten",
+                uit.append({"id": m["id"], "naam": m["naam"], "w": round(self.meet_w[m["id"]]), "soort": "meten",
                             "geschat": m["id"] in getattr(self, "meet_geschat", set()),
                             "airco": (m.get("aan_entiteit") or "").startswith("climate.")})
         for v in self.settings.get("verbruikers") or []:
@@ -1862,7 +1866,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 if k & gezien:
                     continue
                 gezien |= k
-                uit.append({"naam": v["naam"], "w": round(max(toestand["w"], 0)), "soort": "verbruiker"})
+                uit.append({"id": v["id"], "naam": v["naam"], "w": round(max(toestand["w"], 0)), "soort": "verbruiker"})
         return uit
 
     # ------------------------------------------------------- airco's (climate)
@@ -3854,8 +3858,12 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
 
     def _kosten_bewaren(self):
         if self.kosten:
-            self.db.kosten_opslaan(self.kosten["dag"], {k: (round(v, 5) if isinstance(v, (int, float)) else v)
-                                                       for k, v in self.kosten.items() if k != "dag"})
+            rond = lambda g: {k: round(v, 5) if isinstance(v, (int, float)) and not isinstance(v, bool) else v  # noqa: E731
+                              for k, v in g.items() if k != "dag"}
+            rij = rond(self.kosten)
+            if rij.get("toestellen"):
+                rij["toestellen"] = {i: rond(t) for i, t in rij["toestellen"].items()}
+            self.db.kosten_opslaan(self.kosten["dag"], rij)
             self.kosten_laatst_bewaard = time.time()
 
     def _kosten(self, nu):
@@ -3914,6 +3922,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 zon_huis = max(sv["van"]["zon"] - max(lp - lp_net, 0.0), 0.0)
                 k["zon_eur"] += zon_huis * h * prijs
                 k["batt_huis_eur"] += sv["van"]["batterij"] * h * prijs
+            try:
+                self._toestellen_tellen(nu, h, sv, prijs)
+            except Exception as e:  # noqa: BLE001
+                log.info("Verbruik per toestel: %s", e)
         self._temp_bijhouden(k)
         if self.gas_m3 is not None:
             if k.get("gas_start") is None or self.gas_m3 < k["gas_start"]:
@@ -5133,7 +5145,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         "bat_laad_kwh": (self.bat_laad_plan or {}).get("kwh")},
                 "verbruikers": [{**v, **{k: self.vb_toestand.get(v["id"], {}).get(k) for k in ("aan", "reden", "w")}}
                                 for v in self.settings.get("verbruikers") or []],
-                "kosten_vandaag": ({k: (round(v, 3) if isinstance(v, (int, float)) else v) for k, v in self.kosten.items() if k != "dag"}
+                "kosten_vandaag": ({k: (round(v, 3) if isinstance(v, (int, float)) else v) for k, v in self.kosten.items() if k not in ("dag", "toestellen")}
                                    if self.kosten else None),
                 "maandpiek": maandpiek,
                 "gemiddelde_12m_w": round(sum(reeks) / len(reeks)) if reeks else None,
@@ -5638,6 +5650,8 @@ def maak_handler(regelaar):
                 return self._json(regelaar.prijsreeks())
             if url.path == "/api/kosten":
                 return self._json(regelaar.kosten_overzicht())
+            if url.path == "/api/toestellen":
+                return self._json(regelaar.toestellen_overzicht())
             if url.path == "/api/entiteiten":
                 return self._json(regelaar.entiteiten())
             if url.path == "/api/kwartieren":
