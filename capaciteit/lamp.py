@@ -5,9 +5,13 @@ Overgenomen uit de Node-RED-flow "RGB Netverbruik indicator": zelfde kleuren, gr
 nachtpauze, en ook hier gaat er enkel een opdracht naar de lamp als de kleur of de helderheid verandert. Zet je de
 lamp zelf uit, dan blijft ze dus uit tot de volgende verandering.
 
-Nieuw tegenover de flow: rood op volle sterkte zolang de kwartierpiek dreigt, en (als je dat wil) groen bij
-goedkope stroom.
+Anders dan in de flow:
+  * rood op volle sterkte zolang de kwartierpiek dreigt, en (als je dat wil) groen bij goedkope stroom;
+  * groen pas als je een halve minuut teruglevert: valt een groot toestel uit, dan levert de batterij nog even door;
+  * geel is oranjer: zuiver geel lijkt op veel ledlampen groen;
+  * we kijken na of de lamp de kleur echt toont. In de flow bleef ze na een gemiste opdracht op de oude kleur staan.
 """
+import colorsys
 import logging
 import threading
 import time
@@ -17,15 +21,34 @@ log = logging.getLogger("capaciteit")
 
 NUL_BAND_W = 30        # zo dicht bij 0 W is het "niets van of naar het net"
 STABIEL_S = 4          # zo lang moet een nieuwe kleur aanhouden voor de lamp verandert
+GROEN_NA_S = 30        # zo lang terugleveren voor de lamp groen wordt; tot dan wit
+NAKIJKEN_S = 30        # zo vaak kijken of de lamp de gevraagde kleur toont
+MAX_HERSTEL = 3        # zo vaak na elkaar verbeteren; daarna stuurt blijkbaar iets anders de lamp ook
 PAUZE_UUR = 4          # tussen 4 en 5 uur geen opdrachten: Home Assistant ruimt dan zijn database op
 OPNIEUW_S = 60         # na een mislukte opdracht
 KLEUREN = {
     "wit": (255, 255, 255),
     "groen": (0, 255, 0),
     "blauw": (0, 0, 255),
-    "geel": (165, 165, 0),
+    "geel": (255, 170, 0),
     "rood": (255, 0, 0),
 }
+
+
+def kleur_klopt(toestand, rgb):
+    """Toont deze lamp de gevraagde kleur? Uit, onbereikbaar of zonder kleurinfo telt als goed: dan blijven we eraf."""
+    a = toestand.get("attributes") or {}
+    if toestand.get("state") != "on" or a.get("color_mode") in (None, "onoff", "brightness", "unknown"):
+        return True
+    echt = a.get("rgb_color")
+    if not echt or len(echt) != 3:
+        return True
+    h1, s1, _ = colorsys.rgb_to_hsv(*(x / 255 for x in rgb))
+    h2, s2, _ = colorsys.rgb_to_hsv(*(x / 255 for x in echt))
+    if s1 == 0:
+        return s2 < 0.5
+    verschil = abs(h1 - h2)
+    return s2 >= 0.4 and min(verschil, 1 - verschil) <= 25 / 360
 
 
 class LampMixin:
@@ -41,6 +64,10 @@ class LampMixin:
         self._lamp_piek = False
         self._lamp_bezig = False
         self._lamp_wacht_tot = 0.0
+        self._lamp_terug_sinds = None
+        self._lamp_nagekeken = 0.0
+        self._lamp_herstel_n = 0
+        self.lamp_strijd = False  # iets anders (bv. Node-RED) zet de lamp telkens weer anders
 
     def _lamp_herstel(self, st):
         self.lamp_gestuurd = st if isinstance(st, dict) else {}
@@ -61,12 +88,18 @@ class LampMixin:
         # Dreigt tot het weer onder je doel min de marge zit, anders knippert de lamp rond de grens
         grens = ber["doel_effectief_w"] if self._lamp_piek else self.doel_w(nu)
         self._lamp_piek = ber["prognose_w"] > grens
+        if net >= -NUL_BAND_W:
+            self._lamp_terug_sinds = None
+        elif self._lamp_terug_sinds is None:
+            self._lamp_terug_sinds = nu
         if s["lamp_piek"] and self._lamp_piek:
             return "rood", "piek"
         if abs(net) <= NUL_BAND_W:
             kleur = "wit"
         elif net < 0:
-            return "groen", "injectie"
+            if self.lamp_kleur in (None, "groen") or nu - self._lamp_terug_sinds >= GROEN_NA_S:
+                return "groen", "injectie"
+            kleur = "wit"
         elif net <= s["lamp_geel_w"]:
             kleur = "blauw"
         elif net <= s["lamp_rood_w"]:
@@ -116,6 +149,31 @@ class LampMixin:
         if doel != self.lamp_gestuurd:
             self._lamp_opdracht("turn_on", {"entity_id": lampen, "rgb_color": doel["rgb"],
                                             "brightness_pct": doel["pct"]}, doel)
+            self._lamp_nagekeken, self._lamp_herstel_n, self.lamp_strijd = nu, 0, False
+        elif nu - self._lamp_nagekeken >= NAKIJKEN_S and not self.lamp_strijd:
+            self._lamp_nagekeken = nu
+            self._lamp_nakijken(doel)
+
+    def _lamp_nakijken(self, doel):
+        self._lamp_bezig = True
+
+        def doe():
+            try:
+                fout = [x for x in doel["lampen"] if not kleur_klopt(self.ha.toestand(x), doel["rgb"])]
+                if not fout:
+                    self._lamp_herstel_n = 0
+                elif self._lamp_herstel_n >= MAX_HERSTEL:
+                    self.lamp_strijd = True
+                    log.warning("Netlamp: de kleur wordt telkens door iets anders gewijzigd")
+                else:
+                    self._lamp_herstel_n += 1
+                    self.ha.dienst("light", "turn_on", {"entity_id": fout, "rgb_color": doel["rgb"],
+                                                        "brightness_pct": doel["pct"]})
+            except Exception as e:  # noqa: BLE001
+                log.info("Netlamp nakijken: %s", e)
+            finally:
+                self._lamp_bezig = False
+        threading.Thread(target=doe, daemon=True).start()
 
     def _lamp_opdracht(self, dienst, data, daarna):
         """Apart van de regellus: een trage of onbereikbare lamp mag de piekbewaking nooit ophouden."""
@@ -135,6 +193,6 @@ class LampMixin:
         threading.Thread(target=doe, daemon=True).start()
 
     def lamp_status(self, nu):
-        return {"kleur": self.lamp_kleur, "reden": self.lamp_reden, "fout": self.lamp_fout,
+        return {"kleur": self.lamp_kleur, "reden": self.lamp_reden, "fout": self.lamp_fout, "strijd": self.lamp_strijd,
                 "pct": None if self.lamp_kleur is None else self._lamp_pct(nu, self.lamp_reden),
                 "pauze": datetime.fromtimestamp(nu).hour == PAUZE_UUR}

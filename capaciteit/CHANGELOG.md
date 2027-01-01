@@ -2,6 +2,7 @@
 
 ## 5.37.0
 - **Lamp die je verbruik toont.** Kies bij Instellingen → Lamp een of meer kleurenlampen. Groen = je levert terug, wit = bijna niets, blauw = tot 2.500 W van het net, geel = tot 4.000 W, rood = meer. De grenzen en de helderheid overdag, 's avonds en 's nachts kan je aanpassen. Dit vervangt de Node-RED-flow "RGB Netverbruik indicator".
+- **Minder vaak onterecht groen dan in Node-RED.** De lamp wordt pas groen als je 30 seconden teruglevert, geel is oranjer gemaakt (zuiver geel lijkt op veel ledlampen groen), en Kwartiermeester kijkt na of de lamp de juiste kleur toont en verbetert ze anders.
 - **Fel rood als je kwartierpiek dreigt**, en als je dat wil groen bij goedkope stroom (staat standaard uit).
 - **Melding als de stroomprijs weer normaal is** na een negatieve prijs. Wordt de prijs binnen het uur opnieuw negatief, dan blijft het stil.
 - Nieuwe schakelaar **Netlamp** in Home Assistant (via MQTT). De lamp staat standaard uit.

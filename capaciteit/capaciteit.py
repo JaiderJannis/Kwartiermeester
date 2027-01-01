@@ -4700,6 +4700,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             if s["lamp_geel_w"] > s["lamp_rood_w"]:
                 s["lamp_geel_w"] = s["lamp_rood_w"]
             self._lamp_wacht_tot = 0.0  # meteen toepassen
+            self.lamp_strijd, self._lamp_herstel_n = False, 0
             if s["batterij_max_w"] != oud_batt_max:
                 s["batterij_max_handmatig"] = True
             nieuw_plan = (s["lp_plan_actief"], s["lp_plan_kwh"], s["lp_plan_vertrek"])

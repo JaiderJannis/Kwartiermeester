@@ -76,7 +76,7 @@ Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt
 
 Onder **Instellingen → Lamp** kies je een of meer kleurenlampen die tonen hoeveel stroom je van het net haalt:
 
-- 🟢 je levert terug aan het net
+- 🟢 je levert al minstens 30 seconden terug aan het net (daarvoor is de lamp wit)
 - ⚪ bijna niets van of naar het net (tot 30 W)
 - 🔵 tot 2.500 W van het net
 - 🟡 van 2.500 tot 4.000 W
@@ -84,7 +84,7 @@ Onder **Instellingen → Lamp** kies je een of meer kleurenlampen die tonen hoev
 
 De grenzen en de helderheid (overdag, 's avonds en 's nachts) kan je aanpassen. Met **Groen bij goedkope stroom** wordt de lamp ook groen bij een negatieve prijs of in het goedkoopste kwart van de komende 24 uur, zolang ze anders wit of blauw zou zijn.
 
-Een kleur verandert pas als ze enkele seconden aanhoudt. Zet je de lamp zelf uit, dan blijft ze uit tot de kleur of helderheid weer verandert. Helemaal uitzetten kan met de schakelaar bovenaan, of met **Netlamp** in Home Assistant. Tussen 4 en 5 uur 's nachts verandert de lamp niet, en in testmodus stuurt Kwartiermeester ze niet.
+Een kleur verandert pas als ze enkele seconden aanhoudt. Elke 30 seconden kijkt Kwartiermeester na of de lamp de juiste kleur toont, en verbetert ze als dat niet zo is. Zet iets anders de lamp telkens weer anders, dan stopt hij daarmee en zie je dat bij Instellingen → Lamp. Zet je de lamp zelf uit, dan blijft ze uit tot de kleur of helderheid weer verandert. Helemaal uitzetten kan met de schakelaar bovenaan, of met **Netlamp** in Home Assistant. Tussen 4 en 5 uur 's nachts verandert de lamp niet, en in testmodus stuurt Kwartiermeester ze niet.
 
 **Kom je van de Node-RED-flow "RGB Netverbruik indicator"?** Zet die flow uit zodra de lamp hier aan staat. Ook de meldingen uit die flow zitten in Kwartiermeester: negatieve prijs en weer normaal, batterij vol met zon, en batterij laadt met zon of van het net.
 

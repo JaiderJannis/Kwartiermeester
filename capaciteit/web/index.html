@@ -1484,11 +1484,12 @@ function tekenLamp(s) {
   if (!l) return;
   $("lamp-status").innerHTML = !ins.lamp_actief ? "Staat uit." : !gekozen.length ? "Kies hieronder minstens één lamp."
     : !l.kleur ? "Wacht op een meting van het net."
-    : `Nu ${LAMP_BOL[l.kleur]} <b>${l.kleur}</b> op ${l.pct} %${LAMP_REDEN[l.reden] ? ": " + LAMP_REDEN[l.reden] : ""}.`
+    : `Nu ${LAMP_BOL[l.kleur]} <b>${l.kleur}</b> op ${l.pct} %${LAMP_REDEN[l.reden] ? ": " + LAMP_REDEN[l.reden] : ""}. Net nu: ${s.net_w < 0 ? `je levert ${fmtW(-s.net_w)} W terug` : `${fmtW(s.net_w || 0)} W afname`}.`
       + (s.testmodus ? " Testmodus: de lamp zelf verandert niet." : l.pauze ? " Tussen 4 en 5 uur verandert de lamp niet." : "")
+      + (l.strijd ? ` <span class="bad-t">Iets anders verandert de kleur telkens. Staat de flow in Node-RED of een automatisering nog aan?</span>` : "")
       + (l.fout ? ` <span class="bad-t">De laatste opdracht mislukte: ${esc(l.fout)}</span>` : "");
   const g = fmtW(ins.lamp_geel_w), r = fmtW(ins.lamp_rood_w);
-  $("lamp-legende").innerHTML = `🟢 je levert terug aan het net<br>⚪ bijna niets van of naar het net (tot 30 W)<br>🔵 tot ${g} W van het net<br>🟡 van ${g} tot ${r} W<br>🔴 meer dan ${r} W${ins.lamp_piek ? ", of er dreigt een kwartierpiek" : ""}`;
+  $("lamp-legende").innerHTML = `🟢 je levert al minstens 30 seconden terug aan het net<br>⚪ bijna niets van of naar het net (tot 30 W)<br>🔵 tot ${g} W van het net<br>🟡 van ${g} tot ${r} W<br>🔴 meer dan ${r} W${ins.lamp_piek ? ", of er dreigt een kwartierpiek" : ""}`;
   const lampen = [...((E && E.light) || [])].sort((a, b) => gekozen.includes(b.id) - gekozen.includes(a.id) || b.kleur - a.kleur || a.naam.localeCompare(b.naam));
   gekozen.filter(id => !lampen.some(x => x.id === id)).forEach(id => lampen.unshift({id, naam: id, kleur: true}));
   const sleutel = JSON.stringify([lampen, gekozen]);
