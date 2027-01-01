@@ -37,8 +37,11 @@ import analyse
 import bronnen
 import delen
 import insteken
+import factuur
+import jaarkost
 import lamp
 import nacht
+import piek
 import planner
 import tarieven
 import waakhond
@@ -305,6 +308,10 @@ DEFAULT_SETTINGS = {
     # Capaciteitstarief (€ per kW per jaar, incl. btw – zie je factuur of je netbeheerder)
     "cap_tarief": 0.0,
     "netgebied": "",             # Fluvius-netgebied: het capaciteitstarief volgt dan elk jaar vanzelf (tarieven.py)
+    # Verwachte jaarkost naast het voorschot (jaarkost.py)
+    "voorschotten": [],          # [{"vanaf": "2026-09-01" of "", "bedrag": €/maand}]
+    "afrekening_start": "",      # eerste dag van een afrekeningsjaar; schuift vanzelf elk jaar door
+    "voorschot_gas": False,      # het voorschot is voor stroom én gas
     # Vergelijking met een vast contract
     "vast_prijs": 0.0,
     "vast_injectie": 0.0,
@@ -479,6 +486,7 @@ class Database:
         self.conn.execute("CREATE TABLE IF NOT EXISTS kwartier (ts INTEGER PRIMARY KEY, gem_w REAL NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS kosten (dag TEXT PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS sessies (start INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS piek (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS detail (ts INTEGER PRIMARY KEY, data TEXT NOT NULL)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS gebeurtenis (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, "
                           "soort TEXT NOT NULL, tekst TEXT NOT NULL)")
@@ -514,6 +522,16 @@ class Database:
             self.conn.execute("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
             self.conn.commit()
 
+    def piek_opslaan(self, ts, data):
+        with self.lock:
+            self.conn.execute("INSERT OR REPLACE INTO piek (ts, data) VALUES (?, ?)", (int(ts), json.dumps(data)))
+            self.conn.commit()
+
+    def piek(self, ts):
+        with self.lock:
+            r = self.conn.execute("SELECT data FROM piek WHERE ts = ?", (int(ts),)).fetchone()
+        return json.loads(r[0]) if r else None
+
     def details_aanvullen(self, rijen):
         """Alleen kwartieren die er nog niet zijn (gemeten waarden gaan voor)."""
         with self.lock:
@@ -538,7 +556,8 @@ class Database:
             return {"kwartier": self.conn.execute("SELECT ts, gem_w FROM kwartier").fetchall(),
                     "kosten": self.conn.execute("SELECT dag, data FROM kosten").fetchall(),
                     "sessies": self.conn.execute("SELECT start, data FROM sessies").fetchall(),
-                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall()}
+                    "detail": self.conn.execute("SELECT ts, data FROM detail").fetchall(),
+                    "piek": self.conn.execute("SELECT ts, data FROM piek").fetchall()}
 
     def alles_terugzetten(self, g):
         with self.lock:
@@ -550,6 +569,8 @@ class Database:
                                   [(int(a), str(b)) for a, b in g.get("sessies") or []])
             self.conn.executemany("INSERT OR REPLACE INTO detail (ts, data) VALUES (?, ?)",
                                   [(int(a), str(b)) for a, b in g.get("detail") or []])
+            self.conn.executemany("INSERT OR REPLACE INTO piek (ts, data) VALUES (?, ?)",
+                                  [(int(a), str(b)) for a, b in g.get("piek") or []])
             self.conn.commit()
 
     def sessies(self, sinds_ts=0):
@@ -823,7 +844,8 @@ class Prijzen:
 #  Regelaar
 # ---------------------------------------------------------------------------
 class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin, lamp.LampMixin,
-               zonalarm.ZonAlarmMixin, insteken.InstekenMixin):
+               zonalarm.ZonAlarmMixin, factuur.FactuurMixin, jaarkost.JaarkostMixin, piek.PiekMixin,
+               insteken.InstekenMixin):
     VERBONDEN_JA = VERBONDEN_JA
     vertrek_om = staticmethod(volgende_vertrek)
     vertrek_van = staticmethod(volgende_vertrek_wagen)
@@ -1007,17 +1029,22 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
 
         self._samen_init()
         self._analyse_init()
+        self._factuur_init()
+        self._jaarkost_init()
         self._waak_init()
         self._nacht_init()
         self._insteken_init()
         self._lamp_init()
         self._zonalarm_init()
+        self._piek_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
     @staticmethod
     def gebeurtenis_soort(tekst):
         t = tekst.lower()
+        if t.startswith("piekuitleg"):
+            return "piek"
         if t.startswith("via dashboard") or t.startswith("via home assistant") or "instellingen" in t:
             return "instelling"
         if "test" in t and ("zou" in t or "testmodus" in t):
@@ -1073,6 +1100,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._lamp_herstel(st.get("lamp"))
         self.neg_gemeld = float(st.get("neg_gemeld") or 0)
         self._zonalarm_herstel(st.get("zonalarm"))
+        self._piek_herstel(st.get("piek"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1099,6 +1127,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "lamp": self.lamp_gestuurd,
                 "neg_gemeld": self.neg_gemeld,
                 "zonalarm": self._zonalarm_state(),
+                "piek": self._pk,
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -2085,6 +2114,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
     def _integreren(self, nu):
         afname = max(self.net_w or 0.0, 0.0) if self.verbonden() else 0.0
         lp = self._lp_vermogen_schatting()
+        foto = self._piek_foto_nemen(lp)
         if self.vorige_t is None or nu - self.vorige_t > 60:
             q = kwartier_start(nu)
             if q != self.q_start:
@@ -2094,6 +2124,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 sinds = q
             if sinds is not None:
                 self.q_wh += afname * (nu - sinds) / 3600
+                self._piek_tellen(foto, nu - sinds)
         else:
             dt = nu - self.vorige_t
             if self.settings["lp_plan_actief"]:
@@ -2103,25 +2134,35 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 q_einde = self.q_start + KWARTIER
                 if nu < q_einde:
                     self.q_wh += self.vorige_afname * (nu - t0) / 3600
+                    self._piek_tellen(self._pk_foto, nu - t0)
                     break
                 self.q_wh += self.vorige_afname * (q_einde - t0) / 3600
+                self._piek_tellen(self._pk_foto, q_einde - t0)
                 self._kwartier_afsluiten()
                 t0 = q_einde
                 self.q_start, self.q_wh = q_einde, 0.0
         self.vorige_t = nu
         self.vorige_afname = afname
+        self._pk_foto = foto
 
     def _kwartier_afsluiten(self):
         gem = self.q_wh * 4
-        self.db.kwartier_opslaan(self.q_start, gem)
         maand = lokale_tijd(self.q_start, "%Y-%m")
+        vorig = next((p["piek_w"] for p in self.db.maandpieken(2) if p["maand"] == maand), 0)
+        self.db.kwartier_opslaan(self.q_start, gem)
         pieken = {p["maand"]: p for p in self.db.maandpieken(2)}
         if maand in pieken and pieken[maand]["ts"] == self.q_start and gem > FLUVIUS_MINIMUM_W:
             self.gebeurtenis(f"Nieuwe maandpiek: {w_tekst(gem)} om {lokale_tijd(self.q_start)}")
+            u = self._piek_bewaren(gem, vorig)
+            toen = piek.toen_draaide(u) if u else ""
+            if toen and gem > self.settings["doel_w"]:
+                self.gebeurtenis(f"Piekuitleg {lokale_tijd(self.q_start)}: {toen}. {u['advies']}")
             if self.settings.get("melding_nieuwe_piek") and gem > self.settings["doel_w"]:
                 self._melden("📈 Nieuwe maandpiek",
                              f"Het kwartier van {lokale_tijd(self.q_start)} kwam uit op {w_tekst(gem)}, "
-                             f"boven je doel van {w_tekst(self.settings['doel_w'])}.")
+                             f"boven je doel van {w_tekst(self.settings['doel_w'])}."
+                             + (f"\nToen draaide: {toen}." + (f" {u['batterij']}" if u["batterij"] else "") + f"\n💡 {u['advies']}"
+                                if toen else ""))
         self._maandpiek_cache = (0.0, None, 0)
         if gem > self.settings["doel_w"]:
             self.gebeurtenis(f"Kwartier {lokale_tijd(self.q_start)} boven doel: {w_tekst(gem)}")
@@ -4628,6 +4669,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                             lijst.append(rij)
                     s[sleutel] = lijst
                     continue
+                if sleutel == "voorschotten":
+                    s[sleutel] = jaarkost.voorschotten_normaliseren(waarde)
+                    continue
                 if sleutel == "netgebied":
                     if waarde == "" or waarde in tarieven.NETGEBIEDEN:
                         s[sleutel] = waarde
@@ -4710,7 +4754,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
                         continue
-                    if sleutel == "vakantie_tot" and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
+                    if sleutel in ("vakantie_tot", "afrekening_start") and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
                         continue
                     s[sleutel] = w
                 else:
@@ -5038,6 +5082,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "maandpiek": maandpiek,
                 "gemiddelde_12m_w": round(sum(reeks) / len(reeks)) if reeks else None,
                 "cap_kost_maand": None if not reeks else self.cap_kost(sum(reeks) / len(reeks)),
+                "piek_uitleg": self.piek_status(maandpiek),
                 "cap_kost_doel": self.cap_kost(self.settings["doel_w"]),
                 "injprijs_nu": self.injprijs_nu(nu),
                 "contract": self.actief_contract(nu),
@@ -5101,7 +5146,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             self._kosten_bewaren()
             return {"programma": "Kwartiermeester", "versie": VERSIE, "datum": lokale_tijd(time.time(), "%Y-%m-%d %H:%M"),
                     "instellingen": {k: v for k, v in self.settings.items() if k != "toegang_pin"},
-                    "geschiedenis": self.db.alles()}
+                    "geschiedenis": self.db.alles(), "facturen": self.facturen()}
 
     def herstellen(self, data):
         inst = data.get("instellingen") if isinstance(data, dict) else None
@@ -5113,6 +5158,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.db.alles_terugzetten(data["geschiedenis"])
                 self.kosten = None  # opnieuw inlezen
                 self._maandpiek_cache = (0.0, None, 0)
+        self.facturen_terugzetten(data.get("facturen"))
         self.gebeurtenis(f"Instellingen teruggezet uit back-up van {data.get('datum', '?')}")
         return uit
 
@@ -5543,6 +5589,8 @@ def maak_handler(regelaar):
                 return self._json(regelaar.db.kwartieren(time.time() - uren * 3600))
             if url.path == "/api/maandpieken":
                 return self._json(regelaar.db.maandpieken(13))
+            if url.path == "/api/piekuitleg":
+                return self._json(regelaar.piek_overzicht())
             if url.path == "/api/export.csv":
                 soort = parse_qs(url.query).get("soort", ["dagen"])[0]
                 body = regelaar.export_csv(soort).encode("utf-8")
@@ -5557,6 +5605,14 @@ def maak_handler(regelaar):
                                   else regelaar.wat_als(dagen))
             if url.path == "/api/fluvius":
                 return self._json(regelaar.fluvius_vergelijken())
+            if url.path == "/api/jaarkost":
+                return self._json(regelaar.jaarkost())
+            if url.path == "/api/factuur":
+                id_ = (parse_qs(url.query).get("id") or [""])[0]
+                try:
+                    return self._json(regelaar.factuur_controle(id_) if id_ else {"facturen": regelaar.facturen()})
+                except ValueError as e:
+                    return self._json({"fout": str(e)}, 400)
             if url.path == "/api/zelfcontrole":
                 return self._json(regelaar.zelfcontrole())
             if url.path == "/api/dashboard.yaml":
@@ -5603,7 +5659,7 @@ def maak_handler(regelaar):
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
             if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren",
-                       "/api/zon_normaal") and \
+                       "/api/zon_normaal", "/api/factuur") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5658,6 +5714,16 @@ def maak_handler(regelaar):
                     lengte = int(self.headers.get("Content-Length", 0))
                     data = json.loads(self.rfile.read(lengte) or b"{}")
                     return self._json(regelaar.waak_negeren([str(x) for x in data.get("entiteiten") or []][:50], data.get("aan", True)))
+                except (ValueError, TypeError, AttributeError) as e:
+                    return self._json({"fout": str(e)}, 400)
+            if pad == "/api/factuur":
+                try:
+                    lengte = int(self.headers.get("Content-Length", 0))
+                    data = json.loads(self.rfile.read(lengte) or b"{}")
+                    if data.get("weg"):
+                        regelaar.factuur_verwijderen(str(data["weg"]))
+                        return self._json({"ok": True})
+                    return self._json(regelaar.factuur_controle(regelaar.factuur_bewaren(data.get("factuur"))["id"]))
                 except (ValueError, TypeError, AttributeError) as e:
                     return self._json({"fout": str(e)}, 400)
             if pad == "/api/testmelding":

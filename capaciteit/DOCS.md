@@ -162,6 +162,12 @@ verhoogde rechten nodig; of een eigen number-entiteit). *Instellingen → Negati
 Staat er deze maand al een hogere piek, dan stuurt hij tot net onder die piek (tot het maximum dat je
 instelt): dat kost niets extra. Volgende maand begint hij weer bij je gewone doel.
 
+### Uitleg bij een nieuwe piek
+Komt een kwartier boven je doel uit en is het de hoogste van de maand, dan krijg je te zien wat er toen draaide, wat
+je batterij deed en wat genoeg was geweest om eronder te blijven. Toestellen zonder meter staan samen onder *Rest van
+het huis*. Geef een toestel een slimme stekker (*Instellingen → Verbruikers*) om het apart te zien. ± = geschat.
+*Verbruik → Wat veroorzaakte je pieken?*
+
 ### Vertrekschema per wagen
 Per wagen en per weekdag een vertrektijd en laaddoel. Staat die wagen aan de laadpaal, dan plant hij de
 goedkoopste kwartieren tot dan – ook in Zon-modus. *Laadpaal → Wagens.*
@@ -202,6 +208,27 @@ injectietarief, capaciteitskost, laadsessies, voorverwarmen, pieken per uur, mel
 
 - **Automatische back-up:** de add-on heeft nu toegang tot de map `share`. Daarom vraagt Home Assistant bij het bijwerken misschien om de add-on opnieuw op te bouwen. De back-ups staan in `share/kwartiermeester`.
 - **Dashboard:** het dashboard gebruikt de entiteiten van het MQTT-apparaat Kwartiermeester. Zonder MQTT werkt het niet.
+
+## Factuurcontrole
+
+Tabblad **Analyse → Factuurcontrole**. Vul de periode van je afrekening in en de regels die je wilt nakijken. Lege velden worden overgeslagen.
+
+- **Alleen stroom**, en het totaal vóór aftrek van je voorschotten. Duid aan of de bedragen op je factuur met of zonder btw staan; het totaal is altijd met btw, de vergoeding voor teruglevering is zonder.
+- **Verbruik en pieken** komen van je Fluvius-kwartiertotalen als je die ingelezen hebt, anders uit de eigen metingen. Lees ze best eerst in.
+- **Prijs per kWh:** elk kwartier × de EPEX-prijs van toen × je contractformule. De vergelijking gebeurt op de kWh van je factuur, zodat een verschil in kWh en een verschil in prijs apart te zien zijn.
+- **Afwijking:** meer dan ongeveer 3 % en € 2. Pas je daarna je contract aan bij Instellingen → Prijzen, klik dan opnieuw op **Vergelijken**.
+- **Niet te beoordelen** betekent dat er gegevens of tarieven ontbreken. Onder de tabel staat welke.
+
+## Verwachte jaarkost en voorschot
+
+Tabblad **Verbruik → Verwachte jaarkost**. Vul je voorschot per maand in en de eerste dag van je afrekeningsjaar (de dag na de einddatum van je laatste jaarafrekening). Die datum schuift elk jaar vanzelf door. Verandert je voorschot, voeg dan een regel toe met de datum vanaf wanneer het nieuwe bedrag geldt.
+
+- **Voorbije dagen:** zelfde berekening als de factuurcontrole.
+- **Komende dagen:** dezelfde weekdag een jaar eerder, bijgesteld met hoe je laatste zes weken afwijken van een jaar geleden, aan de EPEX-prijzen van toen en je huidige contractformule. Dat verschil telt minder mee hoe verder de dag ligt.
+- **Capaciteitstarief:** de komende maanden krijgen je gemiddelde maandpiek van de laatste 12 maanden.
+- **Gas:** de gemeten m³, en voor de komende maanden de graaddagen van een normaal jaar (KMI, Ukkel). Daarvoor zijn een gasmeter en een buitentemperatuur nodig.
+- **Marge:** op wat nog moet komen rekent Kwartiermeester 40 % speling voor stroom, en 15 % voor gas en voor het capaciteitstarief. De marge wordt dus kleiner naarmate het jaar vordert. Ligt je voorschot binnen de helft van die marge, dan heet het "klopt ongeveer".
+- **Grote verandering** (nieuwe batterij, auto of warmtepomp): die kent hij pas als ze in je verbruik zit. De schatting past zich dan in de weken erna aan.
 
 ## Delen met de maker
 
