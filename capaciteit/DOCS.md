@@ -72,6 +72,22 @@ Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de 
 
 Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
 
+## Lamp die je verbruik toont
+
+Onder **Instellingen → Lamp** kies je een of meer kleurenlampen die tonen hoeveel stroom je van het net haalt:
+
+- 🟢 je levert terug aan het net
+- ⚪ bijna niets van of naar het net (tot 30 W)
+- 🔵 tot 2.500 W van het net
+- 🟡 van 2.500 tot 4.000 W
+- 🔴 meer dan 4.000 W, of fel rood: je kwartierpiek dreigt boven je doel te gaan, dus zet er nu beter geen groot toestel bij
+
+De grenzen en de helderheid (overdag, 's avonds en 's nachts) kan je aanpassen. Met **Groen bij goedkope stroom** wordt de lamp ook groen bij een negatieve prijs of in het goedkoopste kwart van de komende 24 uur, zolang ze anders wit of blauw zou zijn.
+
+Een kleur verandert pas als ze enkele seconden aanhoudt. Zet je de lamp zelf uit, dan blijft ze uit tot de kleur of helderheid weer verandert. Helemaal uitzetten kan met de schakelaar bovenaan, of met **Netlamp** in Home Assistant. Tussen 4 en 5 uur 's nachts verandert de lamp niet, en in testmodus stuurt Kwartiermeester ze niet.
+
+**Kom je van de Node-RED-flow "RGB Netverbruik indicator"?** Zet die flow uit zodra de lamp hier aan staat. Ook de meldingen uit die flow zitten in Kwartiermeester: negatieve prijs en weer normaal, batterij vol met zon, en batterij laadt met zon of van het net.
+
 ## Als een meting stilvalt
 
 Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling, energietellers, gas en buitentemperatuur. Valt er een stil, dan krijg je één melding (onderwerp **Problemen**) en zie je op het overzicht wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan krijg je dat ook te horen.

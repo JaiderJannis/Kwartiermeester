@@ -708,6 +708,7 @@
       <button type="button" data-sec="batterij"><span>🔋</span>Batterij</button>
       <button type="button" data-sec="verbruikers"><span>🧺</span>Verbruikers</button>
       <button type="button" data-sec="negatief"><span>➖</span>Negatieve prijzen</button>
+      <button type="button" data-sec="lamp"><span>💡</span>Lamp</button>
       <button type="button" data-sec="meldingen"><span>🔔</span>Meldingen</button>
       <button type="button" data-sec="ha"><span>🏠</span>Home Assistant</button>
       <button type="button" data-sec="app"><span>📱</span>App en pincode</button>
@@ -963,6 +964,27 @@
         <div class="switch"><label>🔔 Melding bij negatieve prijs</label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
       </div>
       </div>
+      <div class="inst-sec" data-sec="lamp" hidden>
+      <div class="card">
+        <h2>Lamp die je verbruik toont <span class="saved">Opgeslagen ✓</span></h2>
+        <div class="sub">Een of meer kleurenlampen tonen hoeveel stroom je nu van het net haalt. Zet je een lamp zelf uit, dan blijft ze uit tot de kleur of helderheid weer verandert.</div>
+        <div class="switch"><label>Aan <span class="hint">uitzetten dooft de lampen</span></label><label class="toggle"><input type="checkbox" data-k="lamp_actief"><span></span></label></div>
+        <div class="status" id="lamp-status">–</div>
+        <div class="sub" style="margin:6px 0 10px">Stuurt een automatisering of Node-RED dezelfde lamp? Zet die uit, anders werken ze elkaar tegen.</div>
+        <h3>Welke lampen?</h3>
+        <div id="lamp-lijst" class="gsm-lijst"></div>
+        <h3>Kleuren</h3>
+        <div class="sub" id="lamp-legende" style="line-height:1.9"></div>
+        <div class="f"><label>Geel boven <span class="hint">W van het net</span></label><input type="number" step="100" min="100" data-k="lamp_geel_w"></div>
+        <div class="f"><label>Rood boven <span class="hint">W van het net</span></label><input type="number" step="100" min="200" data-k="lamp_rood_w"></div>
+        <div class="switch"><label>⚡ Fel rood als de kwartierpiek dreigt <span class="hint">ook als je op dat moment zelf weinig verbruikt; van 23 tot 5 uur niet feller dan anders</span></label><label class="toggle"><input type="checkbox" data-k="lamp_piek"><span></span></label></div>
+        <div class="switch"><label>💶 Groen bij goedkope stroom <span class="hint">in plaats van wit of blauw, bij een negatieve prijs of in het goedkoopste kwart van de komende 24 uur</span></label><label class="toggle"><input type="checkbox" data-k="lamp_goedkoop"><span></span></label></div>
+        <h3>Helderheid</h3>
+        <div class="f"><label>Overdag <span class="hint">%, van 5 tot 21 uur</span></label><input type="number" step="5" min="1" max="100" data-k="lamp_dag_pct"></div>
+        <div class="f"><label>'s Avonds <span class="hint">%, van 21 tot 23 uur</span></label><input type="number" step="5" min="1" max="100" data-k="lamp_avond_pct"></div>
+        <div class="f"><label>'s Nachts <span class="hint">%, van 23 tot 5 uur; tussen 4 en 5 uur verandert de lamp niet</span></label><input type="number" step="5" min="1" max="100" data-k="lamp_nacht_pct"></div>
+      </div>
+      </div>
       <div class="inst-sec" data-sec="meldingen" hidden>
       <div class="card">
         <h2>Meldingen <span class="saved">Opgeslagen ✓</span></h2>
@@ -979,7 +1001,7 @@
         <div class="switch"><label>☀️ Batterij laadt met zon, en batterij vol <span class="hint">hoogstens één keer per dag</span></label><label class="toggle"><input type="checkbox" data-k="m_batterij_zon"><span></span></label></div>
         <div class="switch"><label>📄 Contract loopt af of wordt gewisseld</label><label class="toggle"><input type="checkbox" data-k="m_contract"><span></span></label></div>
         <div class="switch"><label>🔋 Batterij laadt goedkoop of spaart voor later</label><label class="toggle"><input type="checkbox" data-k="m_batterij"><span></span></label></div>
-        <div class="switch"><label>➖ Negatieve stroomprijs</label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
+        <div class="switch"><label>➖ Negatieve stroomprijs <span class="hint">en als ze weer normaal is</span></label><label class="toggle"><input type="checkbox" data-k="m_neg"><span></span></label></div>
         <div class="switch"><label>🧺 Goed moment voor wasmachine, droogkast…</label><label class="toggle"><input type="checkbox" data-k="m_taken"><span></span></label></div>
         <div class="switch"><label>🔌 Grootverbruikers aan/uit</label><label class="toggle"><input type="checkbox" data-k="m_verbruikers"><span></span></label></div>
         <div class="switch"><label>🌙 Vergeten airco uitgezet <span class="hint">door de nachtcontrole, of als dat niet lukte</span></label><label class="toggle"><input type="checkbox" data-k="m_airco"><span></span></label></div>
@@ -1454,6 +1476,29 @@ function tekenNacht(s) {
     : !n.aantal ? "Geen enkele airco doet mee. Zet hierboven bij een airco <b>'s Nachts uitzetten</b> aan."
     : !n.aan ? "Staat uit." : `${wat} ${n.aantal === 1 ? "1 airco doet" : n.aantal + " airco's doen"} mee. ${nachtLaatst(n)}`;
 }
+// Netlamp: welke lampen, en wat ze nu tonen
+const LAMP_BOL = {wit: "⚪", groen: "🟢", blauw: "🔵", geel: "🟡", rood: "🔴"};
+const LAMP_REDEN = {piek: "kwartierpiek dreigt", injectie: "je levert terug", goedkoop: "goedkope stroom"};
+function tekenLamp(s) {
+  const ins = s.instellingen, l = s.lamp, el = $("lamp-lijst"), gekozen = ins.lamp_entiteiten || [];
+  if (!l) return;
+  $("lamp-status").innerHTML = !ins.lamp_actief ? "Staat uit." : !gekozen.length ? "Kies hieronder minstens één lamp."
+    : !l.kleur ? "Wacht op een meting van het net."
+    : `Nu ${LAMP_BOL[l.kleur]} <b>${l.kleur}</b> op ${l.pct} %${LAMP_REDEN[l.reden] ? ": " + LAMP_REDEN[l.reden] : ""}.`
+      + (s.testmodus ? " Testmodus: de lamp zelf verandert niet." : l.pauze ? " Tussen 4 en 5 uur verandert de lamp niet." : "")
+      + (l.fout ? ` <span class="bad-t">De laatste opdracht mislukte: ${esc(l.fout)}</span>` : "");
+  const g = fmtW(ins.lamp_geel_w), r = fmtW(ins.lamp_rood_w);
+  $("lamp-legende").innerHTML = `🟢 je levert terug aan het net<br>⚪ bijna niets van of naar het net (tot 30 W)<br>🔵 tot ${g} W van het net<br>🟡 van ${g} tot ${r} W<br>🔴 meer dan ${r} W${ins.lamp_piek ? ", of er dreigt een kwartierpiek" : ""}`;
+  const lampen = [...((E && E.light) || [])].sort((a, b) => gekozen.includes(b.id) - gekozen.includes(a.id) || b.kleur - a.kleur || a.naam.localeCompare(b.naam));
+  gekozen.filter(id => !lampen.some(x => x.id === id)).forEach(id => lampen.unshift({id, naam: id, kleur: true}));
+  const sleutel = JSON.stringify([lampen, gekozen]);
+  if (el.dataset.sleutel === sleutel || el.contains(document.activeElement)) return;
+  el.dataset.sleutel = sleutel;
+  el.innerHTML = lampen.length ? lampen.map(x => `<div class="switch"><label>${esc(x.naam)} <span class="hint">${esc(x.id)}${x.kleur ? "" : " · kan geen kleuren tonen"}</span></label><label class="toggle"><input type="checkbox" data-lamp="${esc(x.id)}" ${gekozen.includes(x.id) ? "checked" : ""}><span></span></label></div>`).join("")
+    : `<div class="sub">Geen lampen gevonden in Home Assistant.</div>`;
+  el.querySelectorAll("[data-lamp]").forEach(cb => cb.addEventListener("change", () =>
+    post({lamp_entiteiten: [...el.querySelectorAll("[data-lamp]:checked")].map(x => x.dataset.lamp)}, cb)));
+}
 function tekenAirco(s) {
   const lijst = s.aircos || [], kaart = $("airco-kaart");
   $("tab-airco").hidden = !lijst.length || VERBORGEN.has("airco");
@@ -1676,6 +1721,7 @@ function opties(items, huidig) {
 async function laadEntiteiten() { try { E = await (await fetch("api/entiteiten")).json(); vulEntiteiten(); } catch {} }
 function vulEntiteiten() {
   if (!S) return;
+  tekenLamp(S);
   document.querySelectorAll("select[data-dom]").forEach(sel => {
     if (bewerkt.has(sel.dataset.k)) return;
     const huidig = S.instellingen[sel.dataset.k] || "";
@@ -1772,7 +1818,7 @@ function render(s) {
   $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
   tekenKlok(s, kleur);
   tekenStroom(s);
-  tekenAirco(s); tekenNacht(s);
+  tekenAirco(s); tekenNacht(s); tekenLamp(s);
   if ($("net-bron")) $("net-bron").innerHTML = s.net_bron === "hoofd" ? `Netvermogen = afname − injectie. Valt dat weg, dan neemt de netmeter het over.`
     : s.net_bron === "reserve" ? `<span class="bad-t">Afname/injectie niet leesbaar – de netmeter wordt nu als reserve gebruikt (${esc(s.net_sensoren)}).</span>`
     : `Leeg = de netmeter uit de add-on-configuratie${s.net_sensoren ? ` (${esc(s.net_sensoren)})` : ""}. Die blijft altijd de reserve.`;
