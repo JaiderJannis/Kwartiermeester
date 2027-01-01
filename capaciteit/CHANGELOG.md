@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 5.56.0
+- **Wat rijden kost** (tabblad Laadpaal): per wagen de kost per 100 km over de laatste 30 dagen of het laatste jaar. Je ziet het gemengd zoals je echt laadde, en apart op alleen netstroom en op alleen eigen stroom (zon en thuisbatterij), met de teruglevering die je daarvoor misliep.
+- Het laadverlies telt mee: gemeten uit je eigen laadsessies als de wagen een batterijsensor heeft, anders geschat op 10 %. Kies bij de wagen ook de kilometerstand, dan rekent Kwartiermeester met je echte verbruik.
+
 ## 5.55.0
 - **Herinnering om de auto in te steken.** Elke avond om 20 u kijkt Kwartiermeester of een wagen die binnen de 30 uur vertrekt nog moet laden en niet aan de laadpaal hangt. Dan krijg je één melding met het vertrekuur en het batterij-%. Hangt de andere wagen eraan, dan zegt hij dat je moet wisselen.
 - **Tip bij veel zon:** is er morgen minstens 8 kWh zon over (na je huis en de thuisbatterij) en hangt er geen wagen aan de laadpaal, dan zegt hij welke wagen je best aanhangt.

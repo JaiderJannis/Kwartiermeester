@@ -236,6 +236,8 @@
   .bespaar .totaal .label, .bespaar .totaal .sub { color: rgba(255,255,255,.8); }
   .bespaar .totaal .big { color: var(--geel); }
   @media (max-width: 800px) { .bespaar { grid-template-columns: 1fr 1fr; } }
+  .bespaar.rk { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 800px) { .bespaar.rk { grid-template-columns: 1fr 1fr; } .bespaar.rk .totaal { grid-column: 1 / -1; } }
   .schema { display: grid; grid-template-columns: 30px 44px minmax(0, 1fr) 92px; gap: 6px 10px; align-items: center; margin: 6px 0 10px; }
   .schema .dag { font-weight: 650; }
   .schema input[type=time] { width: 100%; box-sizing: border-box; }
@@ -503,6 +505,12 @@
           <div class="sub" id="wv-vertrek-res"></div>
         </details>
       </div>
+    </div>
+    <div class="card" id="rk-kaart" style="margin-top:14px;display:none">
+      <div class="wv-kop"><h2 style="margin:0">🛣️ Wat rijden kost</h2>
+        <div class="seg periode" id="rk-periode" style="grid-template-columns:1fr 1fr"><button data-d="30" class="on">30 dagen</button><button data-d="365">1 jaar</button></div></div>
+      <div id="rk-lijst"></div>
+      <div class="sub" style="margin-top:12px">Alleen stroom die je thuis laadt, aan je prijs op dat moment en met het laadverlies erbij. Eigen stroom is zon en thuisbatterij en telt als gratis; "misgelopen" is wat je gemiddeld had gekregen als je die stroom had teruggeleverd.</div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>🔌 Laadsessies <span class="legend"><a href="api/export.csv?soort=sessies" download>CSV voor Excel</a></span></h2>
@@ -2866,7 +2874,23 @@ function tekenVertrek(s, w) {
   }));
 }
 
-let sessiesT = 0;
+let sessiesT = 0, rkDagen = "30", rkData = [];
+function toonRijkost() {
+  $("rk-kaart").style.display = rkData.length ? "" : "none";
+  const vak = (titel, v, sub, kl = "") => `<div class="${kl}"><div class="label">${titel}</div><div class="big">${v == null ? "–" : euro(v, 2)}</div><div class="sub">${sub}</div></div>`;
+  $("rk-lijst").innerHTML = rkData.map(w => {
+    const p = w.perioden[rkDagen];
+    const uitleg = `${nl(w.verbruik, 1)} kWh/100 km (${w.verbruik_gemeten ? "gemeten" : "ingesteld"}) + ${w.verlies_pct} % laadverlies (${w.verlies_gemeten ? "gemeten" : "geschat"})`;
+    return `<h3>${esc(w.naam)} <span class="sub" style="font-weight:400">${uitleg}</span></h3>` + (p ? `<div class="bespaar rk">` +
+      vak("Kost per 100 km", p.kost, `${nl(p.kwh, 0)} kWh geladen, goed voor ± ${nl(p.km, 0)} km`, "totaal") +
+      vak("🔌 Op netstroom", p.net, p.net == null ? "niets van het net geladen" : `per 100 km · ${100 - p.zon_pct} % van het laden`) +
+      vak("☀️ Op eigen stroom", p.gemist == null ? null : 0, p.gemist == null ? "geen eigen stroom geladen" : `per 100 km · ${p.zon_pct} % van het laden${p.gemist >= 0.01 ? ` · ${euro(p.gemist, 2)} misgelopen` : ""}`) +
+      `</div>` : `<div class="sub">Nog niet thuis geladen in deze periode.</div>`);
+  }).join("");
+}
+document.querySelectorAll("#rk-periode button").forEach(b => b.addEventListener("click", () => {
+  rkDagen = b.dataset.d; document.querySelectorAll("#rk-periode button").forEach(x => x.classList.toggle("on", x === b)); toonRijkost();
+}));
 function lokaleMaand() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
 function rapLink() { $("rap-link").href = `rapport/laden?maand=${encodeURIComponent($("rap-maand").value || lokaleMaand())}&wagen=${encodeURIComponent($("rap-wagen").value || "")}`; }
 document.addEventListener("change", e => { if (e.target && (e.target.id === "rap-maand" || e.target.id === "rap-wagen")) rapLink(); });
@@ -2875,6 +2899,7 @@ async function laadSessies(forceer) {
   sessiesT = Date.now();
   let d; try { d = await (await fetch("api/sessies")).json(); } catch { return; }
   const maandNaam = m => { const [j, mm] = m.split("-"); return new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"}); };
+  rkData = d.rijden || []; toonRijkost();
   const rm = $("rap-maand"), rw = $("rap-wagen");
   const maanden = [...new Set([lokaleMaand(), ...d.maanden.map(m => m.maand)])].sort().reverse();
   const wagens = [...new Set(d.maanden.map(m => m.wagen))];
