@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.58.0
+- **De kost van de auto en van netladen bleef op € 0 staan** als je een afnameteller (kWh) gekoppeld had. Dat is opgelost. "Opgeleverd" (batterij en slim laden) was daardoor te hoog en wordt dus lager.
+- Voorbije dagen worden bij de eerste start aangevuld, met de prijs van de kwartieren waarin geladen werd. Zijn die kwartieren niet bewaard, dan telt de gemiddelde netprijs van die dag.
+- Wat de batterij aan het net verkocht, werd niet geteld als je een injectieteller had. Dat telt vanaf nu mee; vroegere verkoop is niet meer te achterhalen.
+
 ## 5.57.0
 - **Verbruik en kost per toestel** (tabblad Verbruikers): per maand hoeveel kWh elk toestel met een vermogensensor (slimme stekker) verbruikte en wat dat kostte, het duurste bovenaan. Je ziet ook hoeveel er van de zon, de batterij en het net kwam, en wat hetzelfde verbruik zonder zon en batterij gekost had.
 - Airco's zonder meter tellen mee met het vermogen dat je zelf invulde. Daar staat "schatting" bij.
