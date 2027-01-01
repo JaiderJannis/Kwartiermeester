@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.55.0
+- **Herinnering om de auto in te steken.** Elke avond om 20 u kijkt Kwartiermeester of een wagen die binnen de 30 uur vertrekt nog moet laden en niet aan de laadpaal hangt. Dan krijg je één melding met het vertrekuur en het batterij-%. Hangt de andere wagen eraan, dan zegt hij dat je moet wisselen.
+- **Tip bij veel zon:** is er morgen minstens 8 kWh zon over (na je huis en de thuisbatterij) en hangt er geen wagen aan de laadpaal, dan zegt hij welke wagen je best aanhangt.
+- Het uur kiezen of uitzetten doe je bij Instellingen → Meldingen. Daar zie je ook per wagen of hij aan de laadpaal hangt. Wie enkel meldingen over zijn eigen wagen wil, krijgt ook enkel daarvoor een herinnering.
+
 ## 5.54.0
 - **Uitleg bij elke nieuwe piek.** Je ziet wat er in dat kwartier draaide (auto, airco's, toestellen met een meter, de rest van het huis), wat je batterij deed en wat de piek had voorkomen. Bijvoorbeeld: de auto trager laden, of wat meer in de batterij overhouden.
 - De uitleg staat in de melding "Nieuwe maandpiek", op het Overzicht bij Hoogste kwartier deze maand, in het logboek en op het tabblad Verbruik bij **Wat veroorzaakte je pieken?**
