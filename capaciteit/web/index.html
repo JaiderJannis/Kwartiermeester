@@ -1541,6 +1541,7 @@ function tekenLamp(s) {
     : !l.kleur ? "Wacht op een meting van het net."
     : `Nu ${LAMP_BOL[l.kleur]} <b>${l.kleur}</b> op ${l.pct} %${LAMP_REDEN[l.reden] ? ": " + LAMP_REDEN[l.reden] : ""}. Net nu: ${s.net_w < 0 ? `je levert ${fmtW(-s.net_w)} W terug` : `${fmtW(s.net_w || 0)} W afname`}.`
       + (s.testmodus ? " Testmodus: de lamp zelf verandert niet." : l.pauze ? " Tussen 4 en 5 uur verandert de lamp niet." : "")
+      + ((l.weg || []).length ? ` <span class="bad-t">Niet bereikbaar in Home Assistant: ${esc(l.weg.map(id => (((E && E.light) || []).find(x => x.id === id) || {}).naam || id).join(", "))}. Kijk of de lamp stroom en wifi heeft. Zodra ze terug is, krijgt ze vanzelf weer de juiste kleur.</span>` : "")
       + (l.strijd ? ` <span class="bad-t">Iets anders verandert de kleur telkens. Staat de flow in Node-RED of een automatisering nog aan?</span>` : "")
       + (l.fout ? ` <span class="bad-t">De laatste opdracht mislukte: ${esc(l.fout)}</span>` : "");
   const g = fmtW(ins.lamp_geel_w), r = fmtW(ins.lamp_rood_w);

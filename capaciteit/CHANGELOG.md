@@ -1,9 +1,12 @@
 # Wijzigingen
 
-## 5.50.0
+## 5.57.0
 - **Verbruik en kost per toestel** (tabblad Verbruikers): per maand hoeveel kWh elk toestel met een vermogensensor (slimme stekker) verbruikte en wat dat kostte, het duurste bovenaan. Je ziet ook hoeveel er van de zon, de batterij en het net kwam, en wat hetzelfde verbruik zonder zon en batterij gekost had.
 - Airco's zonder meter tellen mee met het vermogen dat je zelf invulde. Daar staat "schatting" bij.
 - Het tellen begint bij deze versie; eerdere maanden zijn er niet.
+
+## 5.51.0
+- **Je ziet het als een netlamp onbereikbaar is** (bv. een ESPHome-lamp zonder wifi), bij Instellingen → Lamp en in het logboek. Komt ze terug, dan krijgt ze vanzelf weer de juiste kleur. Vroeger bleef ze uit of op de oude kleur tot er iets veranderde.
 
 ## 5.44.0
 - **De lamp verkleurt vloeiend** in plaats van ineens, ook als ze dat zelf niet kan. Standaard duurt dat 3 seconden; aanpassen kan bij Instellingen → Lamp (0 = meteen).

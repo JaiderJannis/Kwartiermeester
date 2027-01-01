@@ -23,7 +23,8 @@ log = logging.getLogger("capaciteit")
 NUL_BAND_W = 30        # zo dicht bij 0 W is het "niets van of naar het net"
 STABIEL_S = 4          # zo lang moet een nieuwe kleur aanhouden voor de lamp verandert
 GROEN_NA_S = 30        # zo lang terugleveren voor de lamp groen wordt; tot dan wit
-NAKIJKEN_S = 30        # zo vaak kijken of de lamp de gevraagde kleur toont
+NAKIJKEN_S = 30        # zo lang na een opdracht (en daarna telkens) de kleur van de lamp nakijken
+BEREIKBAAR_S = 10      # zo vaak kijken of de lampen bereikbaar zijn
 MAX_HERSTEL = 3        # zo vaak na elkaar verbeteren; daarna stuurt blijkbaar iets anders de lamp ook
 STAP_S = 0.3           # tussen twee tussenkleuren, voor lampen die zelf niet vloeiend kunnen verkleuren
 KAN_OVERGANG = 32      # Home Assistant: LightEntityFeature.TRANSITION
@@ -69,6 +70,8 @@ class LampMixin:
         self._lamp_wacht_tot = 0.0
         self._lamp_terug_sinds = None
         self._lamp_nagekeken = 0.0
+        self._lamp_gekeken = 0.0
+        self.lamp_weg = []        # lampen die Home Assistant niet kan bereiken (bv. een ESPHome-lamp zonder wifi)
         self._lamp_herstel_n = 0
         self.lamp_strijd = False  # iets anders (bv. Node-RED) zet de lamp telkens weer anders
 
@@ -136,6 +139,7 @@ class LampMixin:
                 self.lamp_kleur, self.lamp_reden = nieuw
                 self._lamp_kandidaat = None
         elif not lampen:
+            self.lamp_weg = []
             self.lamp_kleur, self.lamp_reden, self._lamp_kandidaat = None, "", None
         if self.ha.droog or self._lamp_bezig or nu < self._lamp_wacht_tot:
             return
@@ -153,16 +157,49 @@ class LampMixin:
             self._lamp_opdracht("turn_on", {"entity_id": lampen, "rgb_color": doel["rgb"],
                                             "brightness_pct": doel["pct"]}, doel)
             self._lamp_nagekeken, self._lamp_herstel_n, self.lamp_strijd = nu, 0, False
-        elif nu - self._lamp_nagekeken >= NAKIJKEN_S and not self.lamp_strijd:
-            self._lamp_nagekeken = nu
-            self._lamp_nakijken(doel)
+            self._lamp_gekeken = nu
+        elif nu - self._lamp_gekeken >= BEREIKBAAR_S:
+            self._lamp_gekeken = nu
+            kleur = nu - self._lamp_nagekeken >= NAKIJKEN_S and not self.lamp_strijd
+            if kleur:
+                self._lamp_nagekeken = nu
+            self._lamp_nakijken(doel, kleur)
 
-    def _lamp_nakijken(self, doel):
+    def _lamp_bereikbaar(self, doel):
+        """Leest de lampen: {id: toestand} van wie bereikbaar is. Een opdracht aan een onbereikbare lamp gaat in Home
+        Assistant stil verloren; komt ze terug, dan krijgt ze haar kleur opnieuw, ook als ze uit terugkomt."""
+        st, weg = {}, []
+        for x in doel["lampen"]:
+            try:
+                t = self.ha.toestand(x)
+            except RuntimeError as e:
+                if "HTTP 404" not in str(e):
+                    raise
+                t = {"state": "unavailable"}  # bestaat niet (meer) in Home Assistant
+            if t.get("state") in ("unavailable", "unknown", None):
+                weg.append(x)
+            else:
+                st[x] = t
+        nieuw = [x for x in weg if x not in self.lamp_weg]
+        terug = [x for x in self.lamp_weg if x in st]
+        if nieuw:
+            self.gebeurtenis(f"Netlamp niet bereikbaar in Home Assistant: {', '.join(nieuw)}")
+        if terug:
+            self.ha.dienst("light", "turn_on", {"entity_id": terug, "rgb_color": doel["rgb"],
+                                                "brightness_pct": doel["pct"]})
+            self.gebeurtenis(f"Netlamp weer bereikbaar: {', '.join(terug)}")
+        self.lamp_weg = weg
+        return {x: t for x, t in st.items() if x not in terug}
+
+    def _lamp_nakijken(self, doel, kleur=True):
         self._lamp_bezig = True
 
         def doe():
             try:
-                fout = [x for x in doel["lampen"] if not kleur_klopt(self.ha.toestand(x), doel["rgb"])]
+                lampen = self._lamp_bereikbaar(doel)
+                if not kleur:
+                    return
+                fout = [x for x, t in lampen.items() if not kleur_klopt(t, doel["rgb"])]
                 if not fout:
                     self._lamp_herstel_n = 0
                 elif self._lamp_herstel_n >= MAX_HERSTEL:
@@ -237,5 +274,6 @@ class LampMixin:
 
     def lamp_status(self, nu):
         return {"kleur": self.lamp_kleur, "reden": self.lamp_reden, "fout": self.lamp_fout, "strijd": self.lamp_strijd,
+                "weg": [x for x in self.lamp_weg if x in self.settings["lamp_entiteiten"]],
                 "pct": None if self.lamp_kleur is None else self._lamp_pct(nu, self.lamp_reden),
                 "pauze": datetime.fromtimestamp(nu).hour == PAUZE_UUR}
