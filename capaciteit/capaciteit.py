@@ -49,7 +49,7 @@ import waakhond
 import zonalarm
 import zoeker
 
-VERSIE = "5.57.0"
+VERSIE = "5.58.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -3940,20 +3940,64 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         if self.co2_g is not None:
             k["co2_kg"] = k.get("co2_kg", 0.0) + afname * h * self.co2_g / 1000
         inj = self.injprijs_nu(nu)
-        if inj is not None and "injectie" not in t:
-            k["injectie_eur"] += injectie * h * inj
+        if inj is not None:
+            if "injectie" not in t:
+                k["injectie_eur"] += injectie * h * inj
             if self.verkopen_actief:
                 verkocht = min(max(-(self.batt_w or 0.0), 0.0), injectie)
                 k["verkocht_kwh"] += verkocht * h
                 k["verkocht_eur"] += verkocht * h * inj
-        if prijs is not None and "afname" not in t:
-            k["afname_eur"] += afname * h * prijs
+        if prijs is not None:
+            if "afname" not in t:
+                k["afname_eur"] += afname * h * prijs
+            # de teller kent alleen het totaal: het deel van de auto en de batterij altijd uit het vermogen
             k["auto_net_eur"] += lp_net * h * prijs
             k["batterij_net_eur"] += batt_net * h * prijs
         if gem is not None:
             k["auto_ref_eur"] += lp * h * gem
         if nu - self.kosten_laatst_bewaard >= 60:
             self._kosten_bewaren()
+
+    def netkosten_aanvullen(self):
+        """Tot en met 5.57.0 bleef de kost van auto en netladen op 0 staan zodra er een afnameteller gekoppeld was; de
+        kWh werden wel geteld. Die dagen alsnog invullen: de kWh van die dag × de gemiddelde prijs van de kwartieren
+        waarin geladen werd (zonder kwartierdetails: de gemiddelde netprijs van die dag). Mag telkens opnieuw lopen."""
+        paren = (("auto_net_kwh", "auto_net_eur"), ("batterij_net_kwh", "batterij_net_eur"))
+        aangevuld = 0
+        with self.lock:
+            for rij in self.db.kosten_dagen("2000-01-01"):
+                mist = [(kwh, eur) for kwh, eur in paren if (rij.get(kwh) or 0) > 0.05 and not rij.get(eur)]
+                if not mist:
+                    continue
+                begin = datetime.strptime(rij["dag"], "%Y-%m-%d")
+                c = self.actief_contract(begin.timestamp() + 43200) or self.settings
+                gewicht = {"auto_net_eur": [0.0, 0.0], "batterij_net_eur": [0.0, 0.0]}  # kWh, €
+                for d in self.db.details(begin.timestamp(), (begin + timedelta(days=1)).timestamp()):
+                    if d.get("e") is None:
+                        continue
+                    prijs = (d["e"] * c["prijs_vermenigvuldiger"] + c["prijs_opslag"]) * (1 + c["prijs_btw"] / 100)
+                    auto = min(d.get("lp") or 0.0, d.get("a") or 0.0)
+                    batt = min(d.get("bl") or 0.0, max((d.get("a") or 0.0) - auto, 0.0))
+                    for eur, kwh in (("auto_net_eur", auto), ("batterij_net_eur", batt)):
+                        gewicht[eur][0] += kwh
+                        gewicht[eur][1] += kwh * prijs
+                gedaan = False
+                for kwh, eur in mist:
+                    g = gewicht[eur]
+                    if g[0] > 0.01:
+                        prijs = g[1] / g[0]
+                    elif (rij.get("afname_kwh") or 0) > 0 and rij.get("afname_eur"):
+                        prijs = rij["afname_eur"] / rij["afname_kwh"]
+                    else:
+                        continue
+                    rij[eur] = round(rij[kwh] * prijs, 5)
+                    gedaan = True
+                if gedaan:
+                    self.db.kosten_opslaan(rij["dag"], {k: v for k, v in rij.items() if k != "dag"})
+                    aangevuld += 1
+        if aangevuld:
+            self.gebeurtenis(f"Kost van auto en netladen alsnog berekend voor {aangevuld} " + ("dag" if aangevuld == 1 else "dagen"))
+        return aangevuld
 
     def _optellen(self, dagen):
         som = {k: 0.0 for k in KOSTEN_VELDEN}
@@ -5226,6 +5270,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.db.alles_terugzetten(data["geschiedenis"])
                 self.kosten = None  # opnieuw inlezen
                 self._maandpiek_cache = (0.0, None, 0)
+                self.netkosten_aanvullen()
         self.facturen_terugzetten(data.get("facturen"))
         self.gebeurtenis(f"Instellingen teruggezet uit back-up van {data.get('datum', '?')}")
         return uit
@@ -5963,6 +6008,10 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=prijzen_lus, daemon=True).start()
     regelaar.gebeurtenis(f"Gestart (versie {VERSIE})")
+    try:
+        regelaar.netkosten_aanvullen()  # vóór de eerste stap: daarna telt vandaag verder
+    except Exception as e:  # noqa: BLE001
+        log.warning("Kost van auto en netladen aanvullen mislukt: %s", e)
     regelaar.lan_ip = lan_ip_zoeken(cfg)
     regelaar.host_poort = host_poort_zoeken(cfg)
     regelaar.addon_slug = addon_slug_zoeken(cfg)
