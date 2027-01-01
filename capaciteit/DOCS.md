@@ -82,6 +82,17 @@ Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batteri
 
 Slimme stekkers en grootverbruikers staan alleen bij **Instellingen → Controle**, na 24 uur en zonder melding.
 
+## Als je panelen te weinig opbrengen
+
+Elke ochtend vanaf 8 u vergelijkt Kwartiermeester de voorbije zonnige dagen met de zonnevoorspelling (Solcast of Forecast.Solar) en met wat jouw panelen normaal halen. Je hebt daarvoor een zonnevoorspelling en een meting van je zonnepanelen nodig.
+
+- **Vier zonnige dagen na elkaar onder 65 % van normaal, of zes onder 75 %:** melding (onderwerp **Problemen**) en een kader op het overzicht met wat je kan nakijken. Bij bijna geen opbrengst al na twee zonnige dagen.
+- **Normaal** is het midden van je vorige vijftien zonnige dagen, dus een voorspelling die altijd wat te hoog zit geeft geen vals alarm. Daar zijn minstens vijf zonnige dagen voor nodig.
+- **Tellen niet mee:** grijze dagen, periodes waarin de panelen tussendoor toch eens een volle zonnige dag haalden, en uren waarin de omvormer begrensd was of er geen meting was.
+- **Dit is normaal** aanvaardt de lagere opbrengst als nieuwe norm, bv. bij blijvende schaduw.
+
+Eén defect paneel merk je zo niet: dat verschil is te klein. Een volledige rij panelen die uitvalt wel. In de winter zijn er weinig zonnige dagen en duurt het dus langer.
+
 ## App op je gsm
 
 - **Home Assistant-app** (aanbevolen): tik in de zijbalk op Kwartiermeester. Werkt ook buiten huis.

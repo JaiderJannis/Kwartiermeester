@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 5.38.0
+- **Alarm als je panelen te weinig opbrengen.** Elke ochtend vergelijkt Kwartiermeester de voorbije zonnige dagen met de zonnevoorspelling en met wat jouw panelen normaal halen. Blijven ze vier zonnige dagen na elkaar onder 65 % van normaal (of zes onder 75 %), dan krijg je een melding (onderwerp Problemen) en een kader op het overzicht met wat je kan nakijken. Leveren ze bijna niets, dan al na twee zonnige dagen.
+- Grijze dagen tellen niet mee, en uren waarin de omvormer begrensd was door een negatieve prijs of niet gemeten werd ook niet.
+- Brengen de panelen weer normaal op, dan hoor je dat ook. De voorspelling vergeet dan de dagen van het defect.
+- Is de lagere opbrengst blijvend (bv. nieuwe schaduw), kies dan **Dit is normaal**. Uitzetten kan bij Batterij → Zonnevoorspelling.
+- Het versienummer in de add-on zelf stond nog op 5.32.0, waardoor je een melding over een nieuwe versie kon blijven krijgen. Dat is rechtgezet.
+
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
 - Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.

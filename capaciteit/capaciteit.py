@@ -40,9 +40,10 @@ import nacht
 import planner
 import tarieven
 import waakhond
+import zonalarm
 import zoeker
 
-VERSIE = "5.32.0"
+VERSIE = "5.38.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -272,6 +273,7 @@ DEFAULT_SETTINGS = {
     "m_weekrapport": True,     # zondagavond: de week + morgen
     "auto_backup": True,       # elke week een back-up in /share/kwartiermeester
     "zon_correctie": True,     # zonnevoorspelling bijstellen met wat je panelen echt opbrachten
+    "zon_alarm": True,         # waarschuwen als de panelen te weinig opbrengen (zonalarm.py)
     # Veiligheid
     "testmodus": False,             # niets sturen, alleen tonen wat hij zou doen
     "lp_entiteit_veilige_stroom": "",  # Alfen: 'veilige stroom' als Kwartiermeester niets meer stuurt
@@ -801,7 +803,8 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin):
+class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin,
+               zonalarm.ZonAlarmMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -882,6 +885,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         # Auto en zon
         self.auto_soc = None
         self.pv_w = None
+        self.pv_leeg = False  # sensor van de panelen geeft geen waarde (pv_w is dan 0)
         self.net_bron = None
         self.gas_m3 = None
         self.ontlaad_reden = ""
@@ -981,6 +985,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_init()
         self._waak_init()
         self._nacht_init()
+        self._zonalarm_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -1038,6 +1043,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_herstel(st.get("analyse"))
         self._waak_herstel(st.get("waak"))
         self._nacht_herstel(st.get("nacht"))
+        self._zonalarm_herstel(st.get("zonalarm"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1060,6 +1066,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "waak": self._waak_state(),
                 "airco": self.airco,
                 "nacht": self.nacht,
+                "zonalarm": self._zonalarm_state(),
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -1409,7 +1416,9 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 self.lp_w_fout = f"{s['lp_entiteit_vermogen']} niet leesbaar: {e}"
         else:
             self.lp_w = None
-        self.pv_w = max(self._getal_of_none(s.get("entiteit_pv")) or 0.0, 0.0) if s.get("entiteit_pv") else None
+        pv = self._getal_of_none(s["entiteit_pv"]) if s.get("entiteit_pv") else None
+        self.pv_leeg = pv is None
+        self.pv_w = max(pv or 0.0, 0.0) if s.get("entiteit_pv") else None
         if s.get("entiteit_gas") and time.time() - getattr(self, "_gas_gelezen", 0) >= 120:
             self._gas_gelezen = time.time()
             try:
@@ -4474,7 +4483,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Maandrapport mislukt: %s", e)
             for taak in (self._morgen_melden, self._zon_bijhouden, self._prijsalarm, self._weekrapport,
-                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle):
+                         self._auto_backup, self._zelfcontrole_maand, self._netladen_leren, self._waak_controle,
+                         self._zonalarm_controle):
                 try:
                     taak(nu)
                 except Exception as e:  # noqa: BLE001
@@ -4970,6 +4980,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "maanden_gemeten": len(reeks),
                 "controle": self.controle(),
                 "waak": self.waak_status(nu),
+                "zon_alarm": self.zonalarm_status(),
                 "meld_opties": self.meld_opties,
                 "addon": ADDON, "poort": self.host_poort, "lan_ip": self.lan_ip, "addon_slug": self.addon_slug,
                 "pin_ingesteld": bool(self.settings.get("toegang_pin")),
@@ -5517,7 +5528,8 @@ def maak_handler(regelaar):
                 return self._json({"fout": "pincode nodig"}, 401)
             # JSON-routes alleen met Content-Type application/json: zo'n verzoek kan een andere website niet
             # zomaar sturen (de browser vraagt eerst toestemming, en die geven we niet).
-            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren") and \
+            if pad in ("/api/herstel", "/api/zoeken", "/api/instellingen", "/api/nettarief", "/api/meting_negeren",
+                       "/api/zon_normaal") and \
                     not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 return self._json({"fout": "Content-Type application/json verwacht"}, 415)
             if pad == "/api/herstel":
@@ -5564,6 +5576,9 @@ def maak_handler(regelaar):
                     return self._json(regelaar.airco_bedienen(json.loads(self.rfile.read(lengte) or b"{}")))
                 except (ValueError, TypeError, KeyError, RuntimeError) as e:
                     return self._json({"fout": str(e)}, 400)
+            if pad == "/api/zon_normaal":
+                self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+                return self._json(regelaar.zonalarm_normaal())
             if pad == "/api/meting_negeren":
                 try:
                     lengte = int(self.headers.get("Content-Length", 0))
