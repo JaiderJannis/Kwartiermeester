@@ -20,12 +20,35 @@ NETTARIEVEN = {
 }
 # Bijzondere accijns voor gezinnen, €/kWh excl. btw: het bedrag dat op het einde van het jaar geldt
 ACCIJNS = {2026: 0.0422, 2027: 0.0392}
+# Wat een gezin aan heffingen betaalt vanaf een datum, €/kWh excl. btw: bijzondere accijns + bijdrage op de energie
+# (die laatste is op 1 augustus 2026 op nul gezet). Programmawet van 30 mei 2026 en wet van 25 oktober 2026.
+HEFFING_VANAF = (("2026-01-01", 0.04941), ("2026-08-01", 0.0460), ("2026-11-01", 0.0422), ("2027-01-01", 0.0392))
+# Tarief databeheer, € per jaar incl. 6 % btw, gelijk in elk netgebied
+DATABEHEER = {2026: 18.92, 2027: 19.59}
 
 
 def cap_tarief(netgebied, jaar):
     """Capaciteitstarief (€/kW/jaar incl. btw) van een jaar; None als netgebied of jaar niet gekend is."""
     rij = NETTARIEVEN.get(int(jaar), {}).get(netgebied)
     return rij[0] if rij else None
+
+
+def net_kwh(netgebied, jaar):
+    """Nettarief per kWh (excl. btw) van een jaar; None als netgebied of jaar niet gekend is."""
+    rij = NETTARIEVEN.get(int(jaar), {}).get(netgebied)
+    return rij[1] if rij else None
+
+
+def heffing_kwh(dag):
+    """Heffingen per kWh (excl. btw) op een dag 'jjjj-mm-dd'; None als die dag niet in de lijst zit."""
+    if int(dag[:4]) > max(ACCIJNS):
+        return None
+    return next((t for van, t in reversed(HEFFING_VANAF) if van <= dag), None)
+
+
+def databeheer(jaar):
+    """Databeheer per jaar (incl. btw); voor een onbekend jaar dat van het dichtstbijzijnde jaar."""
+    return DATABEHEER[min(DATABEHEER, key=lambda j: abs(j - int(jaar)))]
 
 
 def verschil_kwh(netgebied, jaar):

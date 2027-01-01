@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 5.36.0
+- **🧾 Factuurcontrole** (tabblad Analyse): vul de periode en de bedragen van je afrekening in, en Kwartiermeester legt ze regel per regel naast zijn eigen berekening. Je ziet wat klopt, wat afwijkt en waar het waarschijnlijk aan ligt.
+- **Verkeerde opslag valt op:** wijkt de prijs per kWh af, dan zie je welke opslag bij je factuur past en welke er bij je contract staat.
+- Nettarief, heffingen en databeheer worden vergeleken met de officiële tarieven van 2026 en 2027. Kies daarvoor je netgebied bij Instellingen → Prijzen.
+- Je hoeft niet alles in te vullen. Ingevulde facturen worden bewaard en zitten mee in je back-up.
+- Het programma zelf meldde zich nog als versie 5.32.0. Dat staat weer gelijk met de add-on.
+
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
 - Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.
