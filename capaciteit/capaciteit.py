@@ -36,13 +36,14 @@ from urllib.parse import parse_qs, urlparse
 import analyse
 import bronnen
 import delen
+import insteken
 import nacht
 import planner
 import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.32.0"
+VERSIE = "5.43.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -247,6 +248,10 @@ DEFAULT_SETTINGS = {
     "airco_nacht": False,
     "airco_nacht_uur": "00:30",
     "m_airco": True,           # melding als de nachtcontrole een airco uitzette (of als dat niet lukte)
+    # Insteekherinnering: 's avonds melden als een wagen die vertrekt niet aan de laadpaal hangt (insteken.py)
+    "m_insteken": True,
+    "insteken_uur": "20:00",
+    "insteken_zon": True,      # ook een tip als er morgen veel zon over is
     "samen_airco": True,       # airco's met 'slim' kort voorverwarmen/voorkoelen vlak voor de dure uren
     "bat_spaar_verschil": 20,  # % goedkoper dan de dure uren waarvoor we sparen
     "bat_min_soc": 10,         # onder dit niveau levert de batterij niets meer
@@ -801,7 +806,12 @@ class Prijzen:
 # ---------------------------------------------------------------------------
 #  Regelaar
 # ---------------------------------------------------------------------------
-class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin):
+class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin,
+               insteken.InstekenMixin):
+    VERBONDEN_JA = VERBONDEN_JA
+    vertrek_om = staticmethod(volgende_vertrek)
+    vertrek_van = staticmethod(volgende_vertrek_wagen)
+
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -981,6 +991,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_init()
         self._waak_init()
         self._nacht_init()
+        self._insteken_init()
         self._herstel_state()
 
     # ------------------------------------------------------------------ hulp
@@ -1038,6 +1049,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._analyse_herstel(st.get("analyse"))
         self._waak_herstel(st.get("waak"))
         self._nacht_herstel(st.get("nacht"))
+        self._insteken_herstel(st.get("insteken"))
         if st.get("fasen_actief") in (1, 3):
             self.fasen_actief = st["fasen_actief"]
 
@@ -1060,6 +1072,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
                 "waak": self._waak_state(),
                 "airco": self.airco,
                 "nacht": self.nacht,
+                "insteken": self.insteken,
             })
         except OSError as e:
             log.warning("State bewaren mislukt: %s", e)
@@ -3356,8 +3369,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         nu_m = d.hour * 60 + d.minute
         return (van <= nu_m < tot) if van < tot else (nu_m >= van or nu_m < tot)
 
-    def melding(self, categorie, titel, tekst, wacht_s=120, dringend=False):
-        """Pushmelding naar de gsm voor één onderwerp, met stille uren en zonder spam."""
+    def melding(self, categorie, titel, tekst, wacht_s=120, dringend=False, wagens=None):
+        """Pushmelding naar de gsm voor één onderwerp, met stille uren en zonder spam.
+        wagens = de id's waarover het gaat (anders: de wagen aan de laadpaal), voor wie enkel zijn eigen wagen volgt."""
         s = self.settings
         if not s.get("m_" + categorie, False) or not self._gsms():
             return
@@ -3373,11 +3387,11 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         laatst[categorie + titel] = nu
         self._melding_laatst = laatst
         try:
-            self._naar_gsm(titel, tekst, categorie, dringend, stil=stil)
+            self._naar_gsm(titel, tekst, categorie, dringend, stil=stil, wagens=wagens)
         except Exception as e:  # noqa: BLE001
             log.warning("Melding versturen mislukt: %s", e)
 
-    def _gsm_wil(self, dienst, categorie):
+    def _gsm_wil(self, dienst, categorie, over=None):
         """Wil deze gsm meldingen over dit onderwerp (en deze wagen)?"""
         if categorie == "test":
             return True
@@ -3385,6 +3399,8 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
         if categorie in (f.get("uit") or []):
             return False
         wagens = f.get("wagens") or []
+        if wagens and over:
+            return any(w in wagens for w in over)
         if wagens and categorie in ("laadpaal", "auto"):
             wagen = self.voertuig()
             return bool(wagen and wagen["id"] in wagens)
@@ -3420,9 +3436,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 return
         self.logo_info = "geen toegang tot de Home Assistant-configuratie"
 
-    def _naar_gsm(self, titel, tekst, categorie="algemeen", dringend=False, stil=False):
+    def _naar_gsm(self, titel, tekst, categorie="algemeen", dringend=False, stil=False, wagens=None):
         """Pushmelding via de Home Assistant-app naar alle gekozen gsm's, opgemaakt als Kwartiermeester."""
-        gsms = [g for g in self._gsms() if self._gsm_wil(g, categorie)]
+        gsms = [g for g in self._gsms() if self._gsm_wil(g, categorie, wagens)]
         if not gsms:
             return
         data = {
@@ -4433,6 +4449,10 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             except Exception as e:  # noqa: BLE001
                 log.warning("Nachtcontrole airco's mislukt: %s", e)
             try:
+                self._insteken_controle(nu)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Insteekherinnering mislukt: %s", e)
+            try:
                 self._airco_sturen(nu, ber)
             except Exception as e:  # noqa: BLE001
                 log.warning("Airco sturen mislukt: %s", e)
@@ -4521,6 +4541,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
             oud_batt_max = s["batterij_max_w"]
             oud_plan = (s["lp_plan_actief"], s["lp_plan_kwh"], s["lp_plan_vertrek"])
             oud_nacht = (s["airco_nacht"], s["airco_nacht_uur"])
+            oud_insteken = (s["m_insteken"], s["insteken_uur"])
             for sleutel, waarde in nieuw.items():
                 if sleutel not in DEFAULT_SETTINGS or sleutel in ("batterij_max_handmatig", "auto_zoeken_gedaan"):
                     continue
@@ -4632,7 +4653,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         continue
                     if sleutel in ("lp_plan_vertrek", "m_stil_van", "m_stil_tot") and not re.match(r"^\d{1,2}:\d{2}$", w):
                         continue
-                    if sleutel == "airco_nacht_uur" and not nacht.uur_geldig(w):
+                    if sleutel in ("airco_nacht_uur", "insteken_uur") and not nacht.uur_geldig(w):
                         continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
                         continue
@@ -4662,6 +4683,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 self.gebeurtenis(f"Laadplan: {s['lp_plan_kwh']:.0f} kWh tegen {s['lp_plan_vertrek']}")
             if (s["airco_nacht"], s["airco_nacht_uur"]) != oud_nacht:
                 self._nacht_overslaan(time.time())
+            if (s["m_insteken"], s["insteken_uur"]) != oud_insteken:
+                self._insteken_overslaan(time.time())
+            self._kabel_cache = None
             self.settings_bestand.bewaren(s)
             self._bat_cache = self._voorsp_cache = None
             self._samen_reset()
@@ -4963,6 +4987,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                 "nettarief": self.nettarief_voorstel(),
                 "aircos": self.aircos_status(),
                 "airco_nacht": self.nacht_status(),
+                "insteken": self.insteken_status(nu),
                 "meetpunten": [{**m, "w": None if m["id"] not in self.meet_w else round(self.meet_w[m["id"]]),
                                 "geschat": m["id"] in getattr(self, "meet_geschat", set())}
                                for m in self.settings.get("meetpunten") or []],

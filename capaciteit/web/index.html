@@ -976,6 +976,10 @@
         <div class="switch"><label>📈 Nieuwe maandpiek <span class="hint">als die boven je doel komt</span></label><label class="toggle"><input type="checkbox" data-k="melding_nieuwe_piek"><span></span></label></div>
         <div class="switch"><label>🚗 Laden gestart en gestopt</label><label class="toggle"><input type="checkbox" data-k="m_laadpaal"><span></span></label></div>
         <div class="switch"><label>✅ Auto: aangesloten, vol, laadplan klaar</label><label class="toggle"><input type="checkbox" data-k="m_auto"><span></span></label></div>
+        <div class="switch"><label>🔌 Auto nog insteken <span class="hint">'s avonds, als een wagen die binnenkort vertrekt niet aan de laadpaal hangt en nog moet laden</span></label><label class="toggle"><input type="checkbox" data-k="m_insteken"><span></span></label></div>
+        <div class="f"><label>Herinneren om</label><input type="time" data-k="insteken_uur"></div>
+        <div class="switch"><label>Ook een tip bij veel zon <span class="hint">als er morgen minstens 8 kWh zon over is en een wagen nog kan laden</span></label><label class="toggle"><input type="checkbox" data-k="insteken_zon"><span></span></label></div>
+        <div class="sub" id="insteken-status" style="margin-bottom:8px"></div>
         <div class="switch"><label>☀️ Batterij laadt met zon, en batterij vol <span class="hint">hoogstens één keer per dag</span></label><label class="toggle"><input type="checkbox" data-k="m_batterij_zon"><span></span></label></div>
         <div class="switch"><label>📄 Contract loopt af of wordt gewisseld</label><label class="toggle"><input type="checkbox" data-k="m_contract"><span></span></label></div>
         <div class="switch"><label>🔋 Batterij laadt goedkoop of spaart voor later</label><label class="toggle"><input type="checkbox" data-k="m_batterij"><span></span></label></div>
@@ -1454,6 +1458,17 @@ function tekenNacht(s) {
     : !n.aantal ? "Geen enkele airco doet mee. Zet hierboven bij een airco <b>'s Nachts uitzetten</b> aan."
     : !n.aan ? "Staat uit." : `${wat} ${n.aantal === 1 ? "1 airco doet" : n.aantal + " airco's doen"} mee. ${nachtLaatst(n)}`;
 }
+// Insteekherinnering: per wagen wat hij nu ziet, en wat de laatste controle deed
+function tekenInsteken(s) {
+  const n = s.insteken, el = $("insteken-status"); if (!n) return;
+  if (!n.aan) { el.textContent = ""; return; }
+  if (!n.wagens.length) { el.innerHTML = "Voeg eerst een wagen toe bij <b>Laadpaal → Wagens</b>."; return; }
+  const r = n.wagens.map(w => `<b>${esc(w.naam)}</b>: ${w.kabel ? "hangt aan de laadpaal" : w.kabel === false ? "hangt niet aan de laadpaal"
+    : "niet te zeggen of hij aan de laadpaal hangt, dus geen herinnering"}${w.vertrek ? `, vertrekt ${dagTijd(w.vertrek)}` : ", geen vertrek binnenkort"}.`);
+  if (n.modus_uit) r.push("De laadpaal staat op Uit: zolang krijg je geen herinnering.");
+  if (n.laatst) r.push(`Laatste controle ${dagTijd(n.laatst.ts)}: ${n.laatst.tekst ? esc(n.laatst.tekst) : "niets te melden."}`);
+  el.innerHTML = r.join("<br>");
+}
 function tekenAirco(s) {
   const lijst = s.aircos || [], kaart = $("airco-kaart");
   $("tab-airco").hidden = !lijst.length || VERBORGEN.has("airco");
@@ -1772,7 +1787,7 @@ function render(s) {
   $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
   tekenKlok(s, kleur);
   tekenStroom(s);
-  tekenAirco(s); tekenNacht(s);
+  tekenAirco(s); tekenNacht(s); tekenInsteken(s);
   if ($("net-bron")) $("net-bron").innerHTML = s.net_bron === "hoofd" ? `Netvermogen = afname − injectie. Valt dat weg, dan neemt de netmeter het over.`
     : s.net_bron === "reserve" ? `<span class="bad-t">Afname/injectie niet leesbaar – de netmeter wordt nu als reserve gebruikt (${esc(s.net_sensoren)}).</span>`
     : `Leeg = de netmeter uit de add-on-configuratie${s.net_sensoren ? ` (${esc(s.net_sensoren)})` : ""}. Die blijft altijd de reserve.`;
@@ -2007,7 +2022,7 @@ function renderWg(herlaad) {
       <div class="f wide"><label>Laaddoel van de wagen <span class="hint">number in % – Kwartiermeester zet het gelijk met zijn eigen doel</span></label><select data-w="${i}" data-v="laaddoel_entiteit">${opties(filterDom("number-pct"), v.laaddoel_entiteit || "")}</select></div>
       <div class="f wide"><label>Voorverwarmen <span class="hint">klimaat, schakelaar of knop van de wagen</span></label><select data-w="${i}" data-v="klimaat_entiteit">${opties(filterDom("klimaat"), v.klimaat_entiteit || "")}</select></div>
       <div class="f"><label>Voor vertrek starten <span class="hint">minuten – 0 = niet voorverwarmen; alleen aan de laadpaal</span></label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="voorverwarmen_min" value="${v.voorverwarmen_min || 0}"><span>min</span></div></div>
-      <div class="f wide"><label>Kabel aangesloten <span class="hint">optioneel, om de wagen automatisch te herkennen</span></label><select data-w="${i}" data-v="verbonden_entiteit">${opties(verb, v.verbonden_entiteit)}</select></div>
+      <div class="f wide"><label>Kabel aangesloten <span class="hint">optioneel, om de wagen automatisch te herkennen en je eraan te herinneren hem in te steken</span></label><select data-w="${i}" data-v="verbonden_entiteit">${opties(verb, v.verbonden_entiteit)}</select></div>
       <div class="f"><label>Altijd laden tot <span class="hint">laadt meteen, ook van het net</span></label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="min_soc" value="${v.min_soc}"><span>%</span></div></div>
       <div class="f"><label>Nooit laden boven</label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="max_soc" value="${v.max_soc}"><span>%</span></div></div>
       <div class="status" style="margin-top:10px">🕒 Vertrektijden stel je in bij <b>Laadpaal → Mijn wagens</b>.</div>
@@ -2951,7 +2966,7 @@ $("upd-nu").addEventListener("click", async () => {
 function gsmNaam(d) {
   return d.replace("notify.", "").replace(/^mobile_app_/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 }
-const ONDERWERPEN = [["waarschuwing", "⚡ Piek dreigt"], ["laadpaal", "🚗 Laden"], ["auto", "✅ Auto"], ["batterij", "🔋 Batterij"],
+const ONDERWERPEN = [["waarschuwing", "⚡ Piek dreigt"], ["laadpaal", "🚗 Laden"], ["auto", "✅ Auto"], ["insteken", "🔌 Auto insteken"], ["batterij", "🔋 Batterij"],
   ["batterij_zon", "☀️ Zon in batterij"], ["neg", "➖ Negatieve prijs"], ["taken", "🧺 Toestellen"], ["verbruikers", "🔌 Verbruikers"], ["airco", "🌙 Airco's"],
   ["problemen", "⚠️ Problemen"], ["rapport", "📊 Rapporten"]];
 function tekenGsmFilters(s) {
@@ -2964,7 +2979,7 @@ function tekenGsmFilters(s) {
     return `<details class="uitklap"><summary><span>📱 ${esc(gsmNaam(d))}</span><span class="sub">${(f.uit || []).length ? `${ONDERWERPEN.length - f.uit.length} van ${ONDERWERPEN.length} onderwerpen` : "alles"}${(f.wagens || []).length ? " · " + f.wagens.map(id => (wagens.find(w => w.id === id) || {}).naam).filter(Boolean).join(", ") : ""}</span></summary>
       <div class="sub" style="margin:6px 0">Welke meldingen krijgt deze gsm?</div>
       ${ONDERWERPEN.map(([k, t]) => `<div class="switch"><label>${t}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-ond="${k}" ${(f.uit || []).includes(k) ? "" : "checked"}><span></span></label></div>`).join("")}
-      ${wagens.length > 1 ? `<div class="sub" style="margin:10px 0 4px">Meldingen over laden en de auto alleen voor:</div>` + wagens.map(w => `<div class="switch"><label>🚘 ${esc(w.naam)}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-wg="${esc(w.id)}" ${!(f.wagens || []).length || f.wagens.includes(w.id) ? "checked" : ""}><span></span></label></div>`).join("") : ""}
+      ${wagens.length > 1 ? `<div class="sub" style="margin:10px 0 4px">Meldingen over laden, insteken en de auto alleen voor:</div>` + wagens.map(w => `<div class="switch"><label>🚘 ${esc(w.naam)}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-wg="${esc(w.id)}" ${!(f.wagens || []).length || f.wagens.includes(w.id) ? "checked" : ""}><span></span></label></div>`).join("") : ""}
     </details>`; }).join("") : "";
   el.querySelectorAll("[data-gf]").forEach(cb => cb.addEventListener("change", () => {
     const nieuw = JSON.parse(JSON.stringify(S.instellingen.gsm_filters || {}));

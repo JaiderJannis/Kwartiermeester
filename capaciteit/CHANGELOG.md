@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.43.0
+- **Herinnering om de auto in te steken.** Elke avond om 20 u kijkt Kwartiermeester of een wagen die binnen de 30 uur vertrekt nog moet laden en niet aan de laadpaal hangt. Dan krijg je één melding met het vertrekuur en het batterij-%. Hangt de andere wagen eraan, dan zegt hij dat je moet wisselen.
+- **Tip bij veel zon:** is er morgen minstens 8 kWh zon over (na je huis en de thuisbatterij) en hangt er geen wagen aan de laadpaal, dan zegt hij welke wagen je best aanhangt.
+- Het uur kiezen of uitzetten doe je bij Instellingen → Meldingen. Daar zie je ook per wagen of hij aan de laadpaal hangt. Wie enkel meldingen over zijn eigen wagen wil, krijgt ook enkel daarvoor een herinnering.
+
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
 - Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.

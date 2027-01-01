@@ -72,6 +72,16 @@ Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de 
 
 Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
 
+### Herinnering om de auto in te steken
+
+Zonder kabel kan Kwartiermeester niet laden. Daarom kijkt hij elke avond (standaard om 20 u, te kiezen bij **Instellingen → Meldingen**) welke wagens binnen de 30 uur vertrekken, volgens hun vertrektijden of het laadplan. Hangt zo'n wagen niet aan de laadpaal en zit hij nog onder zijn laaddoel, dan krijg je één melding. Die komt ook tijdens de stille uren gewoon door.
+
+Is er morgen minstens 8 kWh zon over voor de auto, na je huis en de thuisbatterij, en hangt er geen wagen aan de laadpaal, dan krijg je een tip welke wagen je best aanhangt. Dat kan alleen met een zonnevoorspelling, een batterijsensor van de wagen en de laadpaal op Zon of Slim.
+
+- Hij kijkt naar de sensor *auto verbonden* van je laadpaal en naar *Kabel aangesloten* van elke wagen. Met meer dan één wagen heb je die laatste nodig om te weten wélke wagen er hangt.
+- Is dat niet duidelijk, dan probeert hij het tot een uur later en zwijgt hij daarna. Wat hij nu ziet, staat onder de schakelaar.
+- Staat de laadpaal op **Uit** of de vakantiemodus aan, dan krijg je geen herinnering.
+
 ## Als een meting stilvalt
 
 Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling, energietellers, gas en buitentemperatuur. Valt er een stil, dan krijg je één melding (onderwerp **Problemen**) en zie je op het overzicht wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan krijg je dat ook te horen.
