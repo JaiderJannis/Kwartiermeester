@@ -1,9 +1,25 @@
 # Wijzigingen
 
-## 5.41.0
+## 5.49.0
 - **Wat rijden kost** (tabblad Laadpaal): per wagen de kost per 100 km over de laatste 30 dagen of het laatste jaar. Je ziet het gemengd zoals je echt laadde, en apart op alleen netstroom en op alleen eigen stroom (zon en thuisbatterij), met de teruglevering die je daarvoor misliep.
 - Het laadverlies telt mee: gemeten uit je eigen laadsessies als de wagen een batterijsensor heeft, anders geschat op 10 %. Kies bij de wagen ook de kilometerstand, dan rekent Kwartiermeester met je echte verbruik.
-- De app toonde na de vorige update nog versie 5.32.0 en bleef daardoor een update melden. Dat is opgelost.
+
+## 5.44.0
+- **De lamp verkleurt vloeiend** in plaats van ineens, ook als ze dat zelf niet kan. Standaard duurt dat 3 seconden; aanpassen kan bij Instellingen → Lamp (0 = meteen).
+
+## 5.38.0
+- **Alarm als je panelen te weinig opbrengen.** Elke ochtend vergelijkt Kwartiermeester de voorbije zonnige dagen met de zonnevoorspelling en met wat jouw panelen normaal halen. Blijven ze vier zonnige dagen na elkaar onder 65 % van normaal (of zes onder 75 %), dan krijg je een melding (onderwerp Problemen) en een kader op het overzicht met wat je kan nakijken. Leveren ze bijna niets, dan al na twee zonnige dagen.
+- Grijze dagen tellen niet mee, en uren waarin de omvormer begrensd was door een negatieve prijs of niet gemeten werd ook niet.
+- Brengen de panelen weer normaal op, dan hoor je dat ook. De voorspelling vergeet dan de dagen van het defect.
+- Is de lagere opbrengst blijvend (bv. nieuwe schaduw), kies dan **Dit is normaal**. Uitzetten kan bij Batterij → Zonnevoorspelling.
+- Het versienummer in de add-on zelf stond nog op 5.32.0, waardoor je een melding over een nieuwe versie kon blijven krijgen. Dat is rechtgezet.
+
+## 5.37.0
+- **Lamp die je verbruik toont.** Kies bij Instellingen → Lamp een of meer kleurenlampen. Groen = je levert terug, wit = bijna niets, blauw = tot 2.500 W van het net, geel = tot 4.000 W, rood = meer. De grenzen en de helderheid overdag, 's avonds en 's nachts kan je aanpassen. Dit vervangt de Node-RED-flow "RGB Netverbruik indicator".
+- **Minder vaak onterecht groen dan in Node-RED.** De lamp wordt pas groen als je 30 seconden teruglevert, geel is oranjer gemaakt (zuiver geel lijkt op veel ledlampen groen), en Kwartiermeester kijkt na of de lamp de juiste kleur toont en verbetert ze anders.
+- **Fel rood als je kwartierpiek dreigt**, en als je dat wil groen bij goedkope stroom (staat standaard uit).
+- **Melding als de stroomprijs weer normaal is** na een negatieve prijs. Wordt de prijs binnen het uur opnieuw negatief, dan blijft het stil.
+- Nieuwe schakelaar **Netlamp** in Home Assistant (via MQTT). De lamp staat standaard uit.
 
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.

@@ -82,6 +82,22 @@ Kwartiermeester houdt per dag en per maand bij wat je van het net haalt, wat de 
 
 Kies onder **Instellingen → Meldingen** je telefoon en welke meldingen je wilt: piek, nieuwe maandpiek, laden gestart/gestopt, auto vol of laadplan klaar, batterij netladen, grootverbruikers, dagoverzicht, maandrapport en problemen. 's Nachts zijn gewone meldingen stil.
 
+## Lamp die je verbruik toont
+
+Onder **Instellingen → Lamp** kies je een of meer kleurenlampen die tonen hoeveel stroom je van het net haalt:
+
+- 🟢 je levert al minstens 30 seconden terug aan het net (daarvoor is de lamp wit)
+- ⚪ bijna niets van of naar het net (tot 30 W)
+- 🔵 tot 2.500 W van het net
+- 🟡 van 2.500 tot 4.000 W
+- 🔴 meer dan 4.000 W, of fel rood: je kwartierpiek dreigt boven je doel te gaan, dus zet er nu beter geen groot toestel bij
+
+De grenzen en de helderheid (overdag, 's avonds en 's nachts) kan je aanpassen. Met **Groen bij goedkope stroom** wordt de lamp ook groen bij een negatieve prijs of in het goedkoopste kwart van de komende 24 uur, zolang ze anders wit of blauw zou zijn.
+
+Een kleur verandert pas als ze enkele seconden aanhoudt. De lamp verkleurt daarna vloeiend, in 3 seconden; dat pas je aan met **Vloeiend verkleuren** (0 = meteen). Elke 30 seconden kijkt Kwartiermeester na of de lamp de juiste kleur toont, en verbetert ze als dat niet zo is. Zet iets anders de lamp telkens weer anders, dan stopt hij daarmee en zie je dat bij Instellingen → Lamp. Zet je de lamp zelf uit, dan blijft ze uit tot de kleur of helderheid weer verandert. Helemaal uitzetten kan met de schakelaar bovenaan, of met **Netlamp** in Home Assistant. Tussen 4 en 5 uur 's nachts verandert de lamp niet, en in testmodus stuurt Kwartiermeester ze niet.
+
+**Kom je van de Node-RED-flow "RGB Netverbruik indicator"?** Zet die flow uit zodra de lamp hier aan staat. Ook de meldingen uit die flow zitten in Kwartiermeester: negatieve prijs en weer normaal, batterij vol met zon, en batterij laadt met zon of van het net.
+
 ## Als een meting stilvalt
 
 Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batterij, laadpaal, zonnepanelen, wagens, zonnevoorspelling, energietellers, gas en buitentemperatuur. Valt er een stil, dan krijg je één melding (onderwerp **Problemen**) en zie je op het overzicht wat er stilligt, wat dat betekent en wat je kan doen. Werkt de meting weer, dan krijg je dat ook te horen.
@@ -91,6 +107,17 @@ Kwartiermeester kijkt elke minuut na of je metingen nog lopen: netmeter, batteri
 - **Negeren tot hij weer werkt** verbergt de waarschuwing op het overzicht. Handig als je iets zelf hebt uitgezet.
 
 Slimme stekkers en grootverbruikers staan alleen bij **Instellingen → Controle**, na 24 uur en zonder melding.
+
+## Als je panelen te weinig opbrengen
+
+Elke ochtend vanaf 8 u vergelijkt Kwartiermeester de voorbije zonnige dagen met de zonnevoorspelling (Solcast of Forecast.Solar) en met wat jouw panelen normaal halen. Je hebt daarvoor een zonnevoorspelling en een meting van je zonnepanelen nodig.
+
+- **Vier zonnige dagen na elkaar onder 65 % van normaal, of zes onder 75 %:** melding (onderwerp **Problemen**) en een kader op het overzicht met wat je kan nakijken. Bij bijna geen opbrengst al na twee zonnige dagen.
+- **Normaal** is het midden van je vorige vijftien zonnige dagen, dus een voorspelling die altijd wat te hoog zit geeft geen vals alarm. Daar zijn minstens vijf zonnige dagen voor nodig.
+- **Tellen niet mee:** grijze dagen, periodes waarin de panelen tussendoor toch eens een volle zonnige dag haalden, en uren waarin de omvormer begrensd was of er geen meting was.
+- **Dit is normaal** aanvaardt de lagere opbrengst als nieuwe norm, bv. bij blijvende schaduw.
+
+Eén defect paneel merk je zo niet: dat verschil is te klein. Een volledige rij panelen die uitvalt wel. In de winter zijn er weinig zonnige dagen en duurt het dus langer.
 
 ## App op je gsm
 
