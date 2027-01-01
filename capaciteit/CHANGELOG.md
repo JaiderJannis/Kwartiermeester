@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 5.44.0
+- **De lamp verkleurt vloeiend** in plaats van ineens, ook als ze dat zelf niet kan. Standaard duurt dat 3 seconden; aanpassen kan bij Instellingen → Lamp (0 = meteen).
+
 ## 5.38.0
 - **Alarm als je panelen te weinig opbrengen.** Elke ochtend vergelijkt Kwartiermeester de voorbije zonnige dagen met de zonnevoorspelling en met wat jouw panelen normaal halen. Blijven ze vier zonnige dagen na elkaar onder 65 % van normaal (of zes onder 75 %), dan krijg je een melding (onderwerp Problemen) en een kader op het overzicht met wat je kan nakijken. Leveren ze bijna niets, dan al na twee zonnige dagen.
 - Grijze dagen tellen niet mee, en uren waarin de omvormer begrensd was door een negatieve prijs of niet gemeten werd ook niet.
