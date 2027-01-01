@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.39.0
+- **Verbruik en kost per toestel** (tabblad Verbruikers): per maand hoeveel kWh elk toestel met een vermogensensor (slimme stekker) verbruikte en wat dat kostte, het duurste bovenaan. Je ziet ook hoeveel er van de zon, de batterij en het net kwam, en wat hetzelfde verbruik zonder zon en batterij gekost had.
+- Airco's zonder meter tellen mee met het vermogen dat je zelf invulde. Daar staat "schatting" bij.
+- Het tellen begint bij deze versie; eerdere maanden zijn er niet.
+
 ## 5.35.0
 - **Vergeten airco's 's nachts uitzetten.** Zet bij Instellingen → Verbruikers de **nachtcontrole** aan en kies een uur. Kwartiermeester kijkt dan elke nacht welke airco's nog aan staan, zet ze uit en kijkt na of ze echt uit gingen. Lukt het niet meteen, dan probeert hij het tot drie keer.
 - Je krijgt een melding als er een airco uitgezet is, of als dat niet lukte (Instellingen → Meldingen). Het staat ook in het logboek en op het tabblad Airco's.

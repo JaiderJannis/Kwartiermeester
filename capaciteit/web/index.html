@@ -593,6 +593,23 @@
       <h2>📊 Alleen meten</h2>
       <div id="mp-overzicht"></div>
     </div>
+    <div class="card" style="margin-top:14px">
+      <div class="periode-kop">
+        <h2 style="margin:0">💶 Verbruik en kost per toestel</h2>
+        <select id="tv-maand" aria-label="Kies een maand" style="width:auto" hidden></select>
+      </div>
+      <div id="tv-lijst"><div class="sub">Laden…</div></div>
+      <details class="uitklap" id="tv-uitleg">
+        <summary>Hoe wordt dit berekend?</summary>
+        <div class="sub">
+          Stroom van het net telt aan je all-in prijs van dat kwartier, zon is gratis, en stroom uit de batterij kost wat het laden ervan gemiddeld kostte.
+          Elk toestel krijgt dezelfde mix van zon, batterij en net als je hele huis op dat moment.
+          <b>Zonder zon en batterij</b> is wat hetzelfde verbruik gekost had als alles van het net kwam.
+          Het capaciteitstarief en vaste vergoedingen zitten er niet in. De auto staat bij Laadpaal.
+          Een airco zonder meter telt met het vermogen dat je zelf invulde: dat is een schatting.
+        </div>
+      </details>
+    </div>
   </section>
 
   <!-- ===================== KOSTEN ===================== -->
@@ -1381,6 +1398,7 @@ function toonTab(t) {
   if (t === "batterij") voorspellingLaden(true);
   if (t === "instellingen") { renderVb(true); renderTk(true); renderWg(true); renderMp(true); toonSec(inSec); }
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
+  if (t === "verbruikers") toestellenKost(true);
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
   if (t === "kosten") grafieken();
   if (t === "analyse") analyse();
@@ -1508,12 +1526,12 @@ async function acPost(id, actie, waarde, entiteit) {
   } catch (e) { $("airco-fout").textContent = "· niet gelukt"; }
 }
 
+const ICOON = n => /was/i.test(n) ? "🧺" : /droog|dryer/i.test(n) ? "🌀" : /vaat|afwas/i.test(n) ? "🍽️" : /boiler|water/i.test(n) ? "🚿" :
+    /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
 function tekenStroom(s) {
   const sv = s.stroom, svg = $("stroom-svg");
   if (!sv) { svg.setAttribute("viewBox", "0 0 420 270"); svg.innerHTML = `<text x="210" y="135" text-anchor="middle" style="fill:var(--muted);font-size:13px">Nog geen metingen</text>`; return; }
   const kw = w => fmtW(Math.abs(w)) + " W";
-  const ICOON = n => /was/i.test(n) ? "🧺" : /droog|dryer/i.test(n) ? "🌀" : /vaat|afwas/i.test(n) ? "🍽️" : /boiler|water/i.test(n) ? "🚿" :
-    /warmte|pomp|airco/i.test(n) ? "🌡️" : /zwembad|pomp/i.test(n) ? "💧" : "🔌";
   // Rechts: waar de stroom naartoe gaat
   // Airco's alleen tonen als ze iets verbruiken (aan), elk apart
   // Schattingen (toestellen zonder meter) tonen we zoals ingegeven, maar ze gaan niet af van "Rest van huis":
@@ -1929,7 +1947,7 @@ function render(s) {
   if (tab === "instellingen" && !wgBewerkt && JSON.stringify(ins.voertuigen || []) !== JSON.stringify(wgLijst)) renderWg(true);
   if (tab === "instellingen" && !tkBewerkt) renderTk(true);
   if (tab === "laadpaal") { tekenWagens(s); laadSessies(false); }
-  if (tab === "verbruikers") { verbruikersOverzicht(s); meetpuntenOverzicht(s); }
+  if (tab === "verbruikers") { verbruikersOverzicht(s); meetpuntenOverzicht(s); toestellenKost(false); }
   if (tab === "instellingen") {
     const opgeslagen = JSON.stringify(ins.verbruikers || []);
     if (!vbBewerkt && opgeslagen !== JSON.stringify(vbLijst)) renderVb(true); else vbStatusBijwerken();
@@ -2652,6 +2670,42 @@ function verbruikersOverzicht(s) {
       <span class="st ${draait ? "ok-t" : ""}">${draait ? `Draait<div class="sub">${fmtW(nuW[t.naam])} W</div>` : nuW[t.naam] != null ? "Uit" : ""}</span>
     </div>`; }).join("") : `<div class="sub">Nog geen toestellen, bv. je wasmachine en droogkast.</div>`;
 }
+
+// ---------- verbruik en kost per toestel ----------
+let tvData = null, tvMaand = null, tvGeladen = 0;
+async function toestellenKost(forceer) {
+  if (!forceer && Date.now() - tvGeladen < 60000) return;
+  tvGeladen = Date.now();
+  try { const r = await fetch("api/toestellen"); if (!r.ok) throw 0; tvData = await r.json(); }
+  catch { if (!tvData) $("tv-lijst").innerHTML = `<div class="sub">Kon niet geladen worden.</div>`; return; }
+  tekenToestellenKost();
+}
+function tekenToestellenKost() {
+  const mnd = tvData.maanden, sel = $("tv-maand");
+  const maandNaam = m => { const [j, mm] = m.split("-"); return new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"}); };
+  const zonder = tvData.zonder_meter.length ? `<div class="sub" style="margin-top:10px">Zonder vermogensensor, dus niet meegeteld: ${esc(tvData.zonder_meter.join(", "))}.</div>` : "";
+  sel.hidden = mnd.length < 2;
+  if (!mnd.length) {
+    $("tv-lijst").innerHTML = `<div class="sub">Nog geen gegevens. Geef je toestellen een vermogensensor (bv. van een slimme stekker) bij Instellingen → Verbruikers; vanaf dan telt Kwartiermeester mee.</div>${zonder}`;
+    return;
+  }
+  if (!mnd.some(m => m.maand === tvMaand)) tvMaand = mnd[0].maand;
+  if (document.activeElement !== sel) sel.innerHTML = mnd.map(m => `<option value="${m.maand}"${m.maand === tvMaand ? " selected" : ""}>${maandNaam(m.maand)}</option>`).join("");
+  const m = mnd.find(x => x.maand === tvMaand), t = m.totaal, top = Math.max(...m.toestellen.map(x => x.eur), 0.01);
+  const pct = (x, k) => x.kwh > 0 ? Math.round(x[k] / x.kwh * 100) : 0;
+  const rij = (x, ic, naam, balk) => { const g = x.geschat_kwh > x.kwh * 0.01, ca = g ? "± " : "";
+    return `<div class="vb-rij"><span class="ic" style="width:28px;text-align:center">${ic}</span>
+      <div><b>${naam}</b>${g ? ` <span class="sub">${balk ? "schatting" : "deels geschat"}</span>` : ""}
+        ${balk ? `<div class="meter" style="height:6px;margin:5px 0 4px"><div class="fill" style="width:${Math.max(x.eur / top * 100, 0)}%;background:var(--taak)"></div></div>` : ""}
+        <div class="sub">${ca}${nl(x.kwh, 1)} kWh${x.kwh >= 0.05 ? ` · ${pct(x, "zon_kwh")} % zon, ${pct(x, "batt_kwh")} % batterij, ${pct(x, "net_kwh")} % net` : ""}</div>
+        <div class="sub">zonder zon en batterij ${ca}${euro(x.vol_eur, 2)}</div></div>
+      <span class="st" style="min-width:76px">${ca}${euro(x.eur, 2)}</span></div>`; };
+  const d = new Date(m.sinds + "T12:00:00");
+  $("tv-lijst").innerHTML = `<div class="sub">${maandNaam(m.maand)}${d.getDate() > 1 ? `, gemeten vanaf ${d.toLocaleDateString("nl-BE", {day: "numeric", month: "long"})}` : ""}</div>`
+    + m.toestellen.map(x => rij(x, x.airco ? "❄️" : ICOON(x.naam), esc(x.naam), true)).join("")
+    + (m.toestellen.length > 1 ? rij(t, "Σ", "Samen", false) : "") + zonder;
+}
+$("tv-maand").addEventListener("change", e => { tvMaand = e.target.value; e.target.blur(); tekenToestellenKost(); });
 
 // ---------- alleen meten ----------
 let mpLijst = [], mpBewerkt = false;
