@@ -52,6 +52,12 @@
   .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
   .timebar { height: 6px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 12px; }
   .timebar div { height: 100%; background: var(--accent); transition: width 1s linear; }
+  .pu { padding: 9px 0; border-bottom: 1px dashed var(--line); } .pu:last-child { border-bottom: 0; }
+  .pu-kop { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+  .pu-balk { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; margin: 7px 0 5px; }
+  .pu-balk i { display: block; min-width: 2px; }
+  .pu-advies { margin-top: 6px; }
+  .pu-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
   .row:last-child { border-bottom: 0; }
   .row b { font-variant-numeric: tabular-nums; text-align: right; }
@@ -406,6 +412,7 @@
         <div class="big" id="maandpiek">–<small>W</small></div>
         <div class="sub" id="maandpiek-sub">&nbsp;</div>
         <div class="sub" id="cap-kost"></div>
+        <div class="sub" id="piek-kort" hidden></div>
         <div style="margin-top:12px">
           <div class="row"><span>Gemiddelde maandpiek (12 mnd)</span><b id="gem12">–</b></div>
           <div class="row"><span>Afname van net nu</span><b id="afname">–</b></div>
@@ -666,6 +673,11 @@
     <div class="card" style="margin-top:14px">
       <h2>📈 Maandpieken <span class="legend">in W, stippellijn is je doel</span></h2>
       <svg id="chart-m" class="chart" viewBox="0 0 600 210"></svg>
+    </div>
+    <div class="card" style="margin-top:14px" id="piek-kaart">
+      <h2>🔎 Wat veroorzaakte je pieken?</h2>
+      <div class="sub">Wat er draaide in het hoogste kwartier van elke maand, en wat dat kwartier onder je doel had gehouden. Kwam je in een maand vaker boven je doel, dan staan ook de pieken ervoor erbij.</div>
+      <div id="pu-uit" style="margin-top:6px">–</div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>🎯 Welk piekdoel kost je het minst?</h2>
@@ -1226,6 +1238,32 @@ async function delenLaden(toon) {
 }
 $("delen-toon").addEventListener("click", () => delenLaden(true));
 
+// ---------- piekuitleg ----------
+const PU_KL = {auto: "var(--sun)", batterij: "var(--bat)", airco: "var(--taak)", verbruiker: "var(--vb)", taak: "var(--vb)", meten: "var(--vb)", rest: "var(--bar)"};
+let puAlles = false;
+function puPiek(p) {
+  const wanneer = new Date(p.ts * 1000).toLocaleString("nl-BE", {weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"});
+  const som = p.verbruik.reduce((a, x) => a + x.w, 0) || 1;
+  const kop = `<div class="pu-kop"><span>${esc(wanneer)}</span><b${p.boven_doel ? ' class="bad-t"' : ""}>${fmtW(p.w)} W</b></div>`;
+  const bron = p.bronnen.filter(x => x.soort !== "net");
+  const balk = p.verbruik.length ? `<div class="pu-balk" aria-hidden="true">${p.verbruik.map(x => `<i style="width:${x.w / som * 100}%;background:${PU_KL[x.soort] || "var(--bar)"}"></i>`).join("")}</div>
+    <div class="legend">${p.verbruik.map(x => `<span><i style="background:${PU_KL[x.soort] || "var(--bar)"}"></i>${esc(x.naam)} <b>${x.geschat ? "± " : ""}${fmtW(x.w)} W</b></span>`).join("")}</div>` : "";
+  const extra = [bron.length ? "Niet van het net: " + bron.map(x => `${x.naam.toLowerCase()} ${fmtW(x.w)} W`).join(", ") + "." : "", p.batterij, p.noot].filter(Boolean).join(" ");
+  return `<div class="pu">${kop}${balk}${p.advies ? `<div class="pu-advies">${p.boven_doel ? "💡" : "✓"} ${esc(p.advies)}${p.ook ? ` <span class="sub">${esc(p.ook)}</span>` : ""}</div>` : ""}`
+    + (extra ? `<div class="sub">${esc(extra)}</div>` : "")
+    + (p.kost_eur >= 0.5 ? `<div class="sub">Dit kwartier kost je ± ${euro(p.kost_eur, 2)} capaciteitstarief, gespreid over een jaar.</div>` : "") + `</div>`;
+}
+async function piekUitleg() {
+  let d; try { const r = await fetch("api/piekuitleg"); if (!r.ok) throw 0; d = await r.json(); } catch { $("pu-uit").textContent = "De uitleg kon niet geladen worden."; return; }
+  if (!d.maanden.length) { $("pu-uit").textContent = "Nog geen kwartieren gemeten."; return; }
+  const toon = puAlles ? d.maanden : d.maanden.slice(0, 3);
+  $("pu-uit").innerHTML = toon.map(m => { const [j, mm] = m.maand.split("-");
+      return `<h3>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}</h3>` + m.pieken.map(puPiek).join(""); }).join("")
+    + (d.maanden.length > toon.length ? `<button type="button" class="btn2" id="pu-meer" style="margin-top:10px">Toon alle ${d.maanden.length} maanden</button>` : "");
+  const b = $("pu-meer"); if (b) b.addEventListener("click", () => { puAlles = true; piekUitleg(); });
+}
+$("piek-kort").addEventListener("click", e => { if (e.target.closest("button")) { toonTab("kosten"); $("piek-kaart").scrollIntoView({behavior: "smooth"}); } });
+
 // ---------- advies piekdoel ----------
 async function piekAdvies() {
   let v; try { v = await (await fetch("api/piekadvies")).json(); } catch { return; }
@@ -1546,7 +1584,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); jaarkost(); }
+  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); jaarkost(); piekUitleg(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "overzicht") samenLaden(true);
   if (t === "batterij") voorspellingLaden(true);
@@ -1982,6 +2020,10 @@ function render(s) {
   $("cap-kost").innerHTML = s.cap_kost_maand != null ? `Capaciteitstarief nu ± <b>${euro(s.cap_kost_maand, 2)}</b>/maand` +
     (s.cap_kost_doel != null && s.cap_kost_doel < s.cap_kost_maand - 0.05 ? ` · bij je doel ${euro(s.cap_kost_doel, 2)}` : "") : "";
   $("maandpiek-sub").textContent = mp ? (mp.lopend ? "lopend kwartier" : "op " + new Date(mp.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) : "nog geen metingen deze maand";
+  const pu = s.piek_uitleg, puEl = $("piek-kort");
+  puEl.hidden = !pu;
+  const puHtml = pu ? (pu.toen ? `Toen draaide: ${esc(pu.toen)}. ` : "") + esc(pu.advies || pu.noot) + (VERBORGEN.has("kosten") ? "" : ` <button type="button" class="pu-link">Meer uitleg</button>`) : "";
+  if (puEl.dataset.h !== puHtml) { puEl.dataset.h = puHtml; puEl.innerHTML = puHtml; }
   $("gem12").textContent = s.gemiddelde_12m_w ? fmtKW(s.gemiddelde_12m_w) + " W" + (s.maanden_gemeten < 12 ? ` (${s.maanden_gemeten} mnd)` : "") : "–";
   $("afname").textContent = s.net_w == null ? "–" : s.net_w < 0 ? `injectie ${fmtW(-s.net_w)} W` : fmtW(s.afname_w) + " W";
   $("budget").textContent = fmtW(s.budget_w) + " W";

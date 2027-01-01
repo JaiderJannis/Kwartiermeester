@@ -152,6 +152,12 @@ verhoogde rechten nodig; of een eigen number-entiteit). *Instellingen → Negati
 Staat er deze maand al een hogere piek, dan stuurt hij tot net onder die piek (tot het maximum dat je
 instelt): dat kost niets extra. Volgende maand begint hij weer bij je gewone doel.
 
+### Uitleg bij een nieuwe piek
+Komt een kwartier boven je doel uit en is het de hoogste van de maand, dan krijg je te zien wat er toen draaide, wat
+je batterij deed en wat genoeg was geweest om eronder te blijven. Toestellen zonder meter staan samen onder *Rest van
+het huis*. Geef een toestel een slimme stekker (*Instellingen → Verbruikers*) om het apart te zien. ± = geschat.
+*Verbruik → Wat veroorzaakte je pieken?*
+
 ### Vertrekschema per wagen
 Per wagen en per weekdag een vertrektijd en laaddoel. Staat die wagen aan de laadpaal, dan plant hij de
 goedkoopste kwartieren tot dan – ook in Zon-modus. *Laadpaal → Wagens.*

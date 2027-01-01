@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.54.0
+- **Uitleg bij elke nieuwe piek.** Je ziet wat er in dat kwartier draaide (auto, airco's, toestellen met een meter, de rest van het huis), wat je batterij deed en wat de piek had voorkomen. Bijvoorbeeld: de auto trager laden, of wat meer in de batterij overhouden.
+- De uitleg staat in de melding "Nieuwe maandpiek", op het Overzicht bij Hoogste kwartier deze maand, in het logboek en op het tabblad Verbruik bij **Wat veroorzaakte je pieken?**
+- Oudere pieken krijgen ook uitleg als hun kwartierdetails bewaard zijn. Je toestellen staan daar niet apart bij.
+
 ## 5.53.0
 - **📆 Verwachte jaarkost naast je voorschot** (tabblad Verbruik): vul in wat je per maand betaalt en wanneer je afrekeningsjaar begint. Je ziet wat het jaar waarschijnlijk kost, of je moet bijbetalen of geld terugkrijgt, en welk voorschot wel past.
 - De voorbije dagen rekent hij zoals de factuurcontrole. De komende dagen schat hij met je verbruik van een jaar eerder, bijgesteld met je laatste zes weken. Daarvoor zijn je Fluvius-kwartiertotalen van het voorbije jaar nodig.
