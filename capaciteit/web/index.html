@@ -52,6 +52,12 @@
   .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
   .timebar { height: 6px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 12px; }
   .timebar div { height: 100%; background: var(--accent); transition: width 1s linear; }
+  .pu { padding: 9px 0; border-bottom: 1px dashed var(--line); } .pu:last-child { border-bottom: 0; }
+  .pu-kop { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+  .pu-balk { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; margin: 7px 0 5px; }
+  .pu-balk i { display: block; min-width: 2px; }
+  .pu-advies { margin-top: 6px; }
+  .pu-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
   .row:last-child { border-bottom: 0; }
   .row b { font-variant-numeric: tabular-nums; text-align: right; }
@@ -167,6 +173,10 @@
   .vb-naam { font: 700 16px system-ui, sans-serif; border: 0; border-bottom: 1px dashed var(--line); background: none; color: var(--ink); padding: 4px 0; width: 100%; }
   .kaartlijst, #vb-lijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 12px; }
   .smal { display: none; }
+  .fc-velden { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  .fc-velden > *, .fc-velden .eenh input { min-width: 0; }
+  .fc-velden .f:not(.datum) { grid-template-columns: minmax(0, 1fr) 140px; }
+  @media (max-width: 860px) { .fc-velden { grid-template-columns: 1fr; } }
   .rij-kaart > div:last-child { white-space: nowrap; flex-shrink: 0; }
   .rij-kaart { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px; border-bottom: 1px dashed var(--line); font-size: 14px; }
   @media (max-width: 700px) { .smal { display: block; } .breed { display: none; } }
@@ -272,6 +282,12 @@
   .cv-rij label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
   .cv-rij input { width: 100%; min-width: 0; }
   @media (max-width: 640px) { .cv-rij { grid-template-columns: 1fr 1fr; } .cv-rij input[type=text] { grid-column: 1 / -1; } }
+  .jk-rij { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 8px; }
+  .jk-rij label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; width: 130px; }
+  .jk-tab td:not(:first-child) { white-space: nowrap; }
+  .jk-rij input { width: 100%; min-width: 0; }
+  .jk-tegels { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .jk-tegels > div { background: var(--card); }
   .cv-tab { width: 100%; border-collapse: collapse; margin: 10px 0 6px; }
   .cv-tab th, .cv-tab td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
   .cv-tab tr.cv-nu td { font-weight: 600; }
@@ -398,6 +414,7 @@
         <div class="big" id="maandpiek">–<small>W</small></div>
         <div class="sub" id="maandpiek-sub">&nbsp;</div>
         <div class="sub" id="cap-kost"></div>
+        <div class="sub" id="piek-kort" hidden></div>
         <div style="margin-top:12px">
           <div class="row"><span>Gemiddelde maandpiek (12 mnd)</span><b id="gem12">–</b></div>
           <div class="row"><span>Afname van net nu</span><b id="afname">–</b></div>
@@ -642,6 +659,16 @@
       <div class="card"><div class="label">Batterij goedkoop geladen</div><div class="big" id="k-bat">–</div><div class="sub" id="k-bat-sub">&nbsp;</div></div>
       <div class="card"><div class="label">Besparing auto deze maand</div><div class="big" id="k-bespaard">–</div><div class="sub">t.o.v. laden aan de gemiddelde dagprijs</div></div>
     </div>
+    <div class="card" style="margin-top:14px" id="jk-kaart">
+      <h2>📆 Verwachte jaarkost en je voorschot <span class="saved">Opgeslagen ✓</span></h2>
+      <div class="sub">Wat kost je afrekeningsjaar, en betaal je elke maand genoeg of te veel?</div>
+      <div id="jk-uit" class="status" style="margin-top:10px">Laden…</div>
+      <h3>Je voorschot</h3>
+      <div id="jk-lijst"></div>
+      <button type="button" class="btn2" id="jk-nieuw" style="margin:6px 0">+ Voorschot is gewijzigd</button>
+      <div class="f datum"><label>Begin van je afrekeningsjaar <span class="hint">de dag na de einddatum van je laatste jaarafrekening; schuift elk jaar vanzelf door</span></label><input type="date" data-k="afrekening_start" id="jk-start"></div>
+      <div class="switch"><label>Voorschot voor stroom en gas samen <span class="hint">gas telt dan mee in de jaarkost</span></label><label class="toggle"><input type="checkbox" data-k="voorschot_gas" id="jk-gas"><span></span></label></div>
+    </div>
     <div class="card" style="margin-top:14px">
       <h2>Kosten per dag – laatste 31 dagen <span class="legend"><span><i style="background:var(--bar)"></i>huis &amp; rest</span><span><i style="background:var(--sun)"></i>auto</span><span><i style="background:var(--cheap)"></i>batterij</span></span></h2>
       <svg id="chart-k" class="chart" viewBox="0 0 1000 210"></svg>
@@ -654,6 +681,11 @@
     <div class="card" style="margin-top:14px">
       <h2>📈 Maandpieken <span class="legend">in W, stippellijn is je doel</span></h2>
       <svg id="chart-m" class="chart" viewBox="0 0 600 210"></svg>
+    </div>
+    <div class="card" style="margin-top:14px" id="piek-kaart">
+      <h2>🔎 Wat veroorzaakte je pieken?</h2>
+      <div class="sub">Wat er draaide in het hoogste kwartier van elke maand, en wat dat kwartier onder je doel had gehouden. Kwam je in een maand vaker boven je doel, dan staan ook de pieken ervoor erbij.</div>
+      <div id="pu-uit" style="margin-top:6px">–</div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>🎯 Welk piekdoel kost je het minst?</h2>
@@ -702,6 +734,35 @@
       <label class="btn2" style="cursor:pointer;display:inline-block">📄 Fluvius-bestand kiezen<input type="file" id="fl-bestand" accept=".csv,text/csv" hidden></label>
       <span class="sub" id="fl-bezig"></span>
       <div id="fl-res" class="status" style="margin-top:10px">Nog geen Fluvius-gegevens ingelezen.</div>
+    </div>
+    <div class="card" style="margin-top:14px" id="fc-kaart">
+      <h2>🧾 Factuurcontrole</h2>
+      <div class="sub">Neem de bedragen van je afrekening over en zie of ze kloppen met wat Kwartiermeester berekent. Alleen stroom, geen gas. Vul in wat je vindt; lege velden worden overgeslagen. Lees voor de beste vergelijking eerst je Fluvius-kwartiertotalen in.</div>
+      <div class="wv-kop" id="fc-kop" style="margin:12px 0 0;display:none"><select id="fc-keuze" aria-label="Kies een factuur"></select></div>
+      <div class="fc-velden">
+        <div>
+          <h3>Periode en verbruik</h3>
+          <div class="f datum"><label for="fc-van">Van</label><input type="date" id="fc-van" data-fc="van"></div>
+          <div class="f datum"><label for="fc-tot">Tot en met</label><input type="date" id="fc-tot" data-fc="tot"></div>
+          <div class="f"><label for="fc-a">Afname <span class="hint">dag en nacht samen</span></label><div class="eenh"><input type="number" step="any" id="fc-a" data-fc="afname_kwh"><span>kWh</span></div></div>
+          <div class="f"><label for="fc-i">Teruglevering</label><div class="eenh"><input type="number" step="any" id="fc-i" data-fc="injectie_kwh"><span>kWh</span></div></div>
+          <h3>Totaal</h3>
+          <div class="f"><label for="fc-t">Totaal stroom <span class="hint">met btw, vóór aftrek van je voorschotten</span></label><div class="eenh"><input type="number" step="any" id="fc-t" data-fc="totaal_eur"><span>€</span></div></div>
+        </div>
+        <div>
+          <h3>Regels op je factuur</h3>
+          <div class="switch"><label for="fc-btw">Bedragen zijn met btw</label><label class="toggle"><input type="checkbox" id="fc-btw" data-fc="incl_btw" checked><span></span></label></div>
+          <div class="f"><label for="fc-e">Energie <span class="hint">verbruik, met groene stroom en WKK</span></label><div class="eenh"><input type="number" step="any" id="fc-e" data-fc="energie_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-v">Vaste vergoeding</label><div class="eenh"><input type="number" step="any" id="fc-v" data-fc="vaste_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-c">Capaciteitstarief</label><div class="eenh"><input type="number" step="any" id="fc-c" data-fc="cap_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-n">Nettarief per kWh <span class="hint">afnametarief, zonder capaciteitstarief en databeheer</span></label><div class="eenh"><input type="number" step="any" id="fc-n" data-fc="net_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-d">Databeheer</label><div class="eenh"><input type="number" step="any" id="fc-d" data-fc="data_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-h">Heffingen <span class="hint">accijns en bijdrage op de energie</span></label><div class="eenh"><input type="number" step="any" id="fc-h" data-fc="heffing_eur"><span>€</span></div></div>
+          <div class="f"><label for="fc-o">Vergoeding teruglevering <span class="hint">wat je kreeg, zonder btw</span></label><div class="eenh"><input type="number" step="any" id="fc-o" data-fc="injectie_eur"><span>€</span></div></div>
+        </div>
+      </div>
+      <div class="knoppen" style="margin-top:12px"><button type="button" class="btn" id="fc-ga">Vergelijken</button><button type="button" class="btn-weg" id="fc-weg" style="margin-top:0" hidden>Factuur verwijderen</button></div>
+      <div id="fc-res" aria-live="polite"></div>
     </div>
   </section>
 
@@ -1010,6 +1071,10 @@
         <div class="switch"><label>📈 Nieuwe maandpiek <span class="hint">als die boven je doel komt</span></label><label class="toggle"><input type="checkbox" data-k="melding_nieuwe_piek"><span></span></label></div>
         <div class="switch"><label>🚗 Laden gestart en gestopt</label><label class="toggle"><input type="checkbox" data-k="m_laadpaal"><span></span></label></div>
         <div class="switch"><label>✅ Auto: aangesloten, vol, laadplan klaar</label><label class="toggle"><input type="checkbox" data-k="m_auto"><span></span></label></div>
+        <div class="switch"><label>🔌 Auto nog insteken <span class="hint">'s avonds, als een wagen die binnenkort vertrekt niet aan de laadpaal hangt en nog moet laden</span></label><label class="toggle"><input type="checkbox" data-k="m_insteken"><span></span></label></div>
+        <div class="f"><label>Herinneren om</label><input type="time" data-k="insteken_uur"></div>
+        <div class="switch"><label>Ook een tip bij veel zon <span class="hint">als er morgen minstens 8 kWh zon over is en een wagen nog kan laden</span></label><label class="toggle"><input type="checkbox" data-k="insteken_zon"><span></span></label></div>
+        <div class="sub" id="insteken-status" style="margin-bottom:8px"></div>
         <div class="switch"><label>☀️ Batterij laadt met zon, en batterij vol <span class="hint">hoogstens één keer per dag</span></label><label class="toggle"><input type="checkbox" data-k="m_batterij_zon"><span></span></label></div>
         <div class="switch"><label>📄 Contract loopt af of wordt gewisseld</label><label class="toggle"><input type="checkbox" data-k="m_contract"><span></span></label></div>
         <div class="switch"><label>🔋 Batterij laadt goedkoop of spaart voor later</label><label class="toggle"><input type="checkbox" data-k="m_batterij"><span></span></label></div>
@@ -1185,6 +1250,32 @@ async function delenLaden(toon) {
 }
 $("delen-toon").addEventListener("click", () => delenLaden(true));
 
+// ---------- piekuitleg ----------
+const PU_KL = {auto: "var(--sun)", batterij: "var(--bat)", airco: "var(--taak)", verbruiker: "var(--vb)", taak: "var(--vb)", meten: "var(--vb)", rest: "var(--bar)"};
+let puAlles = false;
+function puPiek(p) {
+  const wanneer = new Date(p.ts * 1000).toLocaleString("nl-BE", {weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"});
+  const som = p.verbruik.reduce((a, x) => a + x.w, 0) || 1;
+  const kop = `<div class="pu-kop"><span>${esc(wanneer)}</span><b${p.boven_doel ? ' class="bad-t"' : ""}>${fmtW(p.w)} W</b></div>`;
+  const bron = p.bronnen.filter(x => x.soort !== "net");
+  const balk = p.verbruik.length ? `<div class="pu-balk" aria-hidden="true">${p.verbruik.map(x => `<i style="width:${x.w / som * 100}%;background:${PU_KL[x.soort] || "var(--bar)"}"></i>`).join("")}</div>
+    <div class="legend">${p.verbruik.map(x => `<span><i style="background:${PU_KL[x.soort] || "var(--bar)"}"></i>${esc(x.naam)} <b>${x.geschat ? "± " : ""}${fmtW(x.w)} W</b></span>`).join("")}</div>` : "";
+  const extra = [bron.length ? "Niet van het net: " + bron.map(x => `${x.naam.toLowerCase()} ${fmtW(x.w)} W`).join(", ") + "." : "", p.batterij, p.noot].filter(Boolean).join(" ");
+  return `<div class="pu">${kop}${balk}${p.advies ? `<div class="pu-advies">${p.boven_doel ? "💡" : "✓"} ${esc(p.advies)}${p.ook ? ` <span class="sub">${esc(p.ook)}</span>` : ""}</div>` : ""}`
+    + (extra ? `<div class="sub">${esc(extra)}</div>` : "")
+    + (p.kost_eur >= 0.5 ? `<div class="sub">Dit kwartier kost je ± ${euro(p.kost_eur, 2)} capaciteitstarief, gespreid over een jaar.</div>` : "") + `</div>`;
+}
+async function piekUitleg() {
+  let d; try { const r = await fetch("api/piekuitleg"); if (!r.ok) throw 0; d = await r.json(); } catch { $("pu-uit").textContent = "De uitleg kon niet geladen worden."; return; }
+  if (!d.maanden.length) { $("pu-uit").textContent = "Nog geen kwartieren gemeten."; return; }
+  const toon = puAlles ? d.maanden : d.maanden.slice(0, 3);
+  $("pu-uit").innerHTML = toon.map(m => { const [j, mm] = m.maand.split("-");
+      return `<h3>${new Date(j, mm - 1, 1).toLocaleDateString("nl-BE", {month: "long", year: "numeric"})}</h3>` + m.pieken.map(puPiek).join(""); }).join("")
+    + (d.maanden.length > toon.length ? `<button type="button" class="btn2" id="pu-meer" style="margin-top:10px">Toon alle ${d.maanden.length} maanden</button>` : "");
+  const b = $("pu-meer"); if (b) b.addEventListener("click", () => { puAlles = true; piekUitleg(); });
+}
+$("piek-kort").addEventListener("click", e => { if (e.target.closest("button")) { toonTab("kosten"); $("piek-kaart").scrollIntoView({behavior: "smooth"}); } });
+
 // ---------- advies piekdoel ----------
 async function piekAdvies() {
   let v; try { v = await (await fetch("api/piekadvies")).json(); } catch { return; }
@@ -1200,6 +1291,69 @@ async function piekAdvies() {
       + (v.tarief ? `<td>${euro(x.kost_jaar, 0)}</td><td>${x.verschil_jaar ? `<span class="${x.verschil_jaar < 0 ? "ok-t" : "bad-t"}">${x.verschil_jaar > 0 ? "+" : "−"} ${euro(Math.abs(x.verschil_jaar), 0)}</span>` : "–"}</td>` : "")
       + `<td>${x.verschuiven_kwh_maand < 0.1 ? "–" : `± ${nl(x.verschuiven_kwh_maand, 0)} kWh/maand`}</td></tr>`).join("") + `</table>`
     + `<div class="sub">🎯 = laagste doel dat je elke maand haalt zonder het huis zelf te beperken. ⚠️ = je huis (oven, wasmachine…) kwam soms boven dit doel. "Auto verschuiven" = hoeveel laden per maand naar een rustiger kwartier moet; dat kan je auto later vol maken, niet minder vol.</div>`;
+}
+
+// ---------- verwachte jaarkost en voorschot ----------
+let JK_LIJST = null, jkTimer = 0;
+function jkTekenLijst() {
+  $("jk-lijst").innerHTML = JK_LIJST.map((v, i) => `<div class="jk-rij">
+      <label>€ per maand <input type="number" min="0" step="1" inputmode="decimal" data-jk="${i}" data-jkk="bedrag" value="${v.bedrag ?? ""}"></label>
+      ${i ? `<label>geldt vanaf <input type="date" data-jk="${i}" data-jkk="vanaf" value="${v.vanaf || ""}"></label><button type="button" class="btn2" data-jkweg="${i}" aria-label="Regel verwijderen">✕</button>` : ""}</div>`).join("");
+  $("jk-nieuw").hidden = !(JK_LIJST[0].bedrag > 0);
+}
+async function jkBewaar(el) {
+  // Een nieuwe regel telt pas als het bedrag én de datum er staan
+  const lijst = JK_LIJST.filter((v, i) => v.bedrag != null && (!i || v.vanaf));
+  if (await post({voorschotten: lijst}, el)) jaarkost();
+}
+$("jk-lijst").addEventListener("change", e => {
+  const el = e.target.closest("[data-jk]"); if (!el) return;
+  JK_LIJST[+el.dataset.jk][el.dataset.jkk] = el.dataset.jkk === "vanaf" ? el.value : el.value === "" ? null : Number(el.value);
+  $("jk-nieuw").hidden = !(JK_LIJST[0].bedrag > 0);
+  jkBewaar(el);
+});
+$("jk-lijst").addEventListener("click", e => {
+  const b = e.target.closest("[data-jkweg]"); if (!b) return;
+  JK_LIJST.splice(+b.dataset.jkweg, 1); jkTekenLijst(); jkBewaar($("jk-lijst"));
+});
+$("jk-nieuw").addEventListener("click", () => { JK_LIJST.push({bedrag: null, vanaf: ""}); jkTekenLijst(); });
+for (const id of ["jk-start", "jk-gas"]) $(id).addEventListener("change", () => setTimeout(jaarkost, 500));
+async function jaarkost() {
+  clearTimeout(jkTimer);
+  if (JK_LIJST === null && S) { JK_LIJST = JSON.parse(JSON.stringify(S.instellingen.voorschotten || [])); if (!JK_LIJST.length) JK_LIJST.push({bedrag: null, vanaf: ""}); jkTekenLijst(); }
+  const el = $("jk-uit");
+  let r; try { const a = await fetch("api/jaarkost"); if (!a.ok) throw 0; r = await a.json(); }
+  catch { el.textContent = "De jaarkost kon niet berekend worden. Probeer het straks opnieuw."; return; }
+  const e0 = x => (x < 0 ? "− " : "") + euro(Math.abs(x), 0), v = r.voorschot;
+  const periode = `${datumNL(r.van)} tot en met ${datumNL(r.tot)}`;
+  if (r.bezig) { el.textContent = "⏳ De stroomprijzen van het voorbije jaar worden opgehaald. Het resultaat verschijnt vanzelf."; if (tab === "kosten") jkTimer = setTimeout(jaarkost, 4000); return; }
+  if (!r.genoeg) {
+    el.innerHTML = r.prijsfout ? "De stroomprijzen van het voorbije jaar konden niet opgehaald worden. Kwartiermeester probeert het over een kwartier opnieuw."
+      : `Voor <b>${r.ontbreekt} dagen</b> is er nog geen verbruik van een jaar eerder om mee te schatten. Lees je Fluvius-kwartiertotalen van het voorbije jaar in, dan kan het meteen. <br><button type="button" class="btn2" style="margin-top:8px" onclick="toonTab('analyse');document.getElementById('fl-res').scrollIntoView({block:'center'})">📄 Fluvius-bestand inlezen</button>`;
+    return;
+  }
+  const kop = !v ? `Dit jaar kost je waarschijnlijk <b>± ${e0(r.kost)}</b>. Vul hieronder je voorschot in om te vergelijken.`
+    : r.saldo == null ? `Zonder gas kost dit jaar waarschijnlijk <b>± ${e0(r.kost)}</b>.`
+    : r.oordeel === "juist" ? `✅ <b>Je voorschot klopt ongeveer.</b> Verwacht verschil: ${Math.abs(r.saldo) < 10 ? "bijna niets" : `± ${e0(Math.abs(r.saldo))} ${r.saldo > 0 ? "bijbetalen" : "terug"}`}.`
+    : r.oordeel === "te_laag" ? `⚠️ <b>Je voorschot is te laag.</b> Je moet waarschijnlijk <b>± ${e0(r.saldo)} bijbetalen</b>.`
+    : `💶 <b>Je voorschot is te hoog.</b> Je krijgt waarschijnlijk <b>± ${e0(-r.saldo)} terug</b>.`;
+  const tegel = (t, w, sub) => `<div><div class="label">${t}</div><div class="big">${w}</div><div class="sub">${sub}</div></div>`;
+  const noten = [];
+  if (r.periode_bron === "kalenderjaar") noten.push("Je afrekeningsjaar is niet ingevuld: dit is het kalenderjaar.");
+  if (r.periode_bron === "factuur") noten.push("Het begin van je afrekeningsjaar komt uit de factuur die je bij Analyse invulde.");
+  if (r.zonder_gas) noten.push("Voor gas zijn er te weinig metingen (gasmeter en buitentemperatuur, minstens 10 dagen). Vergelijken met je voorschot kan pas als het gas erbij zit.");
+  if (r.zonder_cap) noten.push("Het capaciteitstarief zit er niet in. Kies je netgebied bij Instellingen → Prijzen.");
+  if (r.prijsfout) noten.push("Niet alle oude stroomprijzen konden opgehaald worden. Die dagen zijn geschat.");
+  if (r.geschat) noten.push(`${r.geschat} voorbije ${r.geschat === 1 ? "dag is" : "dagen zijn"} geschat omdat er geen meting of prijs is.`);
+  el.innerHTML = `${kop}<div class="bespaar jk-tegels" style="margin:12px 0">`
+    + tegel("Verwachte jaarkost", e0(r.kost), `tussen ${e0(r.kost - r.marge)} en ${e0(r.kost + r.marge)}`)
+    + (v ? tegel("Je voorschotten", e0(v.jaar), `12 maanden, nu ${euro(v.nu, v.nu % 1 ? 2 : 0)} per maand`) : "")
+    + (v && r.saldo == null ? "" : tegel("Passend voorschot", e0(r.per_maand), `per maand, over een heel jaar${r.op_nul != null && v.resterend < 12 && r.oordeel !== "juist" ? `. Om dit jaar op nul uit te komen: ${e0(r.op_nul)}, nog ${v.resterend} maanden` : ""}`)) + `</div>`
+    + `<div style="overflow-x:auto"><table class="cv-tab jk-tab"><tr><th></th><th>Tot nu</th><th>Nog te komen</th><th>Jaar</th></tr>`
+    + r.rijen.map(x => `<tr><td>${esc(x.naam)}</td><td>${e0(x.nu)}</td><td>${e0(x.straks)}</td><td>${e0(x.nu + x.straks)}</td></tr>`).join("")
+    + `<tr class="cv-nu"><td>Samen</td><td>${e0(r.tot_nu)}</td><td>${e0(r.kost - r.tot_nu)}</td><td>${e0(r.kost)}</td></tr></table></div>`
+    + `<div class="sub">${periode}, dag ${r.dagen_voorbij + 1} van ${r.dagen}. ${nl(r.afname_kwh)} kWh van het net, ${nl(r.injectie_kwh)} kWh teruggeleverd${r.gas_m3 != null ? `, ${nl(r.gas_m3)} m³ gas` : ""}. Wat nog moet komen is geschat met je verbruik en de stroomprijzen van een jaar eerder, bijgesteld met je laatste zes weken.</div>`
+    + noten.map(n => `<div class="sub">${n}</div>`).join("");
 }
 
 // ---------- contract vergelijken ----------
@@ -1442,7 +1596,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); }
+  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); jaarkost(); piekUitleg(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "overzicht") samenLaden(true);
   if (t === "batterij") voorspellingLaden(true);
@@ -1450,7 +1604,7 @@ function toonTab(t) {
   if (t === "verbruikers" && S) { verbruikersOverzicht(S); meetpuntenOverzicht(S); }
   if (t === "laadpaal" && S) { tekenWagens(S); laadSessies(true); }
   if (t === "kosten") grafieken();
-  if (t === "analyse") analyse();
+  if (t === "analyse") { analyse(); fcLaden(); }
   if (t === "logboek") logboek();
   if (t === "batterij") batterijGezondheid();
   window.scrollTo({top: 0});
@@ -1520,6 +1674,17 @@ function tekenNacht(s) {
   $("nacht-status").innerHTML = !(s.aircos || []).length ? "Nog geen airco's. Voeg ze hierboven toe met <b>+ Airco zonder meter</b>."
     : !n.aantal ? "Geen enkele airco doet mee. Zet hierboven bij een airco <b>'s Nachts uitzetten</b> aan."
     : !n.aan ? "Staat uit." : `${wat} ${n.aantal === 1 ? "1 airco doet" : n.aantal + " airco's doen"} mee. ${nachtLaatst(n)}`;
+}
+// Insteekherinnering: per wagen wat hij nu ziet, en wat de laatste controle deed
+function tekenInsteken(s) {
+  const n = s.insteken, el = $("insteken-status"); if (!n) return;
+  if (!n.aan) { el.textContent = ""; return; }
+  if (!n.wagens.length) { el.innerHTML = "Voeg eerst een wagen toe bij <b>Laadpaal → Wagens</b>."; return; }
+  const r = n.wagens.map(w => `<b>${esc(w.naam)}</b>: ${w.kabel ? "hangt aan de laadpaal" : w.kabel === false ? "hangt niet aan de laadpaal"
+    : "niet te zeggen of hij aan de laadpaal hangt, dus geen herinnering"}${w.vertrek ? `, vertrekt ${dagTijd(w.vertrek)}` : ", geen vertrek binnenkort"}.`);
+  if (n.modus_uit) r.push("De laadpaal staat op Uit: zolang krijg je geen herinnering.");
+  if (n.laatst) r.push(`Laatste controle ${dagTijd(n.laatst.ts)}: ${n.laatst.tekst ? esc(n.laatst.tekst) : "niets te melden."}`);
+  el.innerHTML = r.join("<br>");
 }
 // Netlamp: welke lampen, en wat ze nu tonen
 const LAMP_BOL = {wit: "⚪", groen: "🟢", blauw: "🔵", geel: "🟡", rood: "🔴"};
@@ -1865,7 +2030,7 @@ function render(s) {
   $("timebar").style.width = (s.verstreken_s / 900 * 100) + "%";
   tekenKlok(s, kleur);
   tekenStroom(s);
-  tekenAirco(s); tekenNacht(s); tekenLamp(s);
+  tekenAirco(s); tekenNacht(s); tekenLamp(s); tekenInsteken(s);
   if ($("net-bron")) $("net-bron").innerHTML = s.net_bron === "hoofd" ? `Netvermogen = afname − injectie. Valt dat weg, dan neemt de netmeter het over.`
     : s.net_bron === "reserve" ? `<span class="bad-t">Afname/injectie niet leesbaar – de netmeter wordt nu als reserve gebruikt (${esc(s.net_sensoren)}).</span>`
     : `Leeg = de netmeter uit de add-on-configuratie${s.net_sensoren ? ` (${esc(s.net_sensoren)})` : ""}. Die blijft altijd de reserve.`;
@@ -1878,6 +2043,10 @@ function render(s) {
   $("cap-kost").innerHTML = s.cap_kost_maand != null ? `Capaciteitstarief nu ± <b>${euro(s.cap_kost_maand, 2)}</b>/maand` +
     (s.cap_kost_doel != null && s.cap_kost_doel < s.cap_kost_maand - 0.05 ? ` · bij je doel ${euro(s.cap_kost_doel, 2)}` : "") : "";
   $("maandpiek-sub").textContent = mp ? (mp.lopend ? "lopend kwartier" : "op " + new Date(mp.ts * 1000).toLocaleString("nl-BE", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) : "nog geen metingen deze maand";
+  const pu = s.piek_uitleg, puEl = $("piek-kort");
+  puEl.hidden = !pu;
+  const puHtml = pu ? (pu.toen ? `Toen draaide: ${esc(pu.toen)}. ` : "") + esc(pu.advies || pu.noot) + (VERBORGEN.has("kosten") ? "" : ` <button type="button" class="pu-link">Meer uitleg</button>`) : "";
+  if (puEl.dataset.h !== puHtml) { puEl.dataset.h = puHtml; puEl.innerHTML = puHtml; }
   $("gem12").textContent = s.gemiddelde_12m_w ? fmtKW(s.gemiddelde_12m_w) + " W" + (s.maanden_gemeten < 12 ? ` (${s.maanden_gemeten} mnd)` : "") : "–";
   $("afname").textContent = s.net_w == null ? "–" : s.net_w < 0 ? `injectie ${fmtW(-s.net_w)} W` : fmtW(s.afname_w) + " W";
   $("budget").textContent = fmtW(s.budget_w) + " W";
@@ -2100,7 +2269,7 @@ function renderWg(herlaad) {
       <div class="f wide"><label>Laaddoel van de wagen <span class="hint">number in % – Kwartiermeester zet het gelijk met zijn eigen doel</span></label><select data-w="${i}" data-v="laaddoel_entiteit">${opties(filterDom("number-pct"), v.laaddoel_entiteit || "")}</select></div>
       <div class="f wide"><label>Voorverwarmen <span class="hint">klimaat, schakelaar of knop van de wagen</span></label><select data-w="${i}" data-v="klimaat_entiteit">${opties(filterDom("klimaat"), v.klimaat_entiteit || "")}</select></div>
       <div class="f"><label>Voor vertrek starten <span class="hint">minuten – 0 = niet voorverwarmen; alleen aan de laadpaal</span></label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="voorverwarmen_min" value="${v.voorverwarmen_min || 0}"><span>min</span></div></div>
-      <div class="f wide"><label>Kabel aangesloten <span class="hint">optioneel, om de wagen automatisch te herkennen</span></label><select data-w="${i}" data-v="verbonden_entiteit">${opties(verb, v.verbonden_entiteit)}</select></div>
+      <div class="f wide"><label>Kabel aangesloten <span class="hint">optioneel, om de wagen automatisch te herkennen en je eraan te herinneren hem in te steken</span></label><select data-w="${i}" data-v="verbonden_entiteit">${opties(verb, v.verbonden_entiteit)}</select></div>
       <div class="f"><label>Altijd laden tot <span class="hint">laadt meteen, ook van het net</span></label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="min_soc" value="${v.min_soc}"><span>%</span></div></div>
       <div class="f"><label>Nooit laden boven</label><div class="eenh"><input type="number" step="5" data-w="${i}" data-v="max_soc" value="${v.max_soc}"><span>%</span></div></div>
       <div class="status" style="margin-top:10px">🕒 Vertrektijden stel je in bij <b>Laadpaal → Mijn wagens</b>.</div>
@@ -2989,6 +3158,74 @@ function flCompact(tekst) {
   }
   return uit.join("\n");
 }
+// ---------- factuurcontrole ----------
+let fcLijst = [], fcId = "", fcBeurt = 0, fcGeladen = false;
+const fcVelden = () => [...document.querySelectorAll("[data-fc]")];
+function fcVul(f) {
+  fcId = f ? f.id : "";
+  fcVelden().forEach(el => { const v = f ? f[el.dataset.fc] : null; if (el.type === "checkbox") el.checked = f ? v : true; else el.value = v ?? ""; });
+  $("fc-weg").hidden = !f;
+}
+function fcKeuze() {
+  const d = x => x.split("-").reverse().join("/");
+  $("fc-kop").style.display = fcLijst.length ? "" : "none";
+  $("fc-keuze").innerHTML = `<option value="">+ Nieuwe factuur</option>` + fcLijst.slice().reverse().map(f => `<option value="${esc(f.id)}">${d(f.van)} – ${d(f.tot)}</option>`).join("");
+  $("fc-keuze").value = fcId;
+}
+async function fcLijstLaden() { fcLijst = (await (await fetch("api/factuur")).json()).facturen || []; fcKeuze(); }
+async function fcLaden() {
+  if (fcGeladen) return;  // wat je aan het invullen bent, blijft staan
+  try { await fcLijstLaden(); fcGeladen = true; } catch { return; }
+  if (fcLijst.length && !fcVelden().some(el => el.type !== "checkbox" && el.value)) { fcVul(fcLijst.at(-1)); fcKeuze(); fcHaal(fcId, ++fcBeurt); }
+}
+async function fcHaal(id, beurt) {
+  try { const r = await (await fetch("api/factuur?id=" + encodeURIComponent(id))).json(); if (beurt === fcBeurt) fcTeken(r, beurt); }
+  catch { if (beurt === fcBeurt) $("fc-res").innerHTML = `<div class="status">Kon de vergelijking niet laden.</div>`; }
+}
+function fcTeken(r, beurt) {
+  if (!r.rijen) { $("fc-res").innerHTML = `<div class="voorstel">${esc(r.fout || "Vergelijken is mislukt.")}</div>`; return; }
+  const w = (v, e) => v == null ? "–" : (v < 0 ? "− " : "") + (e === "kWh" ? nl(Math.abs(v), 0) + " kWh" : euro(Math.abs(v), 2));
+  const dif = x => x.verschil == null ? "–" : (x.verschil > 0 ? "+ " : "") + w(x.verschil, x.eenheid);
+  const st = x => x.status === "ok" ? `<span class="ok-t">✓ klopt</span>` : r.bezig ? `<span class="sub">…</span>` : x.status === "anders" ? `<b class="bad-t">⚠ wijkt af</b>` : `<span class="sub">niet te beoordelen</span>`;
+  const n = r.rijen.filter(x => x.status === "anders").length;
+  const kop = r.bezig ? `<div class="status">⏳ De EPEX-prijzen van toen worden opgehaald. De vergelijking wordt vanzelf aangevuld.</div>`
+    : r.oordeel === "ok" ? `<div class="voorstel ok"><b>Geen afwijkingen gevonden</b>${r.rijen.some(x => x.status === "onbekend") ? " in de regels die te beoordelen zijn" : ""}.</div>`
+    : r.oordeel === "anders" ? `<div class="voorstel"><b>${n === 1 ? "Eén regel wijkt" : n + " regels wijken"} af.</b> Dat kan aan je factuur liggen, maar ook aan je instellingen.</div>`
+    : `<div class="status">Er zijn te weinig gegevens om deze factuur te beoordelen.</div>`;
+  const smal = `<div class="smal">` + r.rijen.map(x => `<div class="rij-kaart"><div><b>${esc(x.naam)}</b><div class="sub">berekend: ${w(x.eigen, x.eenheid)}</div><div class="sub">${esc(x.sub)}</div></div><div style="text-align:right"><b>${w(x.factuur, x.eenheid)}</b><div>${st(x)}</div>${x.status === "anders" ? `<div class="sub">${dif(x)}</div>` : ""}</div></div>`).join("") + `</div>`;
+  const breed = `<div class="breed" style="overflow-x:auto;margin-top:8px"><table class="tabel"><thead><tr><th></th><th>Op je factuur</th><th>Berekend</th><th>Verschil</th><th></th></tr></thead><tbody>` +
+    r.rijen.map(x => `<tr><td><b>${esc(x.naam)}</b><div class="sub">${esc(x.sub)}</div></td><td>${w(x.factuur, x.eenheid)}</td><td>${w(x.eigen, x.eenheid)}</td><td>${dif(x)}</td><td>${st(x)}</td></tr>`).join("") + `</tbody></table></div>`;
+  const tips = r.uitleg.filter(u => u.soort === "let"), info = r.uitleg.filter(u => u.soort !== "let");
+  $("fc-res").innerHTML = kop + smal + breed +
+    (tips.length && !r.bezig ? `<h3>Wat kan je nakijken?</h3><ul class="stappen">${tips.map(u => `<li>${esc(u.tekst)}</li>`).join("")}</ul>` : "") +
+    (r.fout && !r.bezig ? `<div class="sub">De EPEX-prijzen ophalen is niet gelukt (${esc(r.fout)}). Klik later opnieuw op Vergelijken.</div>` : "") +
+    (r.bezig ? "" : info.map(u => `<div class="sub" style="margin-top:4px">${esc(u.tekst)}</div>`).join("")) +
+    `<div class="sub" style="margin-top:8px">Bedragen in de tabel zijn met btw, behalve de vergoeding voor teruglevering. Dit is een eigen berekening, geen officiële controle.</div>`;
+  if (r.bezig) setTimeout(() => { if (beurt === fcBeurt) fcHaal(r.factuur.id, beurt); }, 2500);
+}
+$("fc-keuze").addEventListener("change", e => {
+  const f = fcLijst.find(x => x.id === e.target.value);
+  fcVul(f); $("fc-res").innerHTML = ""; fcBeurt++;
+  if (f) fcHaal(f.id, fcBeurt);
+});
+$("fc-ga").addEventListener("click", async () => {
+  const f = {id: fcId}, knop = $("fc-ga"), beurt = ++fcBeurt;
+  fcVelden().forEach(el => { f[el.dataset.fc] = el.type === "checkbox" ? el.checked : el.value === "" ? null : el.type === "number" ? Number(el.value) : el.value; });
+  knop.disabled = true;
+  try {
+    const r = await (await fetch("api/factuur", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({factuur: f})})).json();
+    if (beurt !== fcBeurt) return;
+    if (r.factuur) { fcId = r.factuur.id; $("fc-weg").hidden = false; await fcLijstLaden(); }
+    fcTeken(r, beurt);
+  } catch { $("fc-res").innerHTML = `<div class="status">Vergelijken is mislukt. Probeer het opnieuw.</div>`; }
+  finally { knop.disabled = false; }
+});
+$("fc-weg").addEventListener("click", async () => {
+  if (!fcId || !confirm("Deze factuur verwijderen?")) return;
+  fcBeurt++;
+  await fetch("api/factuur", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({weg: fcId})});
+  fcVul(null); $("fc-res").innerHTML = ""; await fcLijstLaden();
+});
 async function batterijGezondheid() {
   let g; try { g = await (await fetch("api/batterij")).json(); } catch { return; }
   if (g.leeg) { $("bg-res").textContent = g.uitleg; return; }
@@ -3061,7 +3298,7 @@ $("upd-nu").addEventListener("click", async () => {
 function gsmNaam(d) {
   return d.replace("notify.", "").replace(/^mobile_app_/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
 }
-const ONDERWERPEN = [["waarschuwing", "⚡ Piek dreigt"], ["laadpaal", "🚗 Laden"], ["auto", "✅ Auto"], ["batterij", "🔋 Batterij"],
+const ONDERWERPEN = [["waarschuwing", "⚡ Piek dreigt"], ["laadpaal", "🚗 Laden"], ["auto", "✅ Auto"], ["insteken", "🔌 Auto insteken"], ["batterij", "🔋 Batterij"],
   ["batterij_zon", "☀️ Zon in batterij"], ["neg", "➖ Negatieve prijs"], ["taken", "🧺 Toestellen"], ["verbruikers", "🔌 Verbruikers"], ["airco", "🌙 Airco's"],
   ["problemen", "⚠️ Problemen"], ["rapport", "📊 Rapporten"]];
 function tekenGsmFilters(s) {
@@ -3074,7 +3311,7 @@ function tekenGsmFilters(s) {
     return `<details class="uitklap"><summary><span>📱 ${esc(gsmNaam(d))}</span><span class="sub">${(f.uit || []).length ? `${ONDERWERPEN.length - f.uit.length} van ${ONDERWERPEN.length} onderwerpen` : "alles"}${(f.wagens || []).length ? " · " + f.wagens.map(id => (wagens.find(w => w.id === id) || {}).naam).filter(Boolean).join(", ") : ""}</span></summary>
       <div class="sub" style="margin:6px 0">Welke meldingen krijgt deze gsm?</div>
       ${ONDERWERPEN.map(([k, t]) => `<div class="switch"><label>${t}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-ond="${k}" ${(f.uit || []).includes(k) ? "" : "checked"}><span></span></label></div>`).join("")}
-      ${wagens.length > 1 ? `<div class="sub" style="margin:10px 0 4px">Meldingen over laden en de auto alleen voor:</div>` + wagens.map(w => `<div class="switch"><label>🚘 ${esc(w.naam)}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-wg="${esc(w.id)}" ${!(f.wagens || []).length || f.wagens.includes(w.id) ? "checked" : ""}><span></span></label></div>`).join("") : ""}
+      ${wagens.length > 1 ? `<div class="sub" style="margin:10px 0 4px">Meldingen over laden, insteken en de auto alleen voor:</div>` + wagens.map(w => `<div class="switch"><label>🚘 ${esc(w.naam)}</label><label class="toggle"><input type="checkbox" data-gf="${esc(d)}" data-wg="${esc(w.id)}" ${!(f.wagens || []).length || f.wagens.includes(w.id) ? "checked" : ""}><span></span></label></div>`).join("") : ""}
     </details>`; }).join("") : "";
   el.querySelectorAll("[data-gf]").forEach(cb => cb.addEventListener("change", () => {
     const nieuw = JSON.parse(JSON.stringify(S.instellingen.gsm_filters || {}));
