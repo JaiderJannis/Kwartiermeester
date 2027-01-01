@@ -106,6 +106,8 @@ De grenzen en de helderheid (overdag, 's avonds en 's nachts) kan je aanpassen. 
 
 Een kleur verandert pas als ze enkele seconden aanhoudt. De lamp verkleurt daarna vloeiend, in 3 seconden; dat pas je aan met **Vloeiend verkleuren** (0 = meteen). Elke 30 seconden kijkt Kwartiermeester na of de lamp de juiste kleur toont, en verbetert ze als dat niet zo is. Zet iets anders de lamp telkens weer anders, dan stopt hij daarmee en zie je dat bij Instellingen → Lamp. Daar staat ook welke lamp Home Assistant niet kan bereiken; komt ze terug, dan krijgt ze binnen enkele seconden weer de juiste kleur. Zet je de lamp zelf uit, dan blijft ze uit tot de kleur of helderheid weer verandert. Helemaal uitzetten kan met de schakelaar bovenaan, of met **Netlamp** in Home Assistant. Tussen 4 en 5 uur 's nachts verandert de lamp niet, en in testmodus stuurt Kwartiermeester ze niet.
 
+Op het **Overzicht** zie je welke kleur de lamp nu heeft en wat die betekent, en of ze uit staat of niet bereikbaar is.
+
 **Kom je van de Node-RED-flow "RGB Netverbruik indicator"?** Zet die flow uit zodra de lamp hier aan staat. Ook de meldingen uit die flow zitten in Kwartiermeester: negatieve prijs en weer normaal, batterij vol met zon, en batterij laadt met zon of van het net.
 
 ## Als een meting stilvalt
