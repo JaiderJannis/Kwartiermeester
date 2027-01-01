@@ -37,13 +37,14 @@ import analyse
 import bronnen
 import delen
 import factuur
+import jaarkost
 import nacht
 import planner
 import tarieven
 import waakhond
 import zoeker
 
-VERSIE = "5.36.0"
+VERSIE = "5.40.0"
 analyse.VERSIE = VERSIE
 BASE = os.path.dirname(os.path.abspath(__file__))
 ADDON_OPTIES = "/data/options.json"
@@ -287,6 +288,10 @@ DEFAULT_SETTINGS = {
     # Capaciteitstarief (€ per kW per jaar, incl. btw – zie je factuur of je netbeheerder)
     "cap_tarief": 0.0,
     "netgebied": "",             # Fluvius-netgebied: het capaciteitstarief volgt dan elk jaar vanzelf (tarieven.py)
+    # Verwachte jaarkost naast het voorschot (jaarkost.py)
+    "voorschotten": [],          # [{"vanaf": "2026-09-01" of "", "bedrag": €/maand}]
+    "afrekening_start": "",      # eerste dag van een afrekeningsjaar; schuift vanzelf elk jaar door
+    "voorschot_gas": False,      # het voorschot is voor stroom én gas
     # Vergelijking met een vast contract
     "vast_prijs": 0.0,
     "vast_injectie": 0.0,
@@ -803,7 +808,7 @@ class Prijzen:
 #  Regelaar
 # ---------------------------------------------------------------------------
 class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin, nacht.NachtMixin,
-               factuur.FactuurMixin):
+               factuur.FactuurMixin, jaarkost.JaarkostMixin):
     def __init__(self, cfg, settings_bestand, state_bestand, db, ha, prijzen):
         self.cfg = cfg
         self.settings_bestand = settings_bestand
@@ -982,6 +987,7 @@ class Regelaar(analyse.AnalyseMixin, planner.SamenMixin, waakhond.WaakhondMixin,
         self._samen_init()
         self._analyse_init()
         self._factuur_init()
+        self._jaarkost_init()
         self._waak_init()
         self._nacht_init()
         self._herstel_state()
@@ -4557,6 +4563,9 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                             lijst.append(rij)
                     s[sleutel] = lijst
                     continue
+                if sleutel == "voorschotten":
+                    s[sleutel] = jaarkost.voorschotten_normaliseren(waarde)
+                    continue
                 if sleutel == "netgebied":
                     if waarde == "" or waarde in tarieven.NETGEBIEDEN:
                         s[sleutel] = waarde
@@ -4639,7 +4648,7 @@ Voor een officiële terugbetaling kan je werkgever ook de meterstand van de (MID
                         continue
                     if sleutel == "toegang_pin" and w and not re.match(r"^\d{4,8}$", w):
                         continue
-                    if sleutel == "vakantie_tot" and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
+                    if sleutel in ("vakantie_tot", "afrekening_start") and w and not re.match(r"^\d{4}-\d{2}-\d{2}$", w):
                         continue
                     s[sleutel] = w
                 else:
@@ -5476,6 +5485,8 @@ def maak_handler(regelaar):
                                   else regelaar.wat_als(dagen))
             if url.path == "/api/fluvius":
                 return self._json(regelaar.fluvius_vergelijken())
+            if url.path == "/api/jaarkost":
+                return self._json(regelaar.jaarkost())
             if url.path == "/api/factuur":
                 id_ = (parse_qs(url.query).get("id") or [""])[0]
                 try:

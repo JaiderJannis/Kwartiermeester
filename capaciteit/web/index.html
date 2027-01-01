@@ -274,6 +274,12 @@
   .cv-rij label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
   .cv-rij input { width: 100%; min-width: 0; }
   @media (max-width: 640px) { .cv-rij { grid-template-columns: 1fr 1fr; } .cv-rij input[type=text] { grid-column: 1 / -1; } }
+  .jk-rij { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 8px; }
+  .jk-rij label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; width: 130px; }
+  .jk-tab td:not(:first-child) { white-space: nowrap; }
+  .jk-rij input { width: 100%; min-width: 0; }
+  .jk-tegels { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .jk-tegels > div { background: var(--card); }
   .cv-tab { width: 100%; border-collapse: collapse; margin: 10px 0 6px; }
   .cv-tab th, .cv-tab td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
   .cv-tab tr.cv-nu td { font-weight: 600; }
@@ -634,6 +640,16 @@
       <div class="card"><div class="label">Auto vandaag</div><div class="big" id="k-auto">–</div><div class="sub" id="k-auto-sub">&nbsp;</div></div>
       <div class="card"><div class="label">Batterij goedkoop geladen</div><div class="big" id="k-bat">–</div><div class="sub" id="k-bat-sub">&nbsp;</div></div>
       <div class="card"><div class="label">Besparing auto deze maand</div><div class="big" id="k-bespaard">–</div><div class="sub">t.o.v. laden aan de gemiddelde dagprijs</div></div>
+    </div>
+    <div class="card" style="margin-top:14px" id="jk-kaart">
+      <h2>📆 Verwachte jaarkost en je voorschot <span class="saved">Opgeslagen ✓</span></h2>
+      <div class="sub">Wat kost je afrekeningsjaar, en betaal je elke maand genoeg of te veel?</div>
+      <div id="jk-uit" class="status" style="margin-top:10px">Laden…</div>
+      <h3>Je voorschot</h3>
+      <div id="jk-lijst"></div>
+      <button type="button" class="btn2" id="jk-nieuw" style="margin:6px 0">+ Voorschot is gewijzigd</button>
+      <div class="f datum"><label>Begin van je afrekeningsjaar <span class="hint">de dag na de einddatum van je laatste jaarafrekening; schuift elk jaar vanzelf door</span></label><input type="date" data-k="afrekening_start" id="jk-start"></div>
+      <div class="switch"><label>Voorschot voor stroom en gas samen <span class="hint">gas telt dan mee in de jaarkost</span></label><label class="toggle"><input type="checkbox" data-k="voorschot_gas" id="jk-gas"><span></span></label></div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>Kosten per dag – laatste 31 dagen <span class="legend"><span><i style="background:var(--bar)"></i>huis &amp; rest</span><span><i style="background:var(--sun)"></i>auto</span><span><i style="background:var(--cheap)"></i>batterij</span></span></h2>
@@ -1201,6 +1217,69 @@ async function piekAdvies() {
     + `<div class="sub">🎯 = laagste doel dat je elke maand haalt zonder het huis zelf te beperken. ⚠️ = je huis (oven, wasmachine…) kwam soms boven dit doel. "Auto verschuiven" = hoeveel laden per maand naar een rustiger kwartier moet; dat kan je auto later vol maken, niet minder vol.</div>`;
 }
 
+// ---------- verwachte jaarkost en voorschot ----------
+let JK_LIJST = null, jkTimer = 0;
+function jkTekenLijst() {
+  $("jk-lijst").innerHTML = JK_LIJST.map((v, i) => `<div class="jk-rij">
+      <label>€ per maand <input type="number" min="0" step="1" inputmode="decimal" data-jk="${i}" data-jkk="bedrag" value="${v.bedrag ?? ""}"></label>
+      ${i ? `<label>geldt vanaf <input type="date" data-jk="${i}" data-jkk="vanaf" value="${v.vanaf || ""}"></label><button type="button" class="btn2" data-jkweg="${i}" aria-label="Regel verwijderen">✕</button>` : ""}</div>`).join("");
+  $("jk-nieuw").hidden = !(JK_LIJST[0].bedrag > 0);
+}
+async function jkBewaar(el) {
+  // Een nieuwe regel telt pas als het bedrag én de datum er staan
+  const lijst = JK_LIJST.filter((v, i) => v.bedrag != null && (!i || v.vanaf));
+  if (await post({voorschotten: lijst}, el)) jaarkost();
+}
+$("jk-lijst").addEventListener("change", e => {
+  const el = e.target.closest("[data-jk]"); if (!el) return;
+  JK_LIJST[+el.dataset.jk][el.dataset.jkk] = el.dataset.jkk === "vanaf" ? el.value : el.value === "" ? null : Number(el.value);
+  $("jk-nieuw").hidden = !(JK_LIJST[0].bedrag > 0);
+  jkBewaar(el);
+});
+$("jk-lijst").addEventListener("click", e => {
+  const b = e.target.closest("[data-jkweg]"); if (!b) return;
+  JK_LIJST.splice(+b.dataset.jkweg, 1); jkTekenLijst(); jkBewaar($("jk-lijst"));
+});
+$("jk-nieuw").addEventListener("click", () => { JK_LIJST.push({bedrag: null, vanaf: ""}); jkTekenLijst(); });
+for (const id of ["jk-start", "jk-gas"]) $(id).addEventListener("change", () => setTimeout(jaarkost, 500));
+async function jaarkost() {
+  clearTimeout(jkTimer);
+  if (JK_LIJST === null && S) { JK_LIJST = JSON.parse(JSON.stringify(S.instellingen.voorschotten || [])); if (!JK_LIJST.length) JK_LIJST.push({bedrag: null, vanaf: ""}); jkTekenLijst(); }
+  const el = $("jk-uit");
+  let r; try { const a = await fetch("api/jaarkost"); if (!a.ok) throw 0; r = await a.json(); }
+  catch { el.textContent = "De jaarkost kon niet berekend worden. Probeer het straks opnieuw."; return; }
+  const e0 = x => (x < 0 ? "− " : "") + euro(Math.abs(x), 0), v = r.voorschot;
+  const periode = `${datumNL(r.van)} tot en met ${datumNL(r.tot)}`;
+  if (r.bezig) { el.textContent = "⏳ De stroomprijzen van het voorbije jaar worden opgehaald. Het resultaat verschijnt vanzelf."; if (tab === "kosten") jkTimer = setTimeout(jaarkost, 4000); return; }
+  if (!r.genoeg) {
+    el.innerHTML = r.prijsfout ? "De stroomprijzen van het voorbije jaar konden niet opgehaald worden. Kwartiermeester probeert het over een kwartier opnieuw."
+      : `Voor <b>${r.ontbreekt} dagen</b> is er nog geen verbruik van een jaar eerder om mee te schatten. Lees je Fluvius-kwartiertotalen van het voorbije jaar in, dan kan het meteen. <br><button type="button" class="btn2" style="margin-top:8px" onclick="toonTab('analyse');document.getElementById('fl-res').scrollIntoView({block:'center'})">📄 Fluvius-bestand inlezen</button>`;
+    return;
+  }
+  const kop = !v ? `Dit jaar kost je waarschijnlijk <b>± ${e0(r.kost)}</b>. Vul hieronder je voorschot in om te vergelijken.`
+    : r.saldo == null ? `Zonder gas kost dit jaar waarschijnlijk <b>± ${e0(r.kost)}</b>.`
+    : r.oordeel === "juist" ? `✅ <b>Je voorschot klopt ongeveer.</b> Verwacht verschil: ${Math.abs(r.saldo) < 10 ? "bijna niets" : `± ${e0(Math.abs(r.saldo))} ${r.saldo > 0 ? "bijbetalen" : "terug"}`}.`
+    : r.oordeel === "te_laag" ? `⚠️ <b>Je voorschot is te laag.</b> Je moet waarschijnlijk <b>± ${e0(r.saldo)} bijbetalen</b>.`
+    : `💶 <b>Je voorschot is te hoog.</b> Je krijgt waarschijnlijk <b>± ${e0(-r.saldo)} terug</b>.`;
+  const tegel = (t, w, sub) => `<div><div class="label">${t}</div><div class="big">${w}</div><div class="sub">${sub}</div></div>`;
+  const noten = [];
+  if (r.periode_bron === "kalenderjaar") noten.push("Je afrekeningsjaar is niet ingevuld: dit is het kalenderjaar.");
+  if (r.periode_bron === "factuur") noten.push("Het begin van je afrekeningsjaar komt uit de factuur die je bij Analyse invulde.");
+  if (r.zonder_gas) noten.push("Voor gas zijn er te weinig metingen (gasmeter en buitentemperatuur, minstens 10 dagen). Vergelijken met je voorschot kan pas als het gas erbij zit.");
+  if (r.zonder_cap) noten.push("Het capaciteitstarief zit er niet in. Kies je netgebied bij Instellingen → Prijzen.");
+  if (r.prijsfout) noten.push("Niet alle oude stroomprijzen konden opgehaald worden. Die dagen zijn geschat.");
+  if (r.geschat) noten.push(`${r.geschat} voorbije ${r.geschat === 1 ? "dag is" : "dagen zijn"} geschat omdat er geen meting of prijs is.`);
+  el.innerHTML = `${kop}<div class="bespaar jk-tegels" style="margin:12px 0">`
+    + tegel("Verwachte jaarkost", e0(r.kost), `tussen ${e0(r.kost - r.marge)} en ${e0(r.kost + r.marge)}`)
+    + (v ? tegel("Je voorschotten", e0(v.jaar), `12 maanden, nu ${euro(v.nu, v.nu % 1 ? 2 : 0)} per maand`) : "")
+    + (v && r.saldo == null ? "" : tegel("Passend voorschot", e0(r.per_maand), `per maand, over een heel jaar${r.op_nul != null && v.resterend < 12 && r.oordeel !== "juist" ? `. Om dit jaar op nul uit te komen: ${e0(r.op_nul)}, nog ${v.resterend} maanden` : ""}`)) + `</div>`
+    + `<div style="overflow-x:auto"><table class="cv-tab jk-tab"><tr><th></th><th>Tot nu</th><th>Nog te komen</th><th>Jaar</th></tr>`
+    + r.rijen.map(x => `<tr><td>${esc(x.naam)}</td><td>${e0(x.nu)}</td><td>${e0(x.straks)}</td><td>${e0(x.nu + x.straks)}</td></tr>`).join("")
+    + `<tr class="cv-nu"><td>Samen</td><td>${e0(r.tot_nu)}</td><td>${e0(r.kost - r.tot_nu)}</td><td>${e0(r.kost)}</td></tr></table></div>`
+    + `<div class="sub">${periode}, dag ${r.dagen_voorbij + 1} van ${r.dagen}. ${nl(r.afname_kwh)} kWh van het net, ${nl(r.injectie_kwh)} kWh teruggeleverd${r.gas_m3 != null ? `, ${nl(r.gas_m3)} m³ gas` : ""}. Wat nog moet komen is geschat met je verbruik en de stroomprijzen van een jaar eerder, bijgesteld met je laatste zes weken.</div>`
+    + noten.map(n => `<div class="sub">${n}</div>`).join("");
+}
+
 // ---------- contract vergelijken ----------
 let CV_D = 90, CV_LIJST = null;
 function cvVeld(i, k, ph, stap) {
@@ -1408,7 +1487,7 @@ function toonTab(t) {
   });
   groeiTot = Date.now() + 2500;
   try { localStorage.setItem("km-tab", t); } catch {}
-  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); }
+  if (t === "kosten") { kosten(); gasOverzicht(); cvLaden(); piekAdvies(); jaarkost(); }
   if (t === "overzicht" || t === "instellingen") grafieken();
   if (t === "overzicht") samenLaden(true);
   if (t === "batterij") voorspellingLaden(true);

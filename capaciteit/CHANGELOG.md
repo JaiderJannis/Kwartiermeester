@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 5.40.0
+- **📆 Verwachte jaarkost naast je voorschot** (tabblad Verbruik): vul in wat je per maand betaalt en wanneer je afrekeningsjaar begint. Je ziet wat het jaar waarschijnlijk kost, of je moet bijbetalen of geld terugkrijgt, en welk voorschot wel past.
+- De voorbije dagen rekent hij zoals de factuurcontrole. De komende dagen schat hij met je verbruik van een jaar eerder, bijgesteld met je laatste zes weken. Daarvoor zijn je Fluvius-kwartiertotalen van het voorbije jaar nodig.
+- Betaal je één voorschot voor stroom en gas samen, dan telt het gas mee.
+
 ## 5.36.0
 - **🧾 Factuurcontrole** (tabblad Analyse): vul de periode en de bedragen van je afrekening in, en Kwartiermeester legt ze regel per regel naast zijn eigen berekening. Je ziet wat klopt, wat afwijkt en waar het waarschijnlijk aan ligt.
 - **Verkeerde opslag valt op:** wijkt de prijs per kWh af, dan zie je welke opslag bij je factuur past en welke er bij je contract staat.

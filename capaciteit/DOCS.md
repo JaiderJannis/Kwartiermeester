@@ -176,6 +176,17 @@ Tabblad **Analyse → Factuurcontrole**. Vul de periode van je afrekening in en 
 - **Afwijking:** meer dan ongeveer 3 % en € 2. Pas je daarna je contract aan bij Instellingen → Prijzen, klik dan opnieuw op **Vergelijken**.
 - **Niet te beoordelen** betekent dat er gegevens of tarieven ontbreken. Onder de tabel staat welke.
 
+## Verwachte jaarkost en voorschot
+
+Tabblad **Verbruik → Verwachte jaarkost**. Vul je voorschot per maand in en de eerste dag van je afrekeningsjaar (de dag na de einddatum van je laatste jaarafrekening). Die datum schuift elk jaar vanzelf door. Verandert je voorschot, voeg dan een regel toe met de datum vanaf wanneer het nieuwe bedrag geldt.
+
+- **Voorbije dagen:** zelfde berekening als de factuurcontrole.
+- **Komende dagen:** dezelfde weekdag een jaar eerder, bijgesteld met hoe je laatste zes weken afwijken van een jaar geleden, aan de EPEX-prijzen van toen en je huidige contractformule. Dat verschil telt minder mee hoe verder de dag ligt.
+- **Capaciteitstarief:** de komende maanden krijgen je gemiddelde maandpiek van de laatste 12 maanden.
+- **Gas:** de gemeten m³, en voor de komende maanden de graaddagen van een normaal jaar (KMI, Ukkel). Daarvoor zijn een gasmeter en een buitentemperatuur nodig.
+- **Marge:** op wat nog moet komen rekent Kwartiermeester 40 % speling voor stroom, en 15 % voor gas en voor het capaciteitstarief. De marge wordt dus kleiner naarmate het jaar vordert. Ligt je voorschot binnen de helft van die marge, dan heet het "klopt ongeveer".
+- **Grote verandering** (nieuwe batterij, auto of warmtepomp): die kent hij pas als ze in je verbruik zit. De schatting past zich dan in de weken erna aan.
+
 ## Delen met de maker
 
 In **Instellingen → Delen met de maker** kies je of je iets deelt met de maker van Kwartiermeester. Alles staat standaard uit; elk onderdeel zet je apart aan en weer uit.
